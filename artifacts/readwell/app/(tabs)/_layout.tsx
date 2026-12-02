@@ -1,6 +1,7 @@
 import React from 'react';
-import { Platform, StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { useThemeMode } from '@/context/ThemeContext';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -38,8 +39,7 @@ function NativeTabLayout() {
 
 function ClassicTabLayout() {
   const colors = useColors();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
+  const { isDark } = useThemeMode();
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
   const { width } = useWindowDimensions();
@@ -114,6 +114,7 @@ function ClassicTabLayout() {
         name="index"
         options={{
           title: 'Home',
+          tabBarButtonTestID: 'tab-home',
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="house" tintColor={color} size={24} />
@@ -126,6 +127,7 @@ function ClassicTabLayout() {
         name="library"
         options={{
           title: 'Library',
+          tabBarButtonTestID: 'tab-library',
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="books.vertical" tintColor={color} size={24} />
@@ -138,6 +140,7 @@ function ClassicTabLayout() {
         name="stats"
         options={{
           title: 'Stats',
+          tabBarButtonTestID: 'tab-stats',
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="chart.bar" tintColor={color} size={24} />
@@ -150,11 +153,12 @@ function ClassicTabLayout() {
         name="messages"
         options={{
           title: 'Coach',
+          tabBarButtonTestID: 'tab-coach',
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="sparkles" tintColor={color} size={24} />
             ) : (
-              <Feather name="cpu" size={22} color={color} />
+              <Feather name="message-circle" size={22} color={color} />
             ),
         }}
       />
@@ -163,6 +167,7 @@ function ClassicTabLayout() {
         name="profile"
         options={{
           title: 'Profile',
+          tabBarButtonTestID: 'tab-profile',
           tabBarIcon: ({ color }) =>
             isIOS ? (
               <SymbolView name="person.circle" tintColor={color} size={24} />

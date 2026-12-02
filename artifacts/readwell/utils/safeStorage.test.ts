@@ -8,6 +8,7 @@ import {
   sanitizeSession,
   sanitizeDailyActivity,
   sanitizeProfile,
+  userStorageKey,
 } from './safeStorage';
 import { Book, UserProfile } from '@/types';
 
@@ -248,5 +249,39 @@ describe('sanitizeProfile', () => {
     expect(profile.badges).toEqual(['first-book']);
     expect(profile.totalMinutesRead).toBe(0);
     expect(profile.dailyGoalMinutes).toBe(20);
+  });
+
+  it('preserves bookmarks, highlights, and streakFreeze fields during sanitization', () => {
+    const book = sanitizeBook({
+      id: 'b-ann',
+      title: 'Annotated',
+      segments: [{ index: 0, paragraphs: ['Para 1'] }],
+      bookmarks: [
+        { id: 'bm1', segmentIndex: 0, label: 'Start', createdAt: '2026-11-20T00:00:00Z' },
+        { id: '', segmentIndex: 0 }, // invalid
+      ],
+      highlights: [
+        { id: 'hl1', segmentIndex: 0, text: 'Key phrase', createdAt: '2026-11-20T00:00:00Z' },
+        null,
+      ],
+    });
+    expect(book?.bookmarks).toHaveLength(1);
+    expect(book?.bookmarks?.[0].label).toBe('Start');
+    expect(book?.highlights).toHaveLength(1);
+    expect(book?.highlights?.[0].text).toBe('Key phrase');
+
+    const profile = sanitizeProfile(
+      {
+        name: 'Freeze Reader',
+        streakFreezeCount: 2,
+        lastStreakFreezeEarnedAt: '2026-11-20',
+        lastStreakFreezeUsedDate: '2026-11-22',
+      },
+      defaultProfile,
+    );
+    expect(profile.streakFreezeCount).toBe(2);
+    expect(profile.lastStreakFreezeEarnedAt).toBe('2026-11-20');
+    expect(profile.lastStreakFreezeUsedDate).toBe('2026-11-22');
+    expect(userStorageKey('@readwell/test', 'u1')).toBe('@readwell/test::u1');
   });
 });

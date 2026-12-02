@@ -15,6 +15,7 @@ const GOOGLE_BOOKS_API = 'https://www.googleapis.com/books/v1/volumes';
 export interface ChatOptions {
   userId: string;
   message: string;
+  priority?: 'critical' | 'standard';
   bookContext?: {
     bookId?: string;
     title?: string;
@@ -519,7 +520,7 @@ Coach:`;
     const agentModel = process.env.GEMINI_AGENT_MODEL || process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
     const result = await aiGateway.generate({
       purpose: 'coach',
-      priority: 'standard',
+      priority: options.priority ?? 'standard',
       cacheTtlMs: 0, // Never cache chat responses
       prompt,
       systemInstruction,

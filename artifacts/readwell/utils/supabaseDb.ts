@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { UserProfile, Book, ReadingSession, DailyActivity } from '@/types';
+import { UserProfile, Book, ReadingSession, DailyActivity, Segment, Bookmark, Highlight } from '@/types';
 import {
   parseStoredJson,
   isArray,
@@ -10,7 +10,10 @@ import {
   sanitizeDailyActivity,
   sanitizeProfile,
   salvageJsonObjects,
+  userStorageKey,
 } from './safeStorage';
+
+export { userStorageKey };
 
 // Base local storage keys (scoped per userId via userStorageKey)
 const KEYS = {
@@ -28,11 +31,6 @@ export function isUuid(value: string): boolean {
   return UUID_REGEX.test(value);
 }
 
-export function userStorageKey(baseKey: string, userId: string): string {
-  const safeId = (userId || 'guest_user').trim() || 'guest_user';
-  return `${baseKey}::${safeId}`;
-}
-
 function canSyncCloud(userId: string): boolean {
   return isSupabaseConfigured() && isUuid(userId);
 }
@@ -40,6 +38,14 @@ function canSyncCloud(userId: string): boolean {
 function clampScore(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(100, Math.round(value * 100) / 100));
+}
+
+function simpleExcerptHash(text: string): string {
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) {
+    hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash).toString(16);
 }
 
 // ----------------------------------------------------------------------------
@@ -63,6 +69,7 @@ export function toSupabaseUserUpsert(userId: string, profile: UserProfile) {
     level: profile.level,
     streak_current: profile.streakCurrent,
     streak_best: profile.streakBest,
+    streak_freeze_count: Math.max(0, Math.floor(profile.streakFreezeCount ?? 0)),
     updated_at: new Date().toISOString(),
   };
 }
@@ -85,18 +92,117 @@ export function mergeSupabaseUserProfile(
     level: Math.max(Number(row.level) || 1, localProfile.level || 1),
     streakCurrent: Math.max(Number(row.streak_current) || 0, localProfile.streakCurrent || 0),
     streakBest: Math.max(Number(row.streak_best) || 0, localProfile.streakBest || 0),
+    streakFreezeCount: Math.max(
+      Number(row.streak_freeze_count) || 0,
+      localProfile.streakFreezeCount ?? 0,
+    ),
     onboardingComplete: Boolean(row.display_name || localProfile.onboardingComplete),
     email: row.email || localProfile.email,
   };
 }
 
+export function toSupabaseSegmentRows(book: Book) {
+  const segments = Array.isArray(book.segments) ? book.segments : [];
+  let cursor = 0;
+  return segments.map((seg, idx) => {
+    const cleanParagraphs = Array.isArray(seg.paragraphs)
+      ? seg.paragraphs.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+      : [];
+    const paraCount = cleanParagraphs.length;
+    const paragraphStart = cursor;
+    const paragraphEnd = Math.max(cursor, cursor + Math.max(0, paraCount - 1));
+    cursor += Math.max(1, paraCount);
+    const joined = cleanParagraphs.join('\n');
+    const wordCount = joined.trim() ? joined.trim().split(/\s+/).length : 0;
+    return {
+      id: `${book.id}::seg::${seg.index ?? idx}`,
+      content_id: book.id,
+      index: typeof seg.index === 'number' ? seg.index : idx,
+      paragraph_start: paragraphStart,
+      paragraph_end: paragraphEnd,
+      paragraphs: cleanParagraphs,
+      text_excerpt_hash: simpleExcerptHash(joined.slice(0, 240)),
+      word_count: wordCount,
+    };
+  });
+}
+
+export function fromSupabaseSegmentRows(
+  rows: Array<Record<string, any>>,
+): Record<string, Segment[]> {
+  const grouped: Record<string, Array<{ index: number; paragraphs: string[] }>> = {};
+  for (const row of rows) {
+    if (!row || typeof row.content_id !== 'string') continue;
+    const rawParagraphs = Array.isArray(row.paragraphs)
+      ? row.paragraphs.filter((p: unknown): p is string => typeof p === 'string' && p.trim().length > 0)
+      : [];
+    if (rawParagraphs.length === 0) continue;
+    const idx = Number.isFinite(Number(row.index)) ? Math.max(0, Math.floor(Number(row.index))) : 0;
+    if (!grouped[row.content_id]) {
+      grouped[row.content_id] = [];
+    }
+    grouped[row.content_id].push({ index: idx, paragraphs: rawParagraphs });
+  }
+
+  const out: Record<string, Segment[]> = {};
+  for (const [contentId, items] of Object.entries(grouped)) {
+    items.sort((a, b) => a.index - b.index);
+    out[contentId] = items.map((item, i) => ({
+      index: item.index ?? i,
+      paragraphs: item.paragraphs,
+    }));
+  }
+  return out;
+}
+
+function mergeById<T extends { id: string }>(localItems: T[] = [], remoteItems: unknown): T[] {
+  const byId = new Map<string, T>();
+  if (Array.isArray(localItems)) {
+    for (const item of localItems) {
+      if (item && typeof item.id === 'string') byId.set(item.id, item);
+    }
+  }
+  if (Array.isArray(remoteItems)) {
+    for (const raw of remoteItems) {
+      if (raw && typeof raw === 'object' && typeof (raw as any).id === 'string' && !byId.has((raw as any).id)) {
+        byId.set((raw as any).id, raw as T);
+      }
+    }
+  }
+  return Array.from(byId.values());
+}
+
+export function toSupabaseContentProgressRow(userId: string, book: Book) {
+  const totalSegments = Array.isArray(book.segments) ? book.segments.length : 0;
+  const currentIndex = Math.max(0, Math.floor(book.currentSegmentIndex || 0));
+  const percentComplete =
+    book.status === 'finished'
+      ? 100
+      : totalSegments > 0
+      ? clampScore((currentIndex / totalSegments) * 100)
+      : 0;
+
+  return {
+    user_id: userId,
+    content_id: book.id,
+    last_paragraph: currentIndex,
+    percent_complete: percentComplete,
+    comprehension_avg: null,
+    finished_at: book.status === 'finished' ? new Date().toISOString() : null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
 /**
- * Merges local books with remote `public.contents` metadata without ever
- * discarding local-only books or injecting hollow unreadable shells (`segments: []`).
+ * Merges local books with remote `public.contents` metadata, `public.user_content_progress`,
+ * and optional non-empty segment/page payloads without ever discarding local-only books
+ * or injecting hollow unreadable shells (`segments: []`).
  */
 export function mergeLocalAndRemoteBooks(
   localBooks: Book[],
   remoteRows: Array<Record<string, any>>,
+  progressRows: Array<Record<string, any>> = [],
+  segmentRowsByBookId: Record<string, Segment[]> = {},
 ): Book[] {
   const remoteById = new Map<string, Record<string, any>>();
   for (const row of remoteRows) {
@@ -105,16 +211,118 @@ export function mergeLocalAndRemoteBooks(
     }
   }
 
-  return localBooks.map((book) => {
+  const progressByContentId = new Map<string, Record<string, any>>();
+  for (const p of progressRows) {
+    if (p && typeof p.content_id === 'string') {
+      progressByContentId.set(p.content_id, p);
+    }
+  }
+
+  const localById = new Map<string, Book>();
+  for (const b of localBooks) {
+    if (b?.id) localById.set(b.id, b);
+  }
+
+  const mergedList = localBooks.map((book) => {
     const remote = remoteById.get(book.id);
-    if (!remote) return book;
+    const progress = progressByContentId.get(book.id);
+    const remoteSegments = segmentRowsByBookId[book.id];
+
+    const hasRemoteSegments =
+      Array.isArray(remoteSegments) &&
+      remoteSegments.length > 0 &&
+      remoteSegments.some(s => Array.isArray(s.paragraphs) && s.paragraphs.length > 0);
+
+    const effectiveSegments =
+      book.segments && book.segments.length > 0
+        ? book.segments
+        : hasRemoteSegments
+        ? remoteSegments
+        : book.segments;
+
+    const remotePages =
+      remote && Array.isArray(remote.pages) && remote.pages.length > 0
+        ? remote.pages
+        : undefined;
+
+    let mergedIndex = book.currentSegmentIndex || 0;
+    let mergedStatus = book.status;
+
+    if (progress) {
+      const remoteParagraph = Number(progress.last_paragraph);
+      if (Number.isFinite(remoteParagraph) && remoteParagraph > mergedIndex) {
+        const maxIdx = effectiveSegments.length > 0 ? effectiveSegments.length : remoteParagraph;
+        mergedIndex = Math.min(Math.floor(remoteParagraph), maxIdx);
+      }
+      if (progress.finished_at || Number(progress.percent_complete) >= 100) {
+        mergedStatus = 'finished';
+      }
+    }
+
+    if (!remote && !progress && !hasRemoteSegments) {
+      return book;
+    }
+
+    const mergedBookmarks = mergeById<Bookmark>(book.bookmarks, remote?.bookmarks);
+    const mergedHighlights = mergeById<Highlight>(book.highlights, remote?.highlights);
+
     return {
       ...book,
-      title: book.title || remote.title || 'Untitled',
-      author: book.author || remote.author || '',
-      coverColor: book.coverColor || remote.cover_color || '#CF6D4D',
+      title: book.title || remote?.title || 'Untitled',
+      author: book.author || remote?.author || '',
+      coverColor: book.coverColor || remote?.cover_color || '#CF6D4D',
+      segments: effectiveSegments,
+      pages: book.pages && book.pages.length > 0 ? book.pages : remotePages,
+      bookmarks: mergedBookmarks.length > 0 ? mergedBookmarks : book.bookmarks,
+      highlights: mergedHighlights.length > 0 ? mergedHighlights : book.highlights,
+      currentSegmentIndex: mergedIndex,
+      status: mergedStatus,
     };
   });
+
+  // Never create hollow `segments: []` shells for remote rows without readable segments/pages.
+  for (const row of remoteRows) {
+    if (!row || typeof row.id !== 'string' || localById.has(row.id)) continue;
+    const candidateSegments = segmentRowsByBookId[row.id];
+    const hasReadableSegments =
+      Array.isArray(candidateSegments) &&
+      candidateSegments.length > 0 &&
+      candidateSegments.some(s => Array.isArray(s.paragraphs) && s.paragraphs.length > 0);
+    const hasReadablePages = Array.isArray(row.pages) && row.pages.length > 0;
+
+    if (!hasReadableSegments && !hasReadablePages) {
+      continue;
+    }
+
+    const progress = progressByContentId.get(row.id);
+    const reconstructed = sanitizeBook({
+      id: row.id,
+      title: row.title || 'Untitled',
+      author: row.author || 'Unknown',
+      content: hasReadableSegments
+        ? candidateSegments.flatMap(s => s.paragraphs).join('\n\n')
+        : '',
+      segments: hasReadableSegments ? candidateSegments : [],
+      pages: hasReadablePages ? row.pages : undefined,
+      bookmarks: Array.isArray(row.bookmarks) ? row.bookmarks : undefined,
+      highlights: Array.isArray(row.highlights) ? row.highlights : undefined,
+      sourceType: row.source_type === 'pdf' ? 'pdf' : 'text',
+      wordCount: Number(row.word_count) || 0,
+      coverColor: row.cover_color || '#CF6D4D',
+      currentSegmentIndex: Number(progress?.last_paragraph) || 0,
+      status:
+        progress?.finished_at || Number(progress?.percent_complete) >= 100
+          ? 'finished'
+          : 'in_progress',
+      createdAt: row.created_at || new Date().toISOString(),
+    });
+
+    if (reconstructed) {
+      mergedList.push(reconstructed);
+    }
+  }
+
+  return mergedList;
 }
 
 /**
@@ -139,7 +347,6 @@ export function fromSupabaseSessionRow(
   localMatch?: ReadingSession,
 ): ReadingSession {
   const rawScore = Number(row.focus_score);
-  // Guard against any legacy rows that might have stored 0..100 cleanly
   const comprehensionScore = Number.isFinite(rawScore) ? clampScore(rawScore) : 0;
 
   return {
@@ -307,12 +514,46 @@ export async function getProfileFromDb(
   return localProfile;
 }
 
+const ensuredRemoteUsers = new Set<string>();
+
+async function ensureRemoteUserRow(userId: string): Promise<void> {
+  if (!canSyncCloud(userId) || ensuredRemoteUsers.has(userId)) return;
+  try {
+    let email = `${userId}@readwell.app`;
+    let displayName: string | null = null;
+    try {
+      const { data } = await supabase.auth.getUser();
+      if (data?.user?.id === userId) {
+        email = data.user.email || email;
+        const meta = data.user.user_metadata || {};
+        displayName = meta.display_name || meta.full_name || meta.name || null;
+      }
+    } catch {
+      // ignore auth lookup fallback
+    }
+    const { error } = await supabase
+      .from('users')
+      .upsert(
+        { id: userId, email, ...(displayName ? { display_name: displayName } : {}) },
+        { onConflict: 'id', ignoreDuplicates: true },
+      );
+    if (!error) {
+      ensuredRemoteUsers.add(userId);
+    }
+  } catch {
+    // best-effort FK guard
+  }
+}
+
 export async function saveProfileToDb(userId: string, profile: UserProfile): Promise<void> {
   await AsyncStorage.setItem(userStorageKey(KEYS.PROFILE, userId), JSON.stringify(profile));
 
   if (canSyncCloud(userId)) {
     try {
-      await supabase.from('users').upsert(toSupabaseUserUpsert(userId, profile));
+      const { error } = await supabase.from('users').upsert(toSupabaseUserUpsert(userId, profile));
+      if (!error) {
+        ensuredRemoteUsers.add(userId);
+      }
     } catch (err) {
       console.warn('Supabase saveProfileToDb error:', err);
     }
@@ -353,13 +594,37 @@ export async function getBooksFromDb(userId: string): Promise<Book[]> {
 
   if (canSyncCloud(userId)) {
     try {
-      const { data, error } = await supabase
-        .from('contents')
-        .select('*')
-        .eq('owner_id', userId);
+      const [{ data: contentData, error: contentError }, { data: progressData }] = await Promise.all([
+        supabase.from('contents').select('*').eq('owner_id', userId),
+        supabase.from('user_content_progress').select('*').eq('user_id', userId),
+      ]);
 
-      if (data && !error && data.length > 0) {
-        const mergedBooks = mergeLocalAndRemoteBooks(cleanBooks, data);
+      if (contentData && !contentError && (contentData.length > 0 || (progressData && progressData.length > 0))) {
+        let segmentRowsByBookId: Record<string, Segment[]> = {};
+        const contentIds = contentData
+          .map((r: any) => r?.id)
+          .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+        if (contentIds.length > 0) {
+          try {
+            const { data: segmentData, error: segErr } = await supabase
+              .from('segments')
+              .select('*')
+              .in('content_id', contentIds)
+              .order('index', { ascending: true });
+            if (segmentData && !segErr) {
+              segmentRowsByBookId = fromSupabaseSegmentRows(segmentData);
+            }
+          } catch {
+            // graceful fallback if segments unavailable
+          }
+        }
+
+        const mergedBooks = mergeLocalAndRemoteBooks(
+          cleanBooks,
+          contentData,
+          Array.isArray(progressData) ? progressData : [],
+          segmentRowsByBookId,
+        );
         await AsyncStorage.setItem(
           userStorageKey(KEYS.BOOKS, userId),
           JSON.stringify(mergedBooks),
@@ -391,7 +656,8 @@ export async function saveBookToDb(userId: string, book: Book): Promise<void> {
 
   if (canSyncCloud(userId)) {
     try {
-      await supabase.from('contents').upsert({
+      await ensureRemoteUserRow(userId);
+      const baseContentRow = {
         id: sanitized.id,
         owner_id: userId,
         title: sanitized.title,
@@ -401,7 +667,36 @@ export async function saveBookToDb(userId: string, book: Book): Promise<void> {
         cover_color: sanitized.coverColor,
         status: 'ready',
         updated_at: new Date().toISOString(),
+      };
+      const richContentRes = await supabase.from('contents').upsert({
+        ...baseContentRow,
+        bookmarks: Array.isArray(sanitized.bookmarks) ? sanitized.bookmarks : [],
+        highlights: Array.isArray(sanitized.highlights) ? sanitized.highlights : [],
+        pages: Array.isArray(sanitized.pages) ? sanitized.pages : null,
       });
+      if (richContentRes.error) {
+        await supabase.from('contents').upsert(baseContentRow);
+      }
+
+      const segmentRows = toSupabaseSegmentRows(sanitized);
+      if (segmentRows.length > 0) {
+        try {
+          const segRes = await supabase.from('segments').upsert(segmentRows);
+          if (segRes.error) {
+            const legacyRows = segmentRows.map(({ paragraphs: _p, ...rest }) => rest);
+            await supabase.from('segments').upsert(legacyRows);
+          }
+        } catch {
+          // best-effort segment metadata sync
+        }
+      }
+
+      const progressRow = toSupabaseContentProgressRow(userId, sanitized);
+      try {
+        await supabase.from('user_content_progress').upsert(progressRow);
+      } catch {
+        // best-effort progress sync
+      }
     } catch (err) {
       console.warn('Supabase saveBookToDb error:', err);
     }
@@ -419,6 +714,16 @@ export async function deleteBookFromDb(userId: string, bookId: string): Promise<
 
   if (canSyncCloud(userId)) {
     try {
+      try {
+        await supabase.from('user_content_progress').delete().eq('content_id', bookId).eq('user_id', userId);
+      } catch {
+        // ignore if table/row unavailable
+      }
+      try {
+        await supabase.from('segments').delete().eq('content_id', bookId);
+      } catch {
+        // ignore if table/row unavailable
+      }
       await supabase.from('contents').delete().eq('id', bookId).eq('owner_id', userId);
     } catch (err) {
       console.warn('Supabase deleteBookFromDb error:', err);
@@ -504,6 +809,7 @@ export async function saveSessionToDb(userId: string, session: ReadingSession): 
 
   if (canSyncCloud(userId)) {
     try {
+      await ensureRemoteUserRow(userId);
       await supabase.from('reading_sessions').insert(toSupabaseSessionRow(userId, sanitized));
     } catch (err) {
       console.warn('Supabase saveSessionToDb error:', err);
@@ -595,6 +901,7 @@ export async function saveDailyActivityToDb(
 
   if (canSyncCloud(userId)) {
     try {
+      await ensureRemoteUserRow(userId);
       await supabase.from('daily_activity').upsert({
         user_id: userId,
         date: sanitized.date,

@@ -1,4 +1,4 @@
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import { promises as fs } from "fs";
 import os from "os";
@@ -8,6 +8,13 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { logger } from "../lib/logger";
 import { ObjectStorageService } from "../lib/objectStorage";
+import { optionalAuth, type AuthenticatedRequest } from "../middlewares/auth";
+import { buildUpgradeRequiredPayload, checkQuota } from "../lib/entitlements";
+import {
+  clearPdfOwner,
+  getPdfOwner,
+  recordPdfOwner,
+} from "../lib/pdfOwnership";
 
 const execFileAsync = promisify(execFile);
 const router = Router();
@@ -244,8 +251,12 @@ const OCR_LANGUAGES: Record<string, string> = {
   'japanese': 'jpn',
 };
 
-router.post("/render-pdf", upload.single("file"), async (req, res) => {
-  let clientAborted = req.aborted;
+router.post(
+  "/render-pdf",
+  optionalAuth,
+  upload.single("file"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    let clientAborted = req.aborted;
   const onRequestAborted = () => {
     clientAborted = true;
   };
@@ -291,6 +302,20 @@ router.post("/render-pdf", upload.single("file"), async (req, res) => {
       res.status(413).json({
         error: `This PDF has ${pageCount} pages. The maximum supported is ${MAX_PAGES} pages. Please split it into smaller documents.`,
       });
+      return;
+    }
+
+    const userId = req.user!.id;
+    const pageQuota = await checkQuota(userId, "maxPdfPages", pageCount);
+    if (!pageQuota.allowed) {
+      res.status(402).json(
+        buildUpgradeRequiredPayload({
+          feature: "maxPdfPages",
+          tier: pageQuota.entitlement.tier,
+          limit: pageQuota.limit ?? 25,
+          used: pageCount,
+        }),
+      );
       return;
     }
 
@@ -394,6 +419,8 @@ router.post("/render-pdf", upload.single("file"), async (req, res) => {
 
     const expiresAt = new Date(Date.now() + PDF_PAGES_TTL_MS).toISOString();
 
+    recordPdfOwner(bookId, userId);
+
     res.json({ bookId, suggestedTitle, pageCount, pages, ocrUsed: anyOcrUsed, expiresAt });
   } catch (err) {
     const wasCancelled = err instanceof PdfImportCancelledError || clientAborted || req.aborted;
@@ -417,21 +444,48 @@ router.post("/render-pdf", upload.single("file"), async (req, res) => {
 });
 
 // DELETE /pdf/pages/:bookId — remove all rendered page images for a book
-router.delete("/pdf/pages/:bookId", async (req, res) => {
-  const { bookId } = req.params;
-  // Validate: must be a UUID (36 chars, hex + dashes)
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookId)) {
-    res.status(400).json({ error: "Invalid bookId" });
-    return;
-  }
-  try {
-    await objectStorage.deletePdfPages(bookId);
-    logger.info({ bookId }, "Deleted PDF page images");
-    res.status(204).end();
-  } catch (err) {
-    logger.error({ err, bookId }, "Failed to delete PDF page images");
-    res.status(500).json({ error: "Failed to delete PDF page images." });
-  }
-});
+router.delete(
+  "/pdf/pages/:bookId",
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const bookId = String(req.params.bookId ?? "");
+    // Validate: must be a UUID (36 chars, hex + dashes)
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookId)) {
+      res.status(400).json({ error: "Invalid bookId" });
+      return;
+    }
+
+    const hasIdentity =
+      Boolean(req.headers.authorization?.startsWith("Bearer ")) ||
+      Boolean(
+        typeof req.headers["x-readwell-guest-id"] === "string" &&
+          req.headers["x-readwell-guest-id"].trim().length > 0,
+      );
+    if (!hasIdentity) {
+      res.status(401).json({ error: "Authentication required to delete PDF pages." });
+      return;
+    }
+
+    const requester = req.user ?? { id: "guest:session", isGuest: true };
+    const ownerId = await getPdfOwner(bookId, requester);
+    if (ownerId && ownerId !== requester.id) {
+      res.status(403).json({
+        error: "You do not have permission to delete these PDF pages.",
+        code: "FORBIDDEN",
+      });
+      return;
+    }
+
+    try {
+      await objectStorage.deletePdfPages(bookId);
+      clearPdfOwner(bookId);
+      logger.info({ bookId }, "Deleted PDF page images");
+      res.status(204).end();
+    } catch (err) {
+      logger.error({ err, bookId }, "Failed to delete PDF page images");
+      res.status(500).json({ error: "Failed to delete PDF page images." });
+    }
+  },
+);
 
 export default router;

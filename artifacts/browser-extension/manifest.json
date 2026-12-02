@@ -2,9 +2,15 @@
   "manifest_version": 3,
   "name": "ReadWell Browser Extension",
   "version": "1.0.0",
-  "description": "ReadWell - Read and Learn",
+  "description": "ReadWell — AI reading companion for inline comprehension quizzes and saving articles.",
+  "icons": {
+    "16": "favicon.svg",
+    "48": "favicon.svg",
+    "128": "favicon.svg"
+  },
   "action": {
-    "default_popup": "index.html"
+    "default_popup": "index.html",
+    "default_icon": "favicon.svg"
   },
   "background": {
     "service_worker": "src/background.ts",
@@ -16,11 +22,16 @@
     "contextMenus",
     "scripting"
   ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://*/*",
+    "http://*/*"
+  ],
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["src/content.ts"],
-      "css": ["src/content.css"]
+      "js": ["src/content.ts"]
     }
   ]
 }

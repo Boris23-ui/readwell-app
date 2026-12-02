@@ -17,6 +17,9 @@ export interface UserProfile {
   streakCurrent: number;
   streakBest: number;
   lastReadDate: string | null;
+  streakFreezeCount?: number;
+  lastStreakFreezeEarnedAt?: string | null;
+  lastStreakFreezeUsedDate?: string | null;
   badges: BadgeKey[];
   onboardingComplete: boolean;
   totalMinutesRead: number;
@@ -42,6 +45,9 @@ export const UserProfileSchema = z.object({
   streakCurrent: z.number(),
   streakBest: z.number(),
   lastReadDate: z.string().nullable(),
+  streakFreezeCount: z.number().optional(),
+  lastStreakFreezeEarnedAt: z.string().nullable().optional(),
+  lastStreakFreezeUsedDate: z.string().nullable().optional(),
   badges: z.array(z.string()),
   onboardingComplete: z.boolean(),
   totalMinutesRead: z.number(),
@@ -89,6 +95,25 @@ export interface PdfPage {
   lowConfidence?: boolean;
 }
 
+export interface Bookmark {
+  id: string;
+  segmentIndex: number;
+  pageNumber?: number;
+  label: string;
+  createdAt: string;
+}
+
+export interface Highlight {
+  id: string;
+  segmentIndex: number;
+  blockId?: string;
+  text: string;
+  note?: string;
+  color?: string;
+  createdAt: string;
+  flashcardId?: string;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -109,6 +134,8 @@ export interface Book {
   // null means inference was attempted but no page text was available; the
   // migration skips such books on future launches to avoid re-running on blank pages.
   ocrUsed?: boolean | null;
+  bookmarks?: Bookmark[];
+  highlights?: Highlight[];
 }
 
 export interface Segment {
@@ -150,6 +177,8 @@ export const BookSchema = z.object({
   sourceType: z.enum(['text', 'pdf']).optional(),
   pages: z.array(z.any()).optional(),
   ocrUsed: z.boolean().nullable().optional(),
+  bookmarks: z.array(z.any()).optional(),
+  highlights: z.array(z.any()).optional(),
 }).passthrough();
 
 export interface ReadingSession {
@@ -272,5 +301,90 @@ export interface ReadingPlan {
   schedule: ReadingPlanItem[];
 }
 
+// ── Billing & Entitlement Types ──────────────────────────────────────────────
 
+export type PlanTier = 'free' | 'pro';
+export type BillingCycle = 'monthly' | 'annual';
 
+export type EntitlementFeatureKey =
+  | 'ttsListen'
+  | 'sm2Flashcards'
+  | 'notesExport'
+  | 'streakFreeze'
+  | 'priorityAi'
+  | 'unlimitedBooks';
+
+export type EntitlementQuotaKey =
+  | 'maxBooks'
+  | 'maxPdfPages'
+  | 'dailyQuizzes'
+  | 'dailyCoachMessages'
+  | 'dailySimplifications'
+  | 'dailyExtracts'
+  | 'extensionMonthlySaves';
+
+export interface PlanLimits {
+  maxBooks: number | null;
+  maxPdfPages: number;
+  dailyQuizzes: number | null;
+  dailyCoachMessages: number | null;
+  dailySimplifications: number | null;
+  dailyExtracts: number | null;
+  extensionMonthlySaves: number | null;
+}
+
+export interface PlanDefinition {
+  id: PlanTier;
+  name: string;
+  monthlyPrice: number;
+  annualPrice: number;
+  annualMonthlyEquivalent?: number;
+  savingsPercent?: number;
+  limits: PlanLimits;
+}
+
+export interface BillingPlansResponse {
+  provider: 'paypal';
+  environment: 'sandbox' | 'live';
+  paypalConfigured: boolean;
+  currency: string;
+  plans: PlanDefinition[];
+}
+
+export interface EntitlementUsage {
+  date: string;
+  quizzesGenerated: number;
+  coachMessages: number;
+  simplifications: number;
+  extracts: number;
+  extensionSavesMonth: number;
+}
+
+export interface EntitlementFeatures {
+  ttsListen: boolean;
+  sm2Flashcards: boolean;
+  notesExport: boolean;
+  streakFreeze: boolean;
+  priorityAi: boolean;
+  unlimitedBooks: boolean;
+}
+
+export interface EntitlementSnapshot {
+  userId: string;
+  tier: PlanTier;
+  status: string;
+  billingCycle: BillingCycle | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  limits: PlanLimits;
+  usage: EntitlementUsage;
+  features: EntitlementFeatures;
+}
+
+export interface UpgradePromptContext {
+  visible: boolean;
+  feature?: string;
+  limit?: number | null;
+  used?: number | null;
+  message?: string;
+}

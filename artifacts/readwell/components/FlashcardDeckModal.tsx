@@ -14,6 +14,10 @@ import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
 import { useCoach } from '@/context/CoachContext';
+import { useApp } from '@/context/CloudAppContext';
+import { useEntitlements } from '@/context/EntitlementContext';
+import { exportReaderNotes } from '@/utils/exportNotes';
+import { showAlert, showToast } from '@/utils/alert';
 import { Flashcard } from '@/types';
 
 interface Props {
@@ -24,6 +28,8 @@ interface Props {
 export function FlashcardDeckModal({ visible, onClose }: Props) {
   const colors = useColors();
   const { flashcards, dueFlashcards, reviewCard, addCard } = useCoach();
+  const { books, profile } = useApp();
+  const { hasFeature, openUpgradeModal } = useEntitlements();
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
@@ -44,26 +50,51 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
   const handleRate = async (quality: number) => {
     if (!currentCard) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    await reviewCard(currentCard.id, quality, currentCard.front);
-    setIsFlipped(false);
-    if (safeIndex >= deck.length - 1) {
-      setCurrentIndex(0);
-    } else {
-      setCurrentIndex(safeIndex + 1);
+    try {
+      await reviewCard(currentCard.id, quality, currentCard.front);
+      setIsFlipped(false);
+      if (safeIndex >= deck.length - 1) {
+        setCurrentIndex(0);
+      } else {
+        setCurrentIndex(safeIndex + 1);
+      }
+    } catch {
+      // 402 upgrade modal already triggered by CoachContext/api
     }
   };
 
   const handleCreate = async () => {
     if (!newFront.trim() || !newBack.trim()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    await addCard({
-      front: newFront.trim(),
-      back: newBack.trim(),
-      cardType: newType,
-    });
-    setNewFront('');
-    setNewBack('');
-    setShowAddForm(false);
+    try {
+      await addCard({
+        front: newFront.trim(),
+        back: newBack.trim(),
+        cardType: newType,
+      });
+      setNewFront('');
+      setNewBack('');
+      setShowAddForm(false);
+    } catch {
+      // 402 upgrade modal already triggered by CoachContext/api
+    }
+  };
+
+  const handleExportDeck = async (format: 'markdown' | 'csv') => {
+    if (!hasFeature('notesExport')) {
+      openUpgradeModal({ feature: 'notesExport' });
+      return;
+    }
+    try {
+      const result = await exportReaderNotes(format, {
+        userName: profile?.name,
+        books,
+        flashcards,
+      });
+      showToast(`Exported ${result.filename}`, 'success');
+    } catch {
+      showAlert('Export Error', 'Unable to export flashcards right now.');
+    }
   };
 
   return (
@@ -83,9 +114,18 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                 </Text>
               </View>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Feather name="x" size={20} color={colors.foreground} />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TouchableOpacity
+                onPress={() => handleExportDeck('csv')}
+                style={[styles.closeBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                accessibilityLabel="Export flashcards as CSV"
+              >
+                <Feather name="download" size={16} color={colors.primary} />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+                <Feather name="x" size={20} color={colors.foreground} />
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Toggle Add Form */}

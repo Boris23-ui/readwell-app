@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
+import { useEntitlements } from './EntitlementContext';
 import {
   UserProfile,
   Book,
@@ -12,7 +13,7 @@ import {
 } from '@/types';
 import { deletePdfPages } from '@/utils/api';
 import { removeBookFromReviewQueue } from '@/utils/reviewQueue';
-import { calculateReadingMinutes, getLevelFromXp, todayDate } from '@/utils/xp';
+import { calculateReadingMinutes, evaluateStreakTransition, getLevelFromXp, todayDate } from '@/utils/xp';
 import { runOrphanCleanup, type PendingPdfImport } from './orphanCleanup';
 import { applyOcrMigration, parsePendingImports } from '../utils/ocr';
 import { parseStoredJson, isArray } from '../utils/safeStorage';
@@ -47,6 +48,9 @@ export const DEFAULT_PROFILE: UserProfile = {
   streakCurrent: 0,
   streakBest: 0,
   lastReadDate: null,
+  streakFreezeCount: 0,
+  lastStreakFreezeEarnedAt: null,
+  lastStreakFreezeUsedDate: null,
   badges: [],
   onboardingComplete: false,
   totalMinutesRead: 0,
@@ -80,6 +84,7 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
+  const { isPro } = useEntitlements();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [books, setBooks] = useState<Book[]>([]);
   const [sessions, setSessions] = useState<ReadingSession[]>([]);
@@ -200,7 +205,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteBook = useCallback(async (id: string) => {
     const currentUserId = user?.uid || 'guest_user';
-    removeBookFromReviewQueue(id).catch(() => {});
+    removeBookFromReviewQueue(id, currentUserId).catch(() => {});
     setBooks(prev => {
       const book = prev.find(b => b.id === id);
       const updated = prev.filter(b => b.id !== id);
@@ -351,18 +356,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const newLevel = getLevelFromXp(newTotalXp);
     const newTotalMinutes = profile.totalMinutesRead + minutesRead;
 
-    let newStreak = profile.streakCurrent;
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStr = yesterday.toISOString().split('T')[0];
-
-    if (profile.lastReadDate === today) {
-      // already read today, streak stays
-    } else if (profile.lastReadDate === yesterdayStr || profile.lastReadDate === null) {
-      newStreak = profile.streakCurrent + 1;
-    } else {
-      newStreak = 1;
-    }
+    const streakTransition = evaluateStreakTransition({
+      lastReadDate: profile.lastReadDate,
+      today,
+      streakCurrent: profile.streakCurrent,
+      streakFreezeCount: profile.streakFreezeCount ?? 0,
+      isPro,
+      lastStreakFreezeEarnedAt: profile.lastStreakFreezeEarnedAt ?? null,
+      lastStreakFreezeUsedDate: profile.lastStreakFreezeUsedDate ?? null,
+    });
+    const newStreak = streakTransition.nextStreak;
 
     const newTotalBooksFinished = profile.totalBooksFinished + (opts.bookFinished ? 1 : 0);
 
@@ -391,6 +394,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       streakCurrent: newStreak,
       streakBest: Math.max(profile.streakBest, newStreak),
       lastReadDate: today,
+      streakFreezeCount: streakTransition.nextFreezeCount,
+      lastStreakFreezeEarnedAt: streakTransition.nextLastFreezeEarnedAt,
+      lastStreakFreezeUsedDate: streakTransition.nextLastFreezeUsedDate,
       totalMinutesRead: newTotalMinutes,
       totalBooksFinished: newTotalBooksFinished,
       badges: [...profile.badges, ...newBadges],
@@ -399,7 +405,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveProfileToDb(currentUserId, updatedProfile).catch(console.error);
 
     return { newBadges };
-  }, [profile, sessions, user]);
+  }, [profile, sessions, user, isPro]);
 
   const getTodayActivity = useCallback((): DailyActivity | null => {
     const today = todayDate();

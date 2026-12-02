@@ -15,6 +15,7 @@ import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { BadgeItem } from '@/components/BadgeItem';
+import { OwlMascot } from '@/components/OwlMascot';
 import { BadgeKey } from '@/types';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
 
@@ -28,6 +29,7 @@ export default function SessionSummaryScreen() {
     secondsRead: string;
     complexityIndex?: string;
     skipped?: string;
+    breakdown?: string;
   }>();
 
   const {
@@ -39,6 +41,7 @@ export default function SessionSummaryScreen() {
     secondsRead: secStr,
     complexityIndex: compStr,
     skipped,
+    breakdown: breakdownStr,
   } = params;
 
   const segmentIndex = parseInt(segIdxStr ?? '0', 10);
@@ -123,17 +126,18 @@ export default function SessionSummaryScreen() {
     save();
 
     // Entrance animations
+    const useNative = Platform.OS !== 'web';
     Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: 1,
-        useNativeDriver: true,
+        useNativeDriver: useNative,
         damping: 12,
         stiffness: 120,
       }),
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 400,
-        useNativeDriver: true,
+        useNativeDriver: useNative,
       }),
     ]).start();
 
@@ -168,6 +172,28 @@ export default function SessionSummaryScreen() {
   // Determine score-tier accent
   const scoreAccent = comprScore >= 80 ? colors.sageDeep : comprScore >= 60 ? colors.honeyDeep : colors.terracotta;
   const scoreAccentBg = comprScore >= 80 ? `${colors.sage}30` : comprScore >= 60 ? `${colors.honey}30` : `${colors.terracotta}30`;
+
+  const parsedBreakdown = !wasSkipped && typeof breakdownStr === 'string' && breakdownStr.trim()
+    ? breakdownStr
+        .split(',')
+        .map((pair) => {
+          const [rawType, rawPassed] = pair.split(':');
+          const label =
+            rawType === 'recall'
+              ? 'Recall'
+              : rawType === 'vocabulary'
+                ? 'Vocabulary'
+                : rawType === 'inference'
+                  ? 'Inference'
+                  : 'Reflection';
+          return {
+            label,
+            isReflection: rawType === 'reflect',
+            passed: rawPassed === '1',
+          };
+        })
+        .filter((item) => Boolean(item.label))
+    : [];
 
   return (
     <ScrollView
@@ -256,6 +282,53 @@ export default function SessionSummaryScreen() {
 
         </View>
 
+        {/* Comprehension Skill Breakdown */}
+        {parsedBreakdown.length > 0 && (
+          <View
+            testID="summary-breakdown-card"
+            style={[
+              styles.section,
+              styles.feltCardLg,
+              { backgroundColor: colors.card, borderColor: `${colors.slateDeep}44`, shadowColor: colors.shadow },
+            ]}
+          >
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+              Skills Checked
+            </Text>
+            <View style={styles.breakdownList}>
+              {parsedBreakdown.map((item, idx) => (
+                <View
+                  key={`${item.label}-${idx}`}
+                  style={[
+                    styles.breakdownRow,
+                    {
+                      backgroundColor: item.passed ? `${colors.sage}16` : `${colors.honey}20`,
+                      borderColor: item.passed ? `${colors.sageDeep}38` : `${colors.honeyDeep}44`,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={item.passed ? 'check-circle' : 'rotate-cw'}
+                    size={15}
+                    color={item.passed ? colors.sageDeep : colors.honeyDeep}
+                  />
+                  <Text style={[styles.breakdownLabel, { color: colors.foreground }]}>
+                    {item.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.breakdownStatus,
+                      { color: item.passed ? colors.sageDeep : colors.honeyDeep },
+                    ]}
+                  >
+                    {item.isReflection ? 'Reflected' : item.passed ? 'Nailed it' : 'Queued for review'}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
         {/* New badges — felt card */}
         {newBadges.length > 0 && (
           <View
@@ -280,6 +353,7 @@ export default function SessionSummaryScreen() {
         <View style={styles.actions}>
           {!isBookFinished && (
             <TouchableOpacity
+              testID="summary-continue-btn"
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 router.replace(`/reader/${book.id}`);
@@ -293,6 +367,22 @@ export default function SessionSummaryScreen() {
           )}
 
           <TouchableOpacity
+            testID="summary-coach-btn"
+            onPress={() => {
+              Haptics.selectionAsync();
+              router.replace('/(tabs)/messages' as any);
+            }}
+            style={[styles.secondaryBtn, { backgroundColor: colors.card, borderColor: `${colors.primary}55` }]}
+            activeOpacity={0.85}
+          >
+            <OwlMascot size={17} />
+            <Text style={[styles.secondaryBtnText, { color: colors.primary }]}>
+              Discuss With Coach
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="summary-home-btn"
             onPress={() => router.replace('/(tabs)')}
             style={[styles.secondaryBtn, { backgroundColor: colors.card, borderColor: `${colors.terracotta}55` }]}
             activeOpacity={0.85}
@@ -368,6 +458,18 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   sectionTitle: { fontSize: 16, fontFamily: 'Newsreader_700Bold' },
+  breakdownList: { gap: 8 },
+  breakdownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  breakdownLabel: { flex: 1, fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  breakdownStatus: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
   badgesRow: { flexDirection: 'row', gap: 16, flexWrap: 'wrap' },
   actions: { paddingHorizontal: 20, gap: 12, marginTop: 8 },
   primaryBtn: {

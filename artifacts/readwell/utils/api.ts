@@ -1,21 +1,145 @@
 import { supabase } from './supabase';
-import type { Question } from '@/types';
+import type {
+  BillingCycle,
+  BillingPlansResponse,
+  EntitlementSnapshot,
+  Question,
+} from '@/types';
 
 export type UploadFile = File | { uri: string; name: string; type: string };
 
-const getAuthHeaders = async (
+export interface UpgradeRequiredPayload {
+  status: number;
+  code: string;
+  feature?: string;
+  tier?: string;
+  limit?: number | null;
+  used?: number | null;
+  message: string;
+}
+
+export class ApiRequestError extends Error {
+  status: number;
+  code?: string;
+  feature?: string;
+  tier?: string;
+  limit?: number | null;
+  used?: number | null;
+
+  constructor(
+    message: string,
+    opts: {
+      status: number;
+      code?: string;
+      feature?: string;
+      tier?: string;
+      limit?: number | null;
+      used?: number | null;
+    },
+  ) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = opts.status;
+    this.code = opts.code;
+    this.feature = opts.feature;
+    this.tier = opts.tier;
+    this.limit = opts.limit;
+    this.used = opts.used;
+  }
+}
+
+export function isUpgradeRequiredError(err: unknown): err is ApiRequestError {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: number; code?: string };
+  return e.status === 402 || e.code === 'UPGRADE_REQUIRED';
+}
+
+let activeGuestId = 'guest_user';
+let upgradeRequiredHandler: ((payload: UpgradeRequiredPayload) => void) | null = null;
+
+export function setApiGuestId(guestId?: string | null): void {
+  const normalized = (guestId || '').trim();
+  activeGuestId = normalized || 'guest_user';
+}
+
+export function getApiGuestId(): string {
+  return activeGuestId;
+}
+
+export function setUpgradeRequiredHandler(
+  handler: ((payload: UpgradeRequiredPayload) => void) | null,
+): void {
+  upgradeRequiredHandler = handler;
+}
+
+function notifyUpgradeRequired(payload: UpgradeRequiredPayload): void {
+  if (upgradeRequiredHandler) {
+    upgradeRequiredHandler(payload);
+  }
+}
+
+export const getAuthHeaders = async (
   headers: Record<string, string> = {},
   guestId?: string,
-) => {
-  const session = await supabase.auth.getSession();
-  const token = session.data.session?.access_token;
+): Promise<Record<string, string>> => {
+  let token: string | undefined;
+  try {
+    const session = await supabase?.auth?.getSession?.();
+    token = session?.data?.session?.access_token;
+  } catch {
+    token = undefined;
+  }
+  const effectiveGuestId = (guestId || activeGuestId || 'guest_user').trim() || 'guest_user';
   return {
     ...headers,
     ...(token
       ? { Authorization: `Bearer ${token}` }
-      : { 'X-ReadWell-Guest-Id': guestId || 'guest_user' }),
+      : { 'X-ReadWell-Guest-Id': effectiveGuestId }),
   };
 };
+
+async function buildApiError(
+  response: Response,
+  fallbackMessage: string,
+): Promise<ApiRequestError> {
+  const errBody = (await response.json().catch(() => ({}))) as Record<string, any>;
+  const message =
+    typeof errBody.message === 'string' && errBody.message.trim()
+      ? errBody.message
+      : typeof errBody.error === 'string' && errBody.error.trim()
+      ? errBody.error
+      : fallbackMessage;
+  const code = typeof errBody.code === 'string' ? errBody.code : undefined;
+  const feature = typeof errBody.feature === 'string' ? errBody.feature : undefined;
+  const tier = typeof errBody.tier === 'string' ? errBody.tier : undefined;
+  const limit =
+    typeof errBody.limit === 'number' || errBody.limit === null ? errBody.limit : undefined;
+  const used =
+    typeof errBody.used === 'number' || errBody.used === null ? errBody.used : undefined;
+
+  const error = new ApiRequestError(message, {
+    status: response.status,
+    code,
+    feature,
+    tier,
+    limit,
+    used,
+  });
+
+  if (response.status === 402 || code === 'UPGRADE_REQUIRED') {
+    notifyUpgradeRequired({
+      status: response.status,
+      code: code || 'UPGRADE_REQUIRED',
+      feature,
+      tier,
+      limit,
+      used,
+      message,
+    });
+  }
+
+  return error;
+}
 
 function appendFile(formData: FormData, fieldName: string, file: UploadFile) {
   if ('uri' in file) {
@@ -47,11 +171,13 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
-function requestMultipartJson<T>(
+async function requestMultipartJson<T>(
   url: string,
   file: UploadFile,
   options: MultipartRequestOptions = {},
 ): Promise<T> {
+  const authHeaders = await getAuthHeaders();
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const formData = new FormData();
@@ -80,6 +206,9 @@ function requestMultipartJson<T>(
       formData.append('language', options.language);
     }
     xhr.open('POST', url);
+    for (const [key, value] of Object.entries(authHeaders)) {
+      xhr.setRequestHeader(key, value);
+    }
     xhr.timeout = 5 * 60 * 1000;
     xhr.responseType = 'text';
     xhr.upload.onprogress = (event) => {
@@ -96,9 +225,9 @@ function requestMultipartJson<T>(
       const parsed = (() => {
         try {
           const value = xhr.responseText ? JSON.parse(xhr.responseText) : {};
-          return value && typeof value === 'object' ? value : {};
+          return value && typeof value === 'object' ? (value as Record<string, any>) : {};
         } catch {
-          return {};
+          return {} as Record<string, any>;
         }
       })();
 
@@ -107,14 +236,39 @@ function requestMultipartJson<T>(
         return;
       }
 
-      const error = new Error(parsed.error ?? `Request failed with status ${xhr.status}`) as Error & {
-        code?: string;
-      };
-      error.code = parsed.code;
+      const message =
+        typeof parsed.message === 'string' && parsed.message.trim()
+          ? parsed.message
+          : typeof parsed.error === 'string' && parsed.error.trim()
+          ? parsed.error
+          : `Request failed with status ${xhr.status}`;
+      const code = typeof parsed.code === 'string' ? parsed.code : undefined;
+      const error = new ApiRequestError(message, {
+        status: xhr.status,
+        code,
+        feature: typeof parsed.feature === 'string' ? parsed.feature : undefined,
+        tier: typeof parsed.tier === 'string' ? parsed.tier : undefined,
+        limit:
+          typeof parsed.limit === 'number' || parsed.limit === null ? parsed.limit : undefined,
+        used: typeof parsed.used === 'number' || parsed.used === null ? parsed.used : undefined,
+      });
+
+      if (xhr.status === 402 || code === 'UPGRADE_REQUIRED') {
+        notifyUpgradeRequired({
+          status: xhr.status,
+          code: code || 'UPGRADE_REQUIRED',
+          feature: error.feature,
+          tier: error.tier,
+          limit: error.limit,
+          used: error.used,
+          message,
+        });
+      }
+
       finish(() => reject(error));
     };
     const failWith = (message: string, code: string) =>
-      finish(() => reject(Object.assign(new Error(message), { code })));
+      finish(() => reject(new ApiRequestError(message, { status: 0, code })));
     xhr.onerror = () =>
       failWith('Upload failed. Check your internet connection and try again.', 'NETWORK_ERROR');
     xhr.ontimeout = () =>
@@ -130,7 +284,7 @@ function requestMultipartJson<T>(
   });
 }
 
-function getBaseUrl(): string {
+export function getBaseUrl(): string {
   if (process.env.EXPO_PUBLIC_API_URL) {
     return process.env.EXPO_PUBLIC_API_URL.replace(/\/+$/, '');
   }
@@ -149,7 +303,7 @@ function getBaseUrl(): string {
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
       (window.location.port === '8081' || window.location.port === '19006' || window.location.port === '8082')
     ) {
-      return 'http://localhost:3000';
+      return `http://${window.location.hostname}:3000`;
     }
     return window.location.origin;
   }
@@ -161,6 +315,34 @@ export async function extractTextFromFile(
   options: MultipartRequestOptions = {},
 ): Promise<{ text: string; suggestedTitle: string }> {
   return requestMultipartJson(`${getBaseUrl()}/api/extract-text`, file, options);
+}
+
+export interface ExtractUrlResult {
+  title: string;
+  author: string;
+  text: string;
+  wordCount: number;
+  sourceUrl: string;
+}
+
+export async function extractUrlArticle(url: string): Promise<ExtractUrlResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${getBaseUrl()}/api/extract-url`, {
+      method: 'POST',
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ url }),
+    });
+  } catch {
+    throw new ApiRequestError(
+      'Unable to reach the article extraction service. Check your connection and try again.',
+      { status: 0, code: 'NETWORK_ERROR' },
+    );
+  }
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to extract article from URL');
+  }
+  return response.json();
 }
 
 export interface RenderedPdfPage {
@@ -199,17 +381,17 @@ export function resolveStorageUrl(objectPath: string): string {
 
 /**
  * Delete all rendered page images for a PDF book from storage.
- *
- * Throws on network errors or non-2xx responses so that callers that manage a
- * persistent retry queue can detect failure.  Callers that want fire-and-forget
- * behaviour should catch the rejection themselves.
  */
 export async function deletePdfPages(bookId: string): Promise<void> {
   const res = await fetch(`${getBaseUrl()}/api/pdf/pages/${encodeURIComponent(bookId)}`, {
     method: 'DELETE',
+    headers: await getAuthHeaders(),
   });
   if (!res.ok) {
-    throw new Error(`deletePdfPages: server returned ${res.status} for bookId ${bookId}`);
+    throw await buildApiError(
+      res,
+      `deletePdfPages: server returned ${res.status} for bookId ${bookId}`,
+    );
   }
 }
 
@@ -225,20 +407,14 @@ export async function generateQuiz(
   try {
     response = await fetch(`${getBaseUrl()}/api/quiz/generate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ segmentText, readingLevel, comprehensionScore, secondsRead, wordCount, complexity }),
     });
   } catch {
-    // fetch rejects (no response) when offline or the server is unreachable
-    const networkError = new Error('Network request failed') as Error & { code?: string };
-    networkError.code = 'NETWORK_ERROR';
-    throw networkError;
+    throw new ApiRequestError('Network request failed', { status: 0, code: 'NETWORK_ERROR' });
   }
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    const error = new Error((err as any).error ?? 'Failed to generate quiz') as Error & { code?: string };
-    error.code = (err as any).code;
-    throw error;
+    throw await buildApiError(response, 'Failed to generate quiz');
   }
   return response.json();
 }
@@ -250,11 +426,11 @@ export async function evaluateReflection(
 ): Promise<{ score: number; feedback: string }> {
   const response = await fetch(`${getBaseUrl()}/api/quiz/reflection`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ answer, questionPrompt, segmentText }),
   });
   if (!response.ok) {
-    throw new Error('Failed to evaluate reflection');
+    throw await buildApiError(response, 'Failed to evaluate reflection');
   }
   return response.json();
 }
@@ -265,14 +441,11 @@ export async function simplifyText(
 ): Promise<{ text: string }> {
   const response = await fetch(`${getBaseUrl()}/api/simplify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ segmentText, targetLevel }),
   });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    const error = new Error((err as any).error ?? 'Failed to simplify text') as Error & { code?: string };
-    error.code = (err as any).code;
-    throw error;
+    throw await buildApiError(response, 'Failed to simplify text');
   }
   return response.json();
 }
@@ -309,10 +482,7 @@ export async function chatWithCoach(payload: CoachChatPayload): Promise<CoachCha
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    const error = new Error((err as any).error ?? 'Failed to reach ReadWell Coach') as Error & { code?: string };
-    error.code = (err as any).code;
-    throw error;
+    throw await buildApiError(response, 'Failed to reach ReadWell Coach');
   }
   return response.json();
 }
@@ -321,7 +491,7 @@ export async function fetchCoachProfile(userId: string) {
   const response = await fetch(`${getBaseUrl()}/api/coach/profile/${encodeURIComponent(userId)}`, {
     headers: await getAuthHeaders({}, userId)
   });
-  if (!response.ok) throw new Error('Failed to fetch coach profile');
+  if (!response.ok) throw await buildApiError(response, 'Failed to fetch coach profile');
   return response.json();
 }
 
@@ -331,7 +501,7 @@ export async function updateCoachProfile(userId: string, updates: any) {
     headers: await getAuthHeaders({ 'Content-Type': 'application/json' }, userId),
     body: JSON.stringify(updates),
   });
-  if (!response.ok) throw new Error('Failed to update coach profile');
+  if (!response.ok) throw await buildApiError(response, 'Failed to update coach profile');
   return response.json();
 }
 
@@ -339,7 +509,7 @@ export async function fetchCoachStrategy(userId: string) {
   const response = await fetch(`${getBaseUrl()}/api/coach/strategy/${encodeURIComponent(userId)}`, {
     headers: await getAuthHeaders({}, userId)
   });
-  if (!response.ok) throw new Error('Failed to fetch coach strategy');
+  if (!response.ok) throw await buildApiError(response, 'Failed to fetch coach strategy');
   return response.json();
 }
 
@@ -347,7 +517,7 @@ export async function fetchCoachEvolution(userId: string) {
   const response = await fetch(`${getBaseUrl()}/api/coach/evolution/${encodeURIComponent(userId)}`, {
     headers: await getAuthHeaders({}, userId)
   });
-  if (!response.ok) throw new Error('Failed to fetch evolution history');
+  if (!response.ok) throw await buildApiError(response, 'Failed to fetch evolution history');
   return response.json();
 }
 
@@ -357,7 +527,7 @@ export async function triggerCoachEvolution(userId: string, reason?: string) {
     headers: await getAuthHeaders({ 'Content-Type': 'application/json' }, userId),
     body: JSON.stringify({ reason }),
   });
-  if (!response.ok) throw new Error('Failed to trigger coach evolution');
+  if (!response.ok) throw await buildApiError(response, 'Failed to trigger coach evolution');
   return response.json();
 }
 
@@ -365,7 +535,7 @@ export async function fetchCoachDigest(userId: string) {
   const response = await fetch(`${getBaseUrl()}/api/coach/digest/${encodeURIComponent(userId)}`, {
     headers: await getAuthHeaders({}, userId)
   });
-  if (!response.ok) throw new Error('Failed to fetch coach digest');
+  if (!response.ok) throw await buildApiError(response, 'Failed to fetch coach digest');
   return response.json();
 }
 
@@ -373,7 +543,7 @@ export async function fetchCoachFlashcards(userId: string) {
   const response = await fetch(`${getBaseUrl()}/api/coach/flashcards/${encodeURIComponent(userId)}`, {
     headers: await getAuthHeaders({}, userId)
   });
-  if (!response.ok) throw new Error('Failed to fetch flashcards');
+  if (!response.ok) throw await buildApiError(response, 'Failed to fetch flashcards');
   return response.json();
 }
 
@@ -383,7 +553,7 @@ export async function createCoachFlashcard(userId: string, card: any) {
     headers: await getAuthHeaders({ 'Content-Type': 'application/json' }, userId),
     body: JSON.stringify(card),
   });
-  if (!response.ok) throw new Error('Failed to create flashcard');
+  if (!response.ok) throw await buildApiError(response, 'Failed to create flashcard');
   return response.json();
 }
 
@@ -393,7 +563,7 @@ export async function reviewCoachFlashcard(userId: string, cardId: string, quali
     headers: await getAuthHeaders({ 'Content-Type': 'application/json' }, userId),
     body: JSON.stringify({ cardId, quality, cardFront }),
   });
-  if (!response.ok) throw new Error('Failed to review flashcard');
+  if (!response.ok) throw await buildApiError(response, 'Failed to review flashcard');
   return response.json();
 }
 
@@ -403,7 +573,7 @@ export async function calculateCoachReadingPlan(totalUnits: number, availableMin
     headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ totalUnits, availableMinutes, targetDays }),
   });
-  if (!response.ok) throw new Error('Failed to calculate reading plan');
+  if (!response.ok) throw await buildApiError(response, 'Failed to calculate reading plan');
   return response.json();
 }
 
@@ -419,7 +589,7 @@ export async function createCoachReadingPlan(payload: {
     headers: await getAuthHeaders({ 'Content-Type': 'application/json' }, payload.userId),
     body: JSON.stringify(payload),
   });
-  if (!response.ok) throw new Error('Failed to create reading plan');
+  if (!response.ok) throw await buildApiError(response, 'Failed to create reading plan');
   return response.json();
 }
 
@@ -427,7 +597,98 @@ export async function searchCoachBooks(query: string, maxResults = 5) {
   const response = await fetch(`${getBaseUrl()}/api/coach/books/search?q=${encodeURIComponent(query)}&maxResults=${maxResults}`, {
     headers: await getAuthHeaders()
   });
-  if (!response.ok) throw new Error('Failed to search books');
+  if (!response.ok) throw await buildApiError(response, 'Failed to search books');
   return response.json();
 }
 
+// ── Billing & Entitlements Client API ────────────────────────────────────────
+
+export async function fetchBillingPlans(): Promise<BillingPlansResponse> {
+  const response = await fetch(`${getBaseUrl()}/api/billing/plans`, {
+    headers: await getAuthHeaders(),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to fetch billing plans');
+  }
+  return response.json();
+}
+
+export async function fetchEntitlements(guestId?: string): Promise<EntitlementSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/billing/entitlements`, {
+    headers: await getAuthHeaders({}, guestId),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to fetch entitlements');
+  }
+  return response.json();
+}
+
+export interface PayPalCheckoutInput {
+  billingCycle: BillingCycle;
+  returnUrl?: string;
+  cancelUrl?: string;
+}
+
+export interface PayPalCheckoutSessionResult {
+  mode?: 'subscription' | 'order';
+  subscriptionId?: string;
+  orderId?: string;
+  approvalUrl: string;
+  status: string;
+}
+
+export async function createPayPalSubscription(
+  input: PayPalCheckoutInput,
+): Promise<PayPalCheckoutSessionResult> {
+  const response = await fetch(`${getBaseUrl()}/api/billing/paypal/create-subscription`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to create PayPal subscription');
+  }
+  return response.json();
+}
+
+export async function createPayPalOrder(
+  input: PayPalCheckoutInput,
+): Promise<PayPalCheckoutSessionResult> {
+  const response = await fetch(`${getBaseUrl()}/api/billing/paypal/create-order`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to create PayPal order');
+  }
+  return response.json();
+}
+
+export async function confirmPayPalCheckout(input: {
+  subscriptionId?: string;
+  orderId?: string;
+  billingCycle?: BillingCycle;
+}): Promise<EntitlementSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/billing/paypal/confirm`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to confirm PayPal payment');
+  }
+  return response.json();
+}
+
+export async function cancelPayPalSubscription(reason?: string): Promise<EntitlementSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/billing/paypal/cancel`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to cancel subscription');
+  }
+  return response.json();
+}

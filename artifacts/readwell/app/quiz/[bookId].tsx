@@ -16,6 +16,8 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { useAuth } from '@/context/AuthContext';
+import { useEntitlements } from '@/context/EntitlementContext';
 import { generateQuiz, evaluateReflection } from '@/utils/api';
 import { Question, Quiz } from '@/types';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
@@ -36,6 +38,8 @@ const RETRYABLE_QUIZ_ERROR_CODES = new Set([
 
 function getQuizErrorMessage(code?: string): string {
   switch (code) {
+    case 'UPGRADE_REQUIRED':
+      return "You've reached today's Free comprehension quiz limit. Upgrade to ReadWell Pro for unlimited quizzes.";
     case 'NETWORK_ERROR':
       return "Can't reach the quiz service. Check your internet connection and try again.";
     case 'TEXT_TOO_LONG':
@@ -75,6 +79,9 @@ export default function QuizScreen() {
 
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const { openUpgradeModal, refreshEntitlements } = useEntitlements();
+  const currentUserId = user?.uid || 'guest_user';
   const { getBookById, profile, cacheSegmentQuiz, updateBook, getTodayActivity } = useApp();
   const book = getBookById(bookId ?? '');
 
@@ -135,6 +142,7 @@ export default function QuizScreen() {
         setQuiz(q);
         setAnswers(new Array(data.questions.length).fill(null));
         setLoading(false);
+        refreshEntitlements().catch(() => {});
         cacheSegmentQuiz(book.id, segmentIndex, q).catch(console.warn);
         if (typeof data.complexityIndex === 'number' && Number.isFinite(data.complexityIndex)) {
           updateBook(book.id, { complexityIndex: data.complexityIndex }).catch(console.warn);
@@ -228,6 +236,17 @@ export default function QuizScreen() {
         <Text style={[styles.errorTxt, { color: colors.foreground }]}>
           {loadError || 'Failed to load quiz'}
         </Text>
+        {loadErrorCode === 'UPGRADE_REQUIRED' && (
+          <TouchableOpacity
+            testID="quiz-upgrade-btn"
+            onPress={() => openUpgradeModal({ feature: 'dailyQuizzes' })}
+            style={[styles.retryBtn, { backgroundColor: colors.honey }]}
+          >
+            <Text style={[styles.retryBtnText, { color: '#1F1C18' }]}>
+              Upgrade to ReadWell Pro
+            </Text>
+          </TouchableOpacity>
+        )}
         {isRetryableError && (
           <TouchableOpacity
             onPress={() => {
@@ -305,7 +324,7 @@ export default function QuizScreen() {
             score++;
           } else if (typeof answers[i] === 'number') {
             // Queue missed questions for spaced repetition review
-            addMissedQuestion(book.id, book.title, q, answers[i] as number).catch(console.warn);
+            addMissedQuestion(book.id, book.title, q, answers[i] as number, currentUserId).catch(console.warn);
           }
         }
       });
@@ -325,6 +344,10 @@ export default function QuizScreen() {
         isBookFinished,
       );
 
+      const breakdown = quiz.questions
+        .map((q, i) => `${q.type}:${q.isOpenEnded ? 1 : answers[i] === q.correctIndex ? 1 : 0}`)
+        .join(',');
+
       router.replace({
         pathname: '/session-summary/[bookId]',
         params: {
@@ -335,16 +358,18 @@ export default function QuizScreen() {
           xpEarned: String(xpEarned),
           secondsRead: String(secondsRead),
           complexityIndex: String(quiz.complexityIndex || 1.0),
+          breakdown,
         },
       });
       return;
     }
 
     // Animate to next question
+    const useNative = Platform.OS !== 'web';
     Animated.sequence([
-      Animated.timing(slideAnim, { toValue: -1, duration: 150, useNativeDriver: true }),
-      Animated.timing(slideAnim, { toValue: 1, duration: 0, useNativeDriver: true }),
-      Animated.timing(slideAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
+      Animated.timing(slideAnim, { toValue: -1, duration: 150, useNativeDriver: useNative }),
+      Animated.timing(slideAnim, { toValue: 1, duration: 0, useNativeDriver: useNative }),
+      Animated.timing(slideAnim, { toValue: 0, duration: 200, useNativeDriver: useNative }),
     ]).start();
 
     setCurrentQ(q => q + 1);
@@ -355,6 +380,46 @@ export default function QuizScreen() {
 
   const isCorrect = !question.isOpenEnded && currentAnswer === question.correctIndex;
   const canReveal = question.isOpenEnded ? freeText.trim().length > 0 : currentAnswer !== null;
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (!quiz || loading || Boolean(loadError)) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+
+      if (!revealed && !question.isOpenEnded && Array.isArray(question.options)) {
+        const key = e.key.toLowerCase();
+        const optionMap: Record<string, number> = {
+          '1': 0, '2': 1, '3': 2, '4': 3,
+          a: 0, b: 1, c: 2, d: 3,
+        };
+        if (key in optionMap && optionMap[key] < question.options.length) {
+          e.preventDefault();
+          handleSelectOption(optionMap[key]);
+          return;
+        }
+      }
+
+      if (e.key === 'Enter') {
+        if (!revealed && canReveal) {
+          e.preventDefault();
+          handleReveal();
+        } else if (revealed) {
+          e.preventDefault();
+          handleNext();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 8;
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom + 12;
@@ -450,6 +515,7 @@ export default function QuizScreen() {
                 return (
                   <TouchableOpacity
                     key={i}
+                    testID={`quiz-option-${i}`}
                     onPress={() => handleSelectOption(i)}
                     style={[styles.option, { backgroundColor: bg, borderColor: border }]}
                     activeOpacity={revealed ? 1 : 0.75}
@@ -562,6 +628,7 @@ export default function QuizScreen() {
       <View style={[styles.footer, { paddingBottom: botPad, borderTopColor: colors.border }]}>
         {!revealed ? (
           <TouchableOpacity
+            testID="quiz-submit-btn"
             onPress={handleReveal}
             disabled={!canReveal}
             style={[styles.footerBtn, { backgroundColor: canReveal ? colors.honey : colors.muted }]}
@@ -573,6 +640,7 @@ export default function QuizScreen() {
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
+            testID="quiz-next-btn"
             onPress={handleNext}
             style={[styles.footerBtn, { backgroundColor: colors.honey }]}
             activeOpacity={0.85}

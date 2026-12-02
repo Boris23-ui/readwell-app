@@ -1,8 +1,15 @@
 import { Router, type Response } from 'express';
 import { optionalAuth, type AuthenticatedRequest } from '../middlewares/auth';
+import { requireFeature } from '../middlewares/entitlement';
+import {
+  buildUpgradeRequiredPayload,
+  checkQuota,
+  consumeUsage,
+} from '../lib/entitlements';
 import { logger } from '../lib/logger';
 import {
   coachMemory,
+  type CoachProfile,
   Flashcard,
 } from '../lib/coachMemory';
 import {
@@ -43,12 +50,27 @@ router.post('/coach/chat', optionalAuth, async (req: AuthenticatedRequest, res: 
     return;
   }
 
+  const quota = await checkQuota(userId, 'dailyCoachMessages', 1);
+  if (!quota.allowed) {
+    res.status(402).json(
+      buildUpgradeRequiredPayload({
+        feature: 'dailyCoachMessages',
+        tier: quota.entitlement.tier,
+        limit: quota.limit ?? 5,
+        used: quota.used,
+      }),
+    );
+    return;
+  }
+
   try {
     const result = await chatWithCoach({
       userId,
       message,
+      priority: quota.entitlement.features.priorityAi ? 'critical' : 'standard',
       bookContext: body.bookContext,
     });
+    await consumeUsage(userId, 'coachMessages', 1);
     res.json(result);
   } catch (err) {
     logger.error({ err, userId }, 'Coach chat failed');
@@ -73,12 +95,53 @@ router.get('/coach/profile/:userId', optionalAuth, async (req: AuthenticatedRequ
 
 router.post('/coach/profile/:userId', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
   const userId = req.user!.id;
-  const updates = req.body;
+  const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? req.body
+    : {}) as Record<string, unknown>;
   try {
     const profile = await coachMemory.getProfile(userId);
-    const updated = { ...profile, ...updates, userId };
+    const sanitizedUpdates: Partial<CoachProfile> = {};
+
+    if (typeof body.name === 'string') {
+      const trimmed = body.name.trim();
+      if (trimmed.length > 0) {
+        sanitizedUpdates.name = trimmed.slice(0, 120);
+      }
+    }
+
+    if (Array.isArray(body.readingGoals)) {
+      sanitizedUpdates.readingGoals = body.readingGoals
+        .filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
+        .map((g) => g.trim().slice(0, 200))
+        .slice(0, 20);
+    }
+
+    if (
+      body.preferredDifficulty === 'easy' ||
+      body.preferredDifficulty === 'medium' ||
+      body.preferredDifficulty === 'hard'
+    ) {
+      sanitizedUpdates.preferredDifficulty = body.preferredDifficulty;
+    }
+
+    if (
+      typeof body.availableMinutesPerDay === 'number' &&
+      Number.isFinite(body.availableMinutesPerDay)
+    ) {
+      sanitizedUpdates.availableMinutesPerDay = Math.max(
+        1,
+        Math.min(480, Math.round(body.availableMinutesPerDay)),
+      );
+    }
+
+    const updated: CoachProfile = {
+      ...profile,
+      ...sanitizedUpdates,
+      userId,
+    };
     await coachMemory.saveProfile(updated);
-    res.json(updated);
+    const persisted = await coachMemory.getProfile(userId);
+    res.json(persisted);
   } catch (err) {
     logger.error({ err, userId }, 'Failed to save coach profile');
     res.status(500).json({ error: 'Failed to save coach profile' });
@@ -148,7 +211,7 @@ router.get('/coach/digest/:userId', optionalAuth, async (req: AuthenticatedReque
 });
 
 // ── 5. Spaced Repetition Flashcards ──────────────────────────────────────────
-router.get('/coach/flashcards/:userId', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/coach/flashcards/:userId', optionalAuth, requireFeature('sm2Flashcards'), async (req: AuthenticatedRequest, res: Response) => {
   const userId = req.user!.id;
   try {
     const all = await coachMemory.getFlashcards(userId);
@@ -166,7 +229,7 @@ router.get('/coach/flashcards/:userId', optionalAuth, async (req: AuthenticatedR
   }
 });
 
-router.post('/coach/flashcards/:userId/create', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/coach/flashcards/:userId/create', optionalAuth, requireFeature('sm2Flashcards'), async (req: AuthenticatedRequest, res: Response) => {
   const userId = req.user!.id;
   const body = req.body as Partial<Flashcard>;
 
@@ -198,7 +261,7 @@ router.post('/coach/flashcards/:userId/create', optionalAuth, async (req: Authen
   }
 });
 
-router.post('/coach/flashcards/:userId/review', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/coach/flashcards/:userId/review', optionalAuth, requireFeature('sm2Flashcards'), async (req: AuthenticatedRequest, res: Response) => {
   const userId = req.user!.id;
   const { cardId, cardFront, quality } = req.body as {
     cardId?: string;

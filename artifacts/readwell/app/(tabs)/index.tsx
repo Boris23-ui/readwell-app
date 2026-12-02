@@ -16,12 +16,19 @@ import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
+import { useEntitlements } from '@/context/EntitlementContext';
 import { ProgressRing } from '@/components/ProgressRing';
 import { BookCard } from '@/components/BookCard';
+import { OwlMascot } from '@/components/OwlMascot';
 import { WhileYouWereAwayCard } from '@/components/WhileYouWereAwayCard';
 import { ReviewQueueCard } from '@/components/ReviewQueueCard';
 import { getXpProgressInLevel } from '@/utils/xp';
-import { createStarterBook, STARTER_BOOK_ID } from '@/utils/content';
+import {
+  createStarterBook,
+  getRecommendedStarterBooks,
+  STARTER_BOOK_ID,
+} from '@/utils/content';
+import type { Book } from '@/types';
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -31,6 +38,7 @@ export default function HomeScreen() {
   const isCompact = width < 430;
   const { profile, books, addBook, getTodayActivity } = useApp();
   const { dueFlashcards } = useCoach();
+  const { hasFeature } = useEntitlements();
 
   const todayActivity = getTodayActivity ? getTodayActivity() : null;
   const todayMinutes = Number.isFinite(todayActivity?.minutesRead)
@@ -69,6 +77,21 @@ export default function HomeScreen() {
     await addBook(starter);
     router.push(`/reader/${starter.id}`);
   };
+
+  const handleOpenStarterPick = async (starterBook: Book) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const existing = books.find((b) => b.id === starterBook.id);
+    if (existing) {
+      router.push(`/reader/${existing.id}`);
+      return;
+    }
+    await addBook(starterBook);
+    router.push(`/reader/${starterBook.id}`);
+  };
+
+  const recommendedStarters = getRecommendedStarterBooks(profile?.interests || [], 3).filter(
+    (sb) => !books.some((b) => b.id === sb.id),
+  );
 
   const renderPrimaryReadingCard = () => {
     if (!primaryBook) {
@@ -111,6 +134,7 @@ export default function HomeScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                testID="home-starter-btn"
                 onPress={handleStartStarterBook}
                 style={[
                   styles.secondaryCta,
@@ -155,6 +179,7 @@ export default function HomeScreen() {
         style={[styles.heroWrapper, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}
       >
         <TouchableOpacity
+          testID="home-continue-btn"
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             router.push(`/reader/${primaryBook.id}`);
@@ -334,6 +359,7 @@ export default function HomeScreen() {
       style={[styles.section, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}
     >
       <TouchableOpacity
+        testID="home-coach-banner"
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           router.push('/(tabs)/messages');
@@ -351,7 +377,7 @@ export default function HomeScreen() {
           ]}
         >
           <View style={[styles.coachAvatarCircle, { backgroundColor: `${colors.terracotta}18` }]}>
-            <Text style={{ fontSize: 22 }}>🦉</Text>
+            <OwlMascot size={26} />
           </View>
 
           <View style={{ flex: 1, gap: 2 }}>
@@ -364,7 +390,7 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.coachRightCol}>
-            {dueFlashcards.length > 0 && (
+            {hasFeature('sm2Flashcards') && dueFlashcards.length > 0 && (
               <View style={[styles.dueBadge, { backgroundColor: colors.destructive }]}>
                 <Text style={styles.dueBadgeText}>{dueFlashcards.length} due</Text>
               </View>
@@ -387,6 +413,49 @@ export default function HomeScreen() {
       <ReviewQueueCard />
     </Animated.View>
   );
+
+  const renderStarterShelf = () => {
+    if (books.length >= 2 || recommendedStarters.length === 0) return null;
+    return (
+      <Animated.View
+        entering={FadeInDown.delay(300).springify()}
+        style={[styles.section, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}
+      >
+        <View style={styles.sectionHeaderRow}>
+          <Text style={[styles.displayHeading, { color: colors.foreground }]}>
+            Picked for your interests
+          </Text>
+        </View>
+        <View style={{ marginTop: 10, gap: 10 }}>
+          {recommendedStarters.map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              testID={`starter-book-card-${item.id}`}
+              onPress={() => handleOpenStarterPick(item)}
+              activeOpacity={0.85}
+              style={[
+                styles.starterPickCard,
+                { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.shadow },
+              ]}
+            >
+              <View style={[styles.starterCoverDot, { backgroundColor: item.coverColor }]}>
+                <Text style={styles.starterCoverLetter}>{item.title[0]}</Text>
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.starterPickTitle, { color: colors.foreground }]} numberOfLines={1}>
+                  {item.title}
+                </Text>
+                <Text style={[styles.starterPickAuthor, { color: colors.mutedForeground }]} numberOfLines={1}>
+                  {item.author} · {item.segments.length} sections
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      </Animated.View>
+    );
+  };
 
   const renderUpNextSection = () => {
     if (otherActiveBooks.length === 0) return null;
@@ -450,6 +519,7 @@ export default function HomeScreen() {
         </View>
 
         <TouchableOpacity
+          testID="home-import-btn"
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             router.push('/import');
@@ -470,6 +540,7 @@ export default function HomeScreen() {
         <View style={styles.dashboardRow}>
           <View style={styles.dashboardLeftCol}>
             {renderPrimaryReadingCard()}
+            {renderStarterShelf()}
             <WhileYouWereAwayCard
               style={{ paddingHorizontal: 0, marginBottom: 0 }}
               onOpenCoach={() => router.push('/(tabs)/messages')}
@@ -487,6 +558,7 @@ export default function HomeScreen() {
         <>
           {renderPrimaryReadingCard()}
           {renderStatsRow()}
+          {renderStarterShelf()}
           <WhileYouWereAwayCard onOpenCoach={() => router.push('/(tabs)/messages')} />
           {renderReviewCard()}
           {renderCoachBanner()}
@@ -801,6 +873,38 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  starterPickCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    padding: 13,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  starterCoverDot: {
+    width: 38,
+    height: 46,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  starterCoverLetter: {
+    color: '#FFFDF8',
+    fontSize: 18,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  starterPickTitle: {
+    fontSize: 15,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  starterPickAuthor: {
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
   },
   coachTitle: {
     fontSize: 16,

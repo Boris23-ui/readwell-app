@@ -4,23 +4,33 @@ import { useFocusEffect } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
+import { useAuth } from '@/context/AuthContext';
+import { useCoach } from '@/context/CoachContext';
+import { useEntitlements } from '@/context/EntitlementContext';
 import { getDueReviews, ReviewItem, processReviewResult } from '@/utils/reviewQueue';
+import { FlashcardDeckModal } from './FlashcardDeckModal';
 
 export function ReviewQueueCard() {
   const colors = useColors();
+  const { user } = useAuth();
+  const userId = user?.uid || 'guest_user';
+  const { dueFlashcards, flashcards } = useCoach();
+  const { hasFeature, openUpgradeModal } = useEntitlements();
+
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [activeItem, setActiveItem] = useState<ReviewItem | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
+  const [showFlashcardDeck, setShowFlashcardDeck] = useState(false);
 
   const loadItems = useCallback(async () => {
-    const due = await getDueReviews(3); // 3-5 items
+    const due = await getDueReviews(3, userId);
     setItems(due);
     setActiveItem((prev) => {
       if (due.length === 0) return null;
       if (prev && due.some((d) => d.id === prev.id)) return prev;
       return due[0];
     });
-  }, []);
+  }, [userId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -37,12 +47,11 @@ export function ReviewQueueCard() {
   const handleScore = async (correct: boolean) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (!activeItem) return;
-    
-    await processReviewResult(activeItem.id, correct);
+
+    await processReviewResult(activeItem.id, correct, userId);
     setShowAnswer(false);
-    
-    // Load next item
-    const due = await getDueReviews(3);
+
+    const due = await getDueReviews(3, userId);
     setItems(due);
     if (due.length > 0) {
       setActiveItem(due[0]);
@@ -51,23 +60,46 @@ export function ReviewQueueCard() {
     }
   };
 
-  if (items.length === 0) return null;
+  const handleOpenFlashcards = () => {
+    if (!hasFeature('sm2Flashcards')) {
+      openUpgradeModal({ feature: 'sm2Flashcards' });
+      return;
+    }
+    setShowFlashcardDeck(true);
+  };
+
+  const hasFlashcardAccess = hasFeature('sm2Flashcards');
+  const dueCardsCount = hasFlashcardAccess ? dueFlashcards.length : 0;
+
+  if (items.length === 0 && dueCardsCount === 0 && (!hasFlashcardAccess || flashcards.length === 0)) {
+    return null;
+  }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.card, borderColor: `${colors.honey}66`, shadowColor: colors.shadow }]}>
+    <View
+      testID="review-queue-card"
+      style={[
+        styles.container,
+        { backgroundColor: colors.card, borderColor: `${colors.honey}66`, shadowColor: colors.shadow },
+      ]}
+    >
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Feather name="refresh-cw" size={16} color={colors.honeyDeep} />
-          <Text style={[styles.title, { color: colors.foreground }]}>Review Missed Questions</Text>
+          <Text style={[styles.title, { color: colors.foreground }]}>
+            {items.length > 0 ? 'Spaced Repetition Review' : 'Concept Flashcards'}
+          </Text>
         </View>
-        <Text style={[styles.count, { color: colors.mutedForeground }]}>{items.length} due</Text>
+        <Text style={[styles.count, { color: colors.mutedForeground }]}>
+          {items.length > 0 ? `${items.length} question${items.length === 1 ? '' : 's'} due` : `${dueCardsCount} due`}
+        </Text>
       </View>
 
       {activeItem && (
         <View style={styles.cardContent}>
           <Text style={[styles.bookTitle, { color: colors.primary }]}>{activeItem.bookTitle}</Text>
           <Text style={[styles.prompt, { color: colors.foreground }]}>{activeItem.question.prompt}</Text>
-          
+
           {showAnswer ? (
             <View style={{ gap: 16 }}>
               <View style={[styles.answerBox, { backgroundColor: `${colors.sage}15`, borderColor: `${colors.sageDeep}40` }]}>
@@ -85,7 +117,7 @@ export function ReviewQueueCard() {
                   </Text>
                 </View>
               )}
-              
+
               <View style={styles.actionRow}>
                 <TouchableOpacity style={[styles.btn, { backgroundColor: colors.destructive }]} onPress={() => handleScore(false)}>
                   <Feather name="x" size={16} color="#FFF" />
@@ -108,6 +140,32 @@ export function ReviewQueueCard() {
           )}
         </View>
       )}
+
+      {/* Unified SM-2 Flashcard Bridge */}
+      <TouchableOpacity
+        testID="review-queue-flashcards-btn"
+        onPress={handleOpenFlashcards}
+        style={[
+          styles.flashcardsStrip,
+          { backgroundColor: colors.cardFelt, borderColor: colors.border },
+        ]}
+        activeOpacity={0.85}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+          <Feather name="layers" size={15} color={colors.primary} />
+          <Text style={[styles.flashcardsStripText, { color: colors.foreground }]} numberOfLines={1}>
+            {hasFlashcardAccess
+              ? `SM-2 Flashcards (${dueCardsCount} due)`
+              : 'Unlock SM-2 Concept Flashcards (Pro)'}
+          </Text>
+        </View>
+        <Feather name="chevron-right" size={15} color={colors.mutedForeground} />
+      </TouchableOpacity>
+
+      <FlashcardDeckModal
+        visible={showFlashcardDeck}
+        onClose={() => setShowFlashcardDeck(false)}
+      />
     </View>
   );
 }
@@ -121,12 +179,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 10,
     elevation: 3,
+    gap: 12,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
   },
   title: {
     fontSize: 16,
@@ -199,6 +257,19 @@ const styles = StyleSheet.create({
   btnText: {
     color: '#FFF',
     fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  flashcardsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  flashcardsStripText: {
+    fontSize: 13,
     fontFamily: 'Inter_600SemiBold',
   },
 });

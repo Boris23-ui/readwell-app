@@ -1,10 +1,55 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { tokenBudget } from '../lib/tokenBudget';
 import { aiGateway } from '../lib/aiGateway';
 import { objectStorageClient, ObjectStorageService, parseObjectPath } from '../lib/objectStorage';
 
 const router = Router();
 const objectStorageService = new ObjectStorageService();
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const hashA = createHash('sha256').update(a).digest();
+  const hashB = createHash('sha256').update(b).digest();
+  return timingSafeEqual(hashA, hashB);
+}
+
+export function requireAdminSecret(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  const expected = process.env.ADMIN_SECRET?.trim();
+  if (!expected) {
+    res.status(503).json({
+      error: 'Admin endpoints are disabled because ADMIN_SECRET is not configured.',
+      code: 'ADMIN_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  const headerSecret =
+    typeof req.headers['x-admin-secret'] === 'string'
+      ? req.headers['x-admin-secret'].trim()
+      : '';
+  const authHeader =
+    typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+  const bearerSecret = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  const provided = headerSecret || bearerSecret;
+
+  if (!provided || !constantTimeEquals(provided, expected)) {
+    res.status(401).json({
+      error: 'Unauthorized',
+      code: 'ADMIN_UNAUTHORIZED',
+    });
+    return;
+  }
+
+  next();
+}
+
+router.use('/admin', requireAdminSecret);
 
 /**
  * GET /api/admin/token-usage

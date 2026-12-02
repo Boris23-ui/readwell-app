@@ -2,8 +2,9 @@ import { describe, it, expect, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 
-const { TEST_USER_ID } = vi.hoisted(() => ({
+const { TEST_USER_ID, mockTables } = vi.hoisted(() => ({
   TEST_USER_ID: `test_user_${Date.now()}`,
+  mockTables: {} as Record<string, any[]>,
 }));
 
 // Routes require auth and read req.user.id. Stub only the middleware so these
@@ -22,7 +23,7 @@ vi.mock('../middlewares/auth', () => ({
 // In-memory stand-in for the Supabase admin client. Supports only the calls
 // coachMemory makes: select/eq/order/limit/single, upsert and insert.
 vi.mock('../lib/supabase', () => {
-  const tables: Record<string, any[]> = {};
+  const tables = mockTables;
   const rowKey = (row: any) => row.id ?? row.user_id;
 
   const from = (table: string) => {
@@ -200,7 +201,28 @@ describe('Coach Agent API & Logic', () => {
       expect(res.body.strategyVersion).toBeDefined();
     });
 
-    it('creates and reviews a flashcard', async () => {
+    it('gates flashcards behind ReadWell Pro and creates/reviews a flashcard once Pro', async () => {
+      const freeRes = await request(app)
+        .post(`/api/coach/flashcards/${testUser}/create`)
+        .send({
+          front: 'Doublethink',
+          back: 'Holding two contradictory beliefs in one’s mind simultaneously.',
+        });
+
+      expect(freeRes.status).toBe(402);
+      expect(freeRes.body.code).toBe('UPGRADE_REQUIRED');
+      expect(freeRes.body.feature).toBe('sm2Flashcards');
+
+      mockTables['user_subscriptions'] ??= [];
+      mockTables['user_subscriptions'].push({
+        user_id: testUser,
+        tier: 'pro',
+        status: 'active',
+        billing_cycle: 'monthly',
+        current_period_end: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        cancel_at_period_end: false,
+      });
+
       const createRes = await request(app)
         .post(`/api/coach/flashcards/${testUser}/create`)
         .send({
@@ -255,6 +277,52 @@ describe('Coach Agent API & Logic', () => {
       expect(res.status).toBe(200);
       expect(res.body.intent).toBe('plan');
       expect(res.body.reply).toContain('4 remaining sections');
+    });
+
+    it('sanitizes POST /api/coach/profile/:userId and ignores non-whitelisted/corrupt fields', async () => {
+      const beforeRes = await request(app)
+        .get(`/api/coach/profile/${testUser}`)
+        .expect(200);
+      const priorSignals = beforeRes.body.engagementSignals;
+
+      const badSignalsRes = await request(app)
+        .post(`/api/coach/profile/${testUser}`)
+        .send({ engagementSignals: 12345 })
+        .expect(200);
+
+      expect(Array.isArray(badSignalsRes.body.engagementSignals)).toBe(true);
+      expect(badSignalsRes.body.engagementSignals).toEqual(priorSignals);
+
+      const corruptComboRes = await request(app)
+        .post(`/api/coach/profile/${testUser}`)
+        .send({
+          name: 'Ada Reader',
+          preferredDifficulty: 'hard',
+          availableMinutesPerDay: 45,
+          readingGoals: ['Master non-fiction', 999],
+          streak: null,
+          engagementSignals: 'not-array',
+          onboarded: 'hacked',
+        })
+        .expect(200);
+
+      expect(corruptComboRes.body.name).toBe('Ada Reader');
+      expect(corruptComboRes.body.preferredDifficulty).toBe('hard');
+      expect(corruptComboRes.body.availableMinutesPerDay).toBe(45);
+      expect(corruptComboRes.body.readingGoals).toEqual(['Master non-fiction']);
+      expect(Array.isArray(corruptComboRes.body.engagementSignals)).toBe(true);
+      expect(corruptComboRes.body.streak).toMatchObject({
+        currentStreak: expect.any(Number),
+        longestStreak: expect.any(Number),
+      });
+
+      const fetched = await request(app)
+        .get(`/api/coach/profile/${testUser}`)
+        .expect(200);
+      expect(Array.isArray(fetched.body.engagementSignals)).toBe(true);
+      expect(fetched.body.streak).toMatchObject({
+        currentStreak: expect.any(Number),
+      });
     });
   });
 });

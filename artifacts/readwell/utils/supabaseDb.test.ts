@@ -18,6 +18,9 @@ import {
   userStorageKey,
   toSupabaseUserUpsert,
   mergeSupabaseUserProfile,
+  toSupabaseSegmentRows,
+  fromSupabaseSegmentRows,
+  toSupabaseContentProgressRow,
   mergeLocalAndRemoteBooks,
   toSupabaseSessionRow,
   fromSupabaseSessionRow,
@@ -167,5 +170,109 @@ describe('supabaseDb schema alignment & merge helpers', () => {
       xpEarned: 65,
       goalMet: true,
     });
+  });
+
+  it('maps book segments, content progress, and streak_freeze_count cleanly', () => {
+    const book: Book = {
+      id: 'b-sync-1',
+      title: 'Sync Book',
+      author: 'Author',
+      content: 'One\n\nTwo\n\nThree',
+      segments: [
+        { index: 0, paragraphs: ['One', 'Two'] },
+        { index: 1, paragraphs: ['Three'] },
+      ],
+      status: 'in_progress',
+      createdAt: '2026-11-20T00:00:00.000Z',
+      wordCount: 3,
+      currentSegmentIndex: 1,
+      coverColor: '#CF6D4D',
+      sourceType: 'text',
+    };
+
+    const segRows = toSupabaseSegmentRows(book);
+    expect(segRows).toHaveLength(2);
+    expect(segRows[0].content_id).toBe('b-sync-1');
+    expect(segRows[0].paragraph_start).toBe(0);
+    expect(segRows[0].paragraph_end).toBe(1);
+    expect(segRows[1].paragraph_start).toBe(2);
+
+    const progressRow = toSupabaseContentProgressRow(SAMPLE_UUID, book);
+    expect(progressRow.last_paragraph).toBe(1);
+    expect(progressRow.percent_complete).toBe(50);
+    expect(progressRow.finished_at).toBeNull();
+
+    const merged = mergeLocalAndRemoteBooks(
+      [{ ...book, currentSegmentIndex: 0 }],
+      [{ id: 'b-sync-1', title: 'Sync Book' }],
+      [{ content_id: 'b-sync-1', last_paragraph: 1, percent_complete: 100, finished_at: '2026-11-25T00:00:00Z' }],
+    );
+    expect(merged[0].currentSegmentIndex).toBe(1);
+    expect(merged[0].status).toBe('finished');
+
+    const userRow = toSupabaseUserUpsert(SAMPLE_UUID, { ...BASE_PROFILE, streakFreezeCount: 2 });
+    expect(userRow.streak_freeze_count).toBe(2);
+    const mergedProf = mergeSupabaseUserProfile(BASE_PROFILE, { streak_freeze_count: 1 });
+    expect(mergedProf.streakFreezeCount).toBe(1);
+  });
+
+  it('round-trips full cross-device segments, paragraphs, bookmarks, and highlights', () => {
+    const book: Book = {
+      id: 'cloud-book-1',
+      title: 'Deep Work',
+      author: 'Cal Newport',
+      content: 'Focus deeply.\n\nEliminate shallow work.\n\nMeasure output.',
+      segments: [
+        { index: 0, paragraphs: ['Focus deeply.', 'Eliminate shallow work.'] },
+        { index: 1, paragraphs: ['Measure output.'] },
+      ],
+      bookmarks: [
+        { id: 'bm-1', segmentIndex: 0, label: 'Section 1', createdAt: '2026-12-01T00:00:00Z' },
+      ],
+      highlights: [
+        { id: 'hl-1', segmentIndex: 1, text: 'Measure output.', createdAt: '2026-12-01T00:00:00Z' },
+      ],
+      status: 'in_progress',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      wordCount: 7,
+      currentSegmentIndex: 1,
+      coverColor: '#CF6D4D',
+      sourceType: 'text',
+    };
+
+    const segRows = toSupabaseSegmentRows(book);
+    expect(segRows[0].paragraphs).toEqual(['Focus deeply.', 'Eliminate shallow work.']);
+    expect(segRows[1].paragraphs).toEqual(['Measure output.']);
+
+    const grouped = fromSupabaseSegmentRows([segRows[1], segRows[0]]);
+    expect(grouped['cloud-book-1']).toEqual([
+      { index: 0, paragraphs: ['Focus deeply.', 'Eliminate shallow work.'] },
+      { index: 1, paragraphs: ['Measure output.'] },
+    ]);
+
+    const reconstructed = mergeLocalAndRemoteBooks(
+      [],
+      [
+        {
+          id: 'cloud-book-1',
+          title: 'Deep Work',
+          author: 'Cal Newport',
+          word_count: 7,
+          cover_color: '#CF6D4D',
+          source_type: 'text',
+          bookmarks: book.bookmarks,
+          highlights: book.highlights,
+        },
+      ],
+      [{ content_id: 'cloud-book-1', last_paragraph: 1, percent_complete: 50, finished_at: null }],
+      grouped,
+    );
+
+    expect(reconstructed).toHaveLength(1);
+    expect(reconstructed[0].segments).toHaveLength(2);
+    expect(reconstructed[0].segments[0].paragraphs).toEqual(['Focus deeply.', 'Eliminate shallow work.']);
+    expect(reconstructed[0].bookmarks).toHaveLength(1);
+    expect(reconstructed[0].highlights).toHaveLength(1);
+    expect(reconstructed[0].currentSegmentIndex).toBe(1);
   });
 });

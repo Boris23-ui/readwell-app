@@ -9,6 +9,12 @@ import {
 import { computePageConfidence } from "./pdf";
 import { evaluateComprehension } from "../lib/ml";
 import { aiGateway, AIGatewayError } from "../lib/aiGateway";
+import { optionalAuth, type AuthenticatedRequest } from "../middlewares/auth";
+import {
+  buildUpgradeRequiredPayload,
+  checkQuota,
+  consumeUsage,
+} from "../lib/entitlements";
 
 const router = Router();
 
@@ -170,7 +176,7 @@ function verifyEvidence(quiz: GenerateQuizResponse, passage: string): boolean {
   return true;
 }
 
-router.post("/quiz/generate", async (req, res) => {
+router.post("/quiz/generate", optionalAuth, async (req: AuthenticatedRequest, res) => {
   const body = req.body as {
     segmentText?: unknown;
     readingLevel?: unknown;
@@ -204,6 +210,20 @@ router.post("/quiz/generate", async (req, res) => {
       error: `segmentText must be ${MAX_PASSAGE_CHARS} characters or fewer`,
       code: "TEXT_TOO_LONG",
     });
+    return;
+  }
+
+  const userId = req.user!.id;
+  const quota = await checkQuota(userId, "dailyQuizzes", 1);
+  if (!quota.allowed) {
+    res.status(402).json(
+      buildUpgradeRequiredPayload({
+        feature: "dailyQuizzes",
+        tier: quota.entitlement.tier,
+        limit: quota.limit ?? 5,
+        used: quota.used,
+      }),
+    );
     return;
   }
 
@@ -248,6 +268,7 @@ router.post("/quiz/generate", async (req, res) => {
   const quizCacheKey = `quiz:${passageHash}`;
   const cachedQuiz = getCachedQuiz(quizCacheKey);
   if (cachedQuiz) {
+    await consumeUsage(userId, "quizzesGenerated", 1);
     res.json(cachedQuiz);
     return;
   }
@@ -341,6 +362,7 @@ ${truncated}`;
     }
 
     setCachedQuiz(quizCacheKey, parsed);
+    await consumeUsage(userId, "quizzesGenerated", 1);
     res.json(parsed);
   } catch (err) {
     const errorName = err instanceof Error ? err.name : "UnknownError";

@@ -130,6 +130,7 @@ export default function Onboarding() {
                   What should we call you?
                 </Text>
                 <TextInput
+                  testID="onboarding-name-input"
                   style={[
                     styles.input,
                     {
@@ -270,6 +271,7 @@ export default function Onboarding() {
                 {INTERESTS.map((interest) => (
                   <TouchableOpacity
                     key={interest}
+                    testID={`onboarding-interest-${interest.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     onPress={() => toggleInterest(interest)}
                     style={[
                       styles.interestChip,
@@ -305,6 +307,7 @@ export default function Onboarding() {
         <View style={styles.footer}>
           {step > 0 && (
             <TouchableOpacity
+              testID="onboarding-back-btn"
               onPress={() => setStep((s) => s - 1)}
               style={[
                 styles.backBtn,
@@ -315,6 +318,7 @@ export default function Onboarding() {
             </TouchableOpacity>
           )}
           <TouchableOpacity
+            testID="onboarding-next-btn"
             onPress={handleNext}
             disabled={!canProceed}
             style={[

@@ -1,0 +1,912 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
+import { useColors } from '@/hooks/useColors';
+import { useEntitlements } from '@/context/EntitlementContext';
+import { getProPlan, parsePayPalReturnParams } from '@/context/entitlementHelpers';
+import {
+  ApiRequestError,
+  cancelPayPalSubscription,
+  confirmPayPalCheckout,
+  createPayPalOrder,
+  createPayPalSubscription,
+} from '@/utils/api';
+import { confirmAction, showToast } from '@/utils/alert';
+import type { BillingCycle } from '@/types';
+
+const FREE_HIGHLIGHTS = [
+  'Up to 3 active books in library',
+  'Up to 25 PDF pages per book',
+  '5 AI comprehension quizzes / day',
+  '5 Socratic Coach messages / day',
+  '2 AI passage simplifications & 3 URL/OCR imports / day',
+  'Distraction-free Paper, Sepia & Night reader + TOC & Bookmarks',
+];
+
+const PRO_HIGHLIGHTS = [
+  'Unlimited active books & up to 150 PDF pages/book with OCR',
+  'Unlimited AI comprehension quizzes & Socratic Coach chats',
+  'Unlimited AI simplifications, OCR scans & URL article imports',
+  'SM-2 Spaced Repetition Flashcards + auto-cards from highlights',
+  'Audio Listen Mode (Text-to-Speech) across chapters',
+  '1 Streak Freeze / week + Markdown & CSV notes export',
+];
+
+export default function BillingScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{
+    plan?: string;
+    cycle?: string;
+    status?: string;
+    cancel?: string;
+    subscription_id?: string;
+    subscriptionId?: string;
+    orderId?: string;
+    token?: string;
+    ba_token?: string;
+    PayerID?: string;
+  }>();
+
+  const {
+    plansCatalog,
+    entitlement,
+    isPro,
+    isLoading,
+    refreshEntitlements,
+    refreshPlans,
+    applyEntitlementSnapshot,
+    getQuota,
+  } = useEntitlements();
+
+  const parsedReturn = parsePayPalReturnParams(params as Record<string, string | undefined>);
+  const [cycle, setCycle] = useState<BillingCycle>(parsedReturn.cycle);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [notice, setNotice] = useState<{
+    kind: 'info' | 'success' | 'warning' | 'error';
+    title: string;
+    body: string;
+  } | null>(null);
+  const handledReturnKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (params.cycle === 'monthly' || params.cycle === 'annual') {
+      setCycle(params.cycle);
+    }
+  }, [params.cycle]);
+
+  useEffect(() => {
+    refreshPlans().catch(() => {});
+    refreshEntitlements().catch(() => {});
+  }, [refreshPlans, refreshEntitlements]);
+
+  useEffect(() => {
+    const returnKey = `${parsedReturn.action}:${parsedReturn.subscriptionId || ''}:${parsedReturn.orderId || ''}`;
+    if (handledReturnKeyRef.current === returnKey) return;
+
+    if (parsedReturn.action === 'cancelled') {
+      handledReturnKeyRef.current = returnKey;
+      setNotice({
+        kind: 'warning',
+        title: 'PayPal checkout cancelled',
+        body: 'No payment was taken. You remain on your current plan and can upgrade anytime.',
+      });
+      return;
+    }
+
+    if (parsedReturn.action === 'confirm' && (parsedReturn.subscriptionId || parsedReturn.orderId)) {
+      handledReturnKeyRef.current = returnKey;
+      setIsConfirming(true);
+      confirmPayPalCheckout({
+        subscriptionId: parsedReturn.subscriptionId,
+        orderId: parsedReturn.orderId,
+        billingCycle: parsedReturn.cycle,
+      })
+        .then((snapshot) => {
+          applyEntitlementSnapshot(snapshot);
+          setNotice({
+            kind: 'success',
+            title: 'ReadWell Pro is active',
+            body: 'Your PayPal payment was verified server-side and all Pro features are now unlocked.',
+          });
+          showToast('Welcome to ReadWell Pro!', 'success');
+        })
+        .catch((err) => {
+          const msg =
+            err instanceof ApiRequestError
+              ? err.message
+              : 'Could not verify PayPal payment status yet.';
+          setNotice({
+            kind: 'error',
+            title: 'Payment verification pending',
+            body: msg,
+          });
+        })
+        .finally(() => {
+          setIsConfirming(false);
+        });
+    }
+  }, [
+    parsedReturn.action,
+    parsedReturn.subscriptionId,
+    parsedReturn.orderId,
+    parsedReturn.cycle,
+    applyEntitlementSnapshot,
+  ]);
+
+  const proPlan = getProPlan(plansCatalog);
+  const monthlyPrice = proPlan.monthlyPrice ?? 4.99;
+  const annualPrice = proPlan.annualPrice ?? 47.88;
+  const annualMonthly = proPlan.annualMonthlyEquivalent ?? 3.99;
+  const savingsPercent = proPlan.savingsPercent ?? 20;
+
+  const quizQuota = getQuota('dailyQuizzes');
+  const coachQuota = getQuota('dailyCoachMessages');
+  const extractQuota = getQuota('dailyExtracts');
+
+  const handleCheckout = async () => {
+    setIsSubmitting(true);
+    setNotice(null);
+
+    try {
+      const webOrigin =
+        Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : null;
+      const isHttpOrigin = Boolean(webOrigin && /^https?:\/\//i.test(webOrigin));
+
+      const payload = {
+        billingCycle: cycle,
+        ...(isHttpOrigin
+          ? {
+              returnUrl: `${webOrigin}/billing?plan=pro&cycle=${cycle}`,
+              cancelUrl: `${webOrigin}/billing?plan=pro&cycle=${cycle}&status=cancelled`,
+            }
+          : {}),
+      };
+
+      let session;
+      try {
+        session = await createPayPalSubscription(payload);
+      } catch (err) {
+        if (
+          err instanceof ApiRequestError &&
+          err.code !== 'BILLING_NOT_CONFIGURED' &&
+          err.status !== 503
+        ) {
+          session = await createPayPalOrder(payload);
+        } else {
+          throw err;
+        }
+      }
+
+      if (!session.approvalUrl) {
+        throw new Error('PayPal did not return an approval URL.');
+      }
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.location.assign(session.approvalUrl);
+        return;
+      }
+
+      const result = await WebBrowser.openAuthSessionAsync(session.approvalUrl);
+      if (result.type === 'success' && result.url) {
+        try {
+          const url = new URL(result.url);
+          const nativeReturn = parsePayPalReturnParams({
+            cycle,
+            status: url.searchParams.get('status') || undefined,
+            cancel: url.searchParams.get('cancel') || undefined,
+            subscription_id: url.searchParams.get('subscription_id') || undefined,
+            orderId: url.searchParams.get('orderId') || undefined,
+            token: url.searchParams.get('token') || undefined,
+            ba_token: url.searchParams.get('ba_token') || undefined,
+            PayerID: url.searchParams.get('PayerID') || undefined,
+          });
+          if (nativeReturn.action === 'confirm') {
+            const snapshot = await confirmPayPalCheckout({
+              subscriptionId: nativeReturn.subscriptionId || session.subscriptionId,
+              orderId: nativeReturn.orderId || session.orderId,
+              billingCycle: cycle,
+            });
+            applyEntitlementSnapshot(snapshot);
+            setNotice({
+              kind: 'success',
+              title: 'ReadWell Pro is active',
+              body: 'Your PayPal payment has been verified and Pro features are unlocked.',
+            });
+          } else if (nativeReturn.action === 'cancelled') {
+            setNotice({
+              kind: 'warning',
+              title: 'PayPal checkout cancelled',
+              body: 'No payment was processed.',
+            });
+          }
+        } catch {
+          await refreshEntitlements();
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiRequestError && (err.code === 'BILLING_NOT_CONFIGURED' || err.status === 503)) {
+        setNotice({
+          kind: 'warning',
+          title: 'PayPal checkout is not configured on this server',
+          body: 'Server-side PayPal Business credentials are not configured in this environment yet. Free reading features remain available, and Pro is never activated without verified payment.',
+        });
+      } else {
+        const message =
+          err instanceof Error ? err.message : 'Unable to start PayPal checkout right now.';
+        setNotice({
+          kind: 'error',
+          title: 'Checkout error',
+          body: message,
+        });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCancelSubscription = async () => {
+    const confirmed = await confirmAction({
+      title: 'Cancel ReadWell Pro?',
+      message:
+        'Your Pro features remain active until the end of your current billing period. You will return to ReadWell Free afterward.',
+      confirmText: 'Cancel Subscription',
+      cancelText: 'Keep Pro',
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    setIsCancelling(true);
+    setNotice(null);
+    try {
+      const updated = await cancelPayPalSubscription('User requested cancellation via ReadWell app');
+      applyEntitlementSnapshot(updated);
+      setNotice({
+        kind: 'info',
+        title: 'Subscription cancellation scheduled',
+        body: updated.currentPeriodEnd
+          ? `Pro access remains active until ${new Date(updated.currentPeriodEnd).toLocaleDateString()}.`
+          : 'Your subscription has been cancelled.',
+      });
+      showToast('Subscription updated', 'info');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Could not cancel subscription right now.';
+      setNotice({
+        kind: 'error',
+        title: 'Cancellation failed',
+        body: msg,
+      });
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  const topPad = Platform.OS === 'web' ? 20 : insets.top + 10;
+  const botPad = Platform.OS === 'web' ? 36 : insets.bottom + 20;
+
+  return (
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.header, { paddingTop: topPad, borderBottomColor: colors.border }]}>
+        <TouchableOpacity
+          testID="billing-back-btn"
+          onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/(tabs)/profile');
+            }
+          }}
+          style={styles.backBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Feather name="arrow-left" size={20} color={colors.foreground} />
+        </TouchableOpacity>
+        <Text style={[styles.headerTitle, { color: colors.foreground }]}>
+          Plans & PayPal Billing
+        </Text>
+        <View style={{ width: 32 }} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: botPad }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {isConfirming && (
+          <View style={[styles.noticeCard, { backgroundColor: colors.card, borderColor: colors.primary }]}>
+            <ActivityIndicator color={colors.primary} size="small" />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.noticeTitle, { color: colors.foreground }]}>
+                Verifying your PayPal payment…
+              </Text>
+              <Text style={[styles.noticeBody, { color: colors.mutedForeground }]}>
+                Confirming subscription status securely with PayPal.
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {notice && (
+          <View
+            testID="billing-notice"
+            style={[
+              styles.noticeCard,
+              {
+                backgroundColor: colors.card,
+                borderColor:
+                  notice.kind === 'success'
+                    ? colors.sageDeep
+                    : notice.kind === 'error'
+                    ? colors.destructive
+                    : notice.kind === 'warning'
+                    ? colors.honeyDeep
+                    : colors.primary,
+              },
+            ]}
+          >
+            <Feather
+              name={
+                notice.kind === 'success'
+                  ? 'check-circle'
+                  : notice.kind === 'error'
+                  ? 'alert-circle'
+                  : notice.kind === 'warning'
+                  ? 'alert-triangle'
+                  : 'info'
+              }
+              size={18}
+              color={
+                notice.kind === 'success'
+                  ? colors.sageDeep
+                  : notice.kind === 'error'
+                  ? colors.destructive
+                  : notice.kind === 'warning'
+                  ? colors.honeyDeep
+                  : colors.primary
+              }
+            />
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={[styles.noticeTitle, { color: colors.foreground }]}>{notice.title}</Text>
+              <Text style={[styles.noticeBody, { color: colors.mutedForeground }]}>{notice.body}</Text>
+            </View>
+          </View>
+        )}
+
+        {/* Current Plan & Quota Card */}
+        <View
+          testID="billing-current-plan-card"
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              borderColor: isPro ? `${colors.honeyDeep}88` : colors.border,
+              shadowColor: colors.shadow,
+            },
+          ]}
+        >
+          <View style={styles.planTopRow}>
+            <View
+              style={[
+                styles.tierPill,
+                { backgroundColor: isPro ? `${colors.honey}33` : colors.muted },
+              ]}
+            >
+              <Feather
+                name={isPro ? 'award' : 'book-open'}
+                size={13}
+                color={isPro ? colors.honeyDeep : colors.mutedForeground}
+              />
+              <Text
+                style={[
+                  styles.tierPillText,
+                  { color: isPro ? colors.honeyDeep : colors.mutedForeground },
+                ]}
+              >
+                {isPro ? 'READWELL PRO' : 'READWELL FREE'}
+              </Text>
+            </View>
+            {isLoading ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Text style={[styles.statusMeta, { color: colors.mutedForeground }]}>
+                {isPro
+                  ? entitlement.cancelAtPeriodEnd
+                    ? 'Cancels at period end'
+                    : `Active (${entitlement.billingCycle || 'pro'})`
+                  : 'Default Free Plan'}
+              </Text>
+            )}
+          </View>
+
+          {isPro && entitlement.currentPeriodEnd && (
+            <Text style={[styles.periodText, { color: colors.mutedForeground }]}>
+              {entitlement.cancelAtPeriodEnd ? 'Access ends' : 'Renews'} on{' '}
+              {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}
+            </Text>
+          )}
+
+          <View style={styles.usageGrid}>
+            <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Text style={[styles.usageValue, { color: colors.foreground }]}>
+                {quizQuota.unlimited ? 'Unlimited' : `${quizQuota.used}/${quizQuota.limit}`}
+              </Text>
+              <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>Quizzes today</Text>
+            </View>
+            <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Text style={[styles.usageValue, { color: colors.foreground }]}>
+                {coachQuota.unlimited ? 'Unlimited' : `${coachQuota.used}/${coachQuota.limit}`}
+              </Text>
+              <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>Coach chats</Text>
+            </View>
+            <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Text style={[styles.usageValue, { color: colors.foreground }]}>
+                {extractQuota.unlimited ? 'Unlimited' : `${extractQuota.used}/${extractQuota.limit}`}
+              </Text>
+              <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>URL / OCR</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Billing Cycle Toggle */}
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
+            Choose your billing cycle
+          </Text>
+          <Text style={[styles.sectionSub, { color: colors.mutedForeground }]}>
+            Secure checkout powered by PayPal Business. Gate volume, never your daily habit.
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.cycleToggle,
+            { backgroundColor: colors.muted, borderColor: colors.border },
+          ]}
+        >
+          <TouchableOpacity
+            testID="billing-cycle-monthly"
+            onPress={() => setCycle('monthly')}
+            style={[
+              styles.cycleOption,
+              cycle === 'monthly' && { backgroundColor: colors.card },
+            ]}
+            activeOpacity={0.85}
+          >
+            <Text
+              style={[
+                styles.cycleOptionTitle,
+                { color: cycle === 'monthly' ? colors.foreground : colors.mutedForeground },
+              ]}
+            >
+              Monthly
+            </Text>
+            <Text
+              style={[
+                styles.cycleOptionPrice,
+                { color: cycle === 'monthly' ? colors.primary : colors.mutedForeground },
+              ]}
+            >
+              ${monthlyPrice.toFixed(2)} / month
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="billing-cycle-annual"
+            onPress={() => setCycle('annual')}
+            style={[
+              styles.cycleOption,
+              cycle === 'annual' && { backgroundColor: colors.card },
+            ]}
+            activeOpacity={0.85}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text
+                style={[
+                  styles.cycleOptionTitle,
+                  { color: cycle === 'annual' ? colors.foreground : colors.mutedForeground },
+                ]}
+              >
+                Annual
+              </Text>
+              <View style={[styles.savePill, { backgroundColor: `${colors.sage}33` }]}>
+                <Text style={[styles.savePillText, { color: colors.sageDeep }]}>
+                  Save {savingsPercent}%
+                </Text>
+              </View>
+            </View>
+            <Text
+              style={[
+                styles.cycleOptionPrice,
+                { color: cycle === 'annual' ? colors.primary : colors.mutedForeground },
+              ]}
+            >
+              ${annualMonthly.toFixed(2)}/mo (${annualPrice.toFixed(2)}/yr)
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Plan Comparison Cards */}
+        <View style={styles.plansRow}>
+          {/* Pro Plan */}
+          <View
+            style={[
+              styles.planCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.honeyDeep,
+                shadowColor: colors.shadow,
+              },
+            ]}
+          >
+            <View style={styles.planHeaderRow}>
+              <Text style={[styles.planName, { color: colors.foreground }]}>ReadWell Pro</Text>
+              <View style={[styles.recommendedPill, { backgroundColor: `${colors.honey}33` }]}>
+                <Text style={[styles.recommendedText, { color: colors.honeyDeep }]}>
+                  MOST POPULAR
+                </Text>
+              </View>
+            </View>
+            <View style={styles.priceLine}>
+              <Text style={[styles.priceBig, { color: colors.foreground }]}>
+                ${cycle === 'annual' ? annualMonthly.toFixed(2) : monthlyPrice.toFixed(2)}
+              </Text>
+              <Text style={[styles.priceUnit, { color: colors.mutedForeground }]}>
+                / month{cycle === 'annual' ? ` (billed $${annualPrice.toFixed(2)}/yr)` : ''}
+              </Text>
+            </View>
+
+            <View style={styles.featureList}>
+              {PRO_HIGHLIGHTS.map((item) => (
+                <View key={item} style={styles.featureRow}>
+                  <Feather name="check" size={14} color={colors.sageDeep} />
+                  <Text style={[styles.featureText, { color: colors.foreground }]}>{item}</Text>
+                </View>
+              ))}
+            </View>
+
+            {!isPro ? (
+              <TouchableOpacity
+                testID="billing-checkout-btn"
+                onPress={handleCheckout}
+                disabled={isSubmitting}
+                style={[styles.paypalBtn, { backgroundColor: colors.honey }]}
+                activeOpacity={0.85}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator size="small" color="#1F1C18" />
+                ) : (
+                  <>
+                    <Feather name="lock" size={16} color="#1F1C18" />
+                    <Text style={styles.paypalBtnText}>
+                      Continue with PayPal ({cycle === 'annual' ? `$${annualPrice.toFixed(2)}/yr` : `$${monthlyPrice.toFixed(2)}/mo`})
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            ) : !entitlement.cancelAtPeriodEnd ? (
+              <TouchableOpacity
+                testID="billing-cancel-btn"
+                onPress={handleCancelSubscription}
+                disabled={isCancelling}
+                style={[styles.cancelSubBtn, { borderColor: colors.destructive }]}
+                activeOpacity={0.8}
+              >
+                {isCancelling ? (
+                  <ActivityIndicator size="small" color={colors.destructive} />
+                ) : (
+                  <Text style={[styles.cancelSubBtnText, { color: colors.destructive }]}>
+                    Cancel Subscription
+                  </Text>
+                )}
+              </TouchableOpacity>
+            ) : (
+              <View style={[styles.cancelledBadge, { backgroundColor: colors.muted }]}>
+                <Text style={[styles.cancelledBadgeText, { color: colors.mutedForeground }]}>
+                  Cancellation scheduled for period end
+                </Text>
+              </View>
+            )}
+
+            <Text style={[styles.paypalFootnote, { color: colors.mutedForeground }]}>
+              PayPal configured on server: {plansCatalog.paypalConfigured ? 'Yes' : 'Not yet configured'} · Environment: {plansCatalog.environment}
+            </Text>
+          </View>
+
+          {/* Free Plan */}
+          <View
+            style={[
+              styles.planCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+                shadowColor: colors.shadow,
+              },
+            ]}
+          >
+            <Text style={[styles.planName, { color: colors.foreground }]}>ReadWell Free</Text>
+            <View style={styles.priceLine}>
+              <Text style={[styles.priceBig, { color: colors.foreground }]}>$0</Text>
+              <Text style={[styles.priceUnit, { color: colors.mutedForeground }]}>/ forever</Text>
+            </View>
+            <View style={styles.featureList}>
+              {FREE_HIGHLIGHTS.map((item) => (
+                <View key={item} style={styles.featureRow}>
+                  <Feather name="check" size={14} color={colors.mutedForeground} />
+                  <Text style={[styles.featureText, { color: colors.mutedForeground }]}>{item}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+  },
+  backBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  scrollContent: {
+    width: '100%',
+    maxWidth: 860,
+    alignSelf: 'center',
+    padding: 20,
+    gap: 18,
+  },
+  noticeCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    padding: 14,
+  },
+  noticeTitle: {
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  noticeBody: {
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 19,
+  },
+  card: {
+    borderRadius: 20,
+    borderWidth: 1.5,
+    padding: 18,
+    gap: 12,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 3,
+  },
+  planTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  tierPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  tierPillText: {
+    fontSize: 11,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.8,
+  },
+  statusMeta: {
+    fontSize: 12.5,
+    fontFamily: 'Inter_500Medium',
+  },
+  periodText: {
+    fontSize: 12.5,
+    fontFamily: 'Inter_400Regular',
+  },
+  usageGrid: {
+    flexDirection: 'row',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  usageCell: {
+    flex: 1,
+    minWidth: 95,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    gap: 2,
+  },
+  usageValue: {
+    fontSize: 16,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  usageLabel: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_500Medium',
+  },
+  sectionHeader: {
+    gap: 4,
+    marginTop: 4,
+  },
+  sectionTitle: {
+    fontSize: 22,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  sectionSub: {
+    fontSize: 13.5,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 19,
+  },
+  cycleToggle: {
+    flexDirection: 'row',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  cycleOption: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    gap: 3,
+  },
+  cycleOptionTitle: {
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  cycleOptionPrice: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    textAlign: 'center',
+  },
+  savePill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  savePillText: {
+    fontSize: 10,
+    fontFamily: 'Inter_700Bold',
+  },
+  plansRow: {
+    gap: 16,
+  },
+  planCard: {
+    borderRadius: 22,
+    borderWidth: 2,
+    padding: 20,
+    gap: 14,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 3,
+  },
+  planHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  planName: {
+    fontSize: 22,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  recommendedPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  recommendedText: {
+    fontSize: 10,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.7,
+  },
+  priceLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  priceBig: {
+    fontSize: 32,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  priceUnit: {
+    fontSize: 13.5,
+    fontFamily: 'Inter_400Regular',
+  },
+  featureList: {
+    gap: 9,
+  },
+  featureRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+  },
+  featureText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 19,
+  },
+  paypalBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 15,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    marginTop: 4,
+  },
+  paypalBtnText: {
+    color: '#1F1C18',
+    fontSize: 14.5,
+    fontFamily: 'Inter_700Bold',
+    textAlign: 'center',
+  },
+  cancelSubBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 13,
+    borderRadius: 14,
+    borderWidth: 1.5,
+  },
+  cancelSubBtnText: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  cancelledBadge: {
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  cancelledBadgeText: {
+    fontSize: 13,
+    fontFamily: 'Inter_500Medium',
+  },
+  paypalFootnote: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_400Regular',
+    textAlign: 'center',
+  },
+});

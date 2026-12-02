@@ -1,0 +1,11 @@
+{
+  "name": "@readwell/e2e-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "../../artifacts/api-server/node_modules/.bin/vitest.cmd run --root . --config ./vitest.config.ts",
+    "test:baseline": "set TEST_E2E_MODE=baseline&& ../../artifacts/api-server/node_modules/.bin/vitest.cmd run --root . --config ./vitest.config.ts",
+    "typecheck": "../../node_modules/.bin/tsc.cmd -p ./tsconfig.json --noEmit"
+  }
+}

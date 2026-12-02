@@ -9,6 +9,8 @@ import {
   formatSegmentForBookReader,
   extractParagraphLeadIn,
   cleanRawBookText,
+  extractBookToc,
+  getRecommendedStarterBooks,
 } from './content';
 
 describe('getPdfQualityWarning', () => {
@@ -264,5 +266,24 @@ describe('createStarterBook', () => {
     for (const segment of book.segments) {
       expect(isTextQualityTooLow(segment.paragraphs.join('\n\n'))).toBe(false);
     }
+  });
+});
+
+describe('extractBookToc & getRecommendedStarterBooks', () => {
+  it('extracts section headings and reading time estimates for TOC', () => {
+    const book = createStarterBook();
+    book.segments[0].paragraphs = ['Chapter 1: Deep Focus', ...book.segments[0].paragraphs];
+    const toc = extractBookToc(book);
+    expect(toc).toHaveLength(book.segments.length);
+    expect(toc[0].title).toBe('Chapter 1: Deep Focus');
+    expect(toc[0].estMinutes).toBeGreaterThanOrEqual(1);
+    expect(toc[1].title).toBe('Section 2');
+  });
+
+  it('prioritizes starter books matching onboarding interests', () => {
+    const picks = getRecommendedStarterBooks(['Fantasy', 'Mystery'], 3);
+    expect(picks).toHaveLength(3);
+    expect(picks[0].id).toBe('starter-fantasy-clockwork');
+    expect(picks[1].id).toBe('starter-mystery-timetable');
   });
 });

@@ -22,11 +22,12 @@ import request from "supertest";
 // vi.hoisted() lets us declare mock fns that are accessible inside the
 // vi.mock() factory even after it is hoisted to the top of the file.
 // ---------------------------------------------------------------------------
-const { mockDeletePdfPages, mockUploadBuffer, mockDeleteOrphanedPdfPageFolders } = vi.hoisted(() => {
+const { mockDeletePdfPages, mockUploadBuffer, mockDeleteOrphanedPdfPageFolders, mockExecFile } = vi.hoisted(() => {
   return {
     mockDeletePdfPages: vi.fn(),
     mockUploadBuffer: vi.fn(),
     mockDeleteOrphanedPdfPageFolders: vi.fn(),
+    mockExecFile: vi.fn(),
   };
 });
 
@@ -52,7 +53,7 @@ vi.mock("../lib/objectStorage", () => {
 // callback as the last argument.
 // ---------------------------------------------------------------------------
 vi.mock("child_process", () => {
-  const execFile = vi.fn((
+  mockExecFile.mockImplementation((
     _cmd: string,
     args: string[],
     _optsOrCb: unknown,
@@ -73,7 +74,7 @@ vi.mock("child_process", () => {
       cb(null, { stdout: "A".repeat(150), stderr: "" });
     }
   });
-  return { execFile };
+  return { execFile: mockExecFile };
 });
 
 // ---------------------------------------------------------------------------
@@ -126,6 +127,7 @@ describe("DELETE /api/pdf/pages/:bookId", () => {
 
     const res = await request(app)
       .delete(`/api/pdf/pages/${VALID_UUID}`)
+      .set("X-ReadWell-Guest-Id", "test_guest")
       .expect(204);
 
     expect(res.body).toEqual({});
@@ -140,6 +142,7 @@ describe("DELETE /api/pdf/pages/:bookId", () => {
 
     await request(app)
       .delete(`/api/pdf/pages/${VALID_UUID_2}`)
+      .set("X-ReadWell-Guest-Id", "test_guest")
       .expect(204);
 
     expect(mockDeletePdfPages).toHaveBeenCalledOnce();
@@ -183,6 +186,7 @@ describe("DELETE /api/pdf/pages/:bookId", () => {
 
     const res = await request(app)
       .delete(`/api/pdf/pages/${VALID_UUID}`)
+      .set("X-ReadWell-Guest-Id", "test_guest")
       .expect(500);
 
     expect(res.body).toHaveProperty("error");
@@ -405,5 +409,97 @@ describe("renderPageWithParagraphs (/extract-text PDF pagerender)", () => {
     expect(output).toContain(
       "First line of paragraph one ends with a period.\nSecond line of paragraph one continues at margin.\n\nIndented first line of paragraph two.",
     );
+  });
+});
+
+describe("PDF ownership & Free/Pro page-limit enforcement", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDeletePdfPages.mockResolvedValue(undefined);
+    mockDeleteOrphanedPdfPageFolders.mockResolvedValue(undefined);
+    mockUploadBuffer.mockResolvedValue("/objects/pdf-pages/some-id/001.jpg");
+  });
+
+  it("blocks deleting another user's rendered PDF with 403 and allows the owner with 204", async () => {
+    const { resetPdfOwnershipForTest } = await import("../lib/pdfOwnership");
+    resetPdfOwnershipForTest();
+
+    const renderRes = await request(app)
+      .post("/api/render-pdf")
+      .set("X-ReadWell-Guest-Id", "alice_pdf")
+      .attach("file", FAKE_PDF, { filename: "alice.pdf", contentType: "application/pdf" })
+      .expect(200);
+
+    const bookId = renderRes.body.bookId;
+
+    // Different guest cannot delete Alice's book
+    const forbiddenRes = await request(app)
+      .delete(`/api/pdf/pages/${bookId}`)
+      .set("X-ReadWell-Guest-Id", "bob_pdf")
+      .expect(403);
+    expect(forbiddenRes.body.code).toBe("FORBIDDEN");
+    expect(mockDeletePdfPages).not.toHaveBeenCalled();
+
+    // Unattributed caller (no Authorization or guest header) is rejected with 401
+    await request(app)
+      .delete(`/api/pdf/pages/${bookId}`)
+      .expect(401);
+
+    // Owner Alice can delete her book
+    await request(app)
+      .delete(`/api/pdf/pages/${bookId}`)
+      .set("X-ReadWell-Guest-Id", "alice_pdf")
+      .expect(204);
+    expect(mockDeletePdfPages).toHaveBeenCalledWith(bookId);
+  });
+
+  it("rejects >25 page PDFs on Free tier with 402 UPGRADE_REQUIRED and allows up to 150 on Pro", async () => {
+    const { activateProSubscription, resetEntitlementsForTest } = await import("../lib/entitlements");
+    resetEntitlementsForTest();
+
+    mockExecFile.mockImplementation((
+      _cmd: string,
+      args: string[],
+      _optsOrCb: unknown,
+      maybeCb?: (err: null, result: { stdout: string; stderr: string }) => void,
+    ) => {
+      const cb: ((err: null, result: { stdout: string; stderr: string }) => void) | undefined =
+        typeof maybeCb === "function" ? maybeCb : (typeof _optsOrCb === "function" ? (_optsOrCb as any) : undefined);
+      if (!cb) return;
+      if (Array.isArray(args) && args.some(a => typeof a === "string" && a.includes("input.pdf")) && !args.includes("-f") && !args.includes("-jpeg")) {
+        cb(null, { stdout: "Pages:          26\n", stderr: "" });
+      } else {
+        cb(null, { stdout: "A".repeat(150), stderr: "" });
+      }
+    });
+
+    const freeRes = await request(app)
+      .post("/api/render-pdf")
+      .set("X-ReadWell-Guest-Id", "pdf_page_user")
+      .attach("file", FAKE_PDF, { filename: "long.pdf", contentType: "application/pdf" })
+      .expect(402);
+
+    expect(freeRes.body).toEqual({
+      code: "UPGRADE_REQUIRED",
+      feature: "maxPdfPages",
+      tier: "free",
+      limit: 25,
+      used: 26,
+      message: expect.any(String),
+    });
+
+    await activateProSubscription({
+      userId: "guest:pdf_page_user",
+      billingCycle: "monthly",
+      subscriptionId: "I-PRO-PDF",
+    });
+
+    const proRes = await request(app)
+      .post("/api/render-pdf")
+      .set("X-ReadWell-Guest-Id", "pdf_page_user")
+      .attach("file", FAKE_PDF, { filename: "long.pdf", contentType: "application/pdf" })
+      .expect(200);
+
+    expect(proRes.body.pageCount).toBe(26);
   });
 });

@@ -1,72 +1,402 @@
-// ReadWell Content Script
+import { createReadWellOverlay } from './content/drawer.ts'
+import {
+  ApiRequestError,
+  evaluateReflection,
+  generateQuiz,
+  saveArticle,
+} from './lib/apiClient.ts'
+import { loadSettings, prependSavedClip } from './lib/storage.ts'
+import type {
+  GenerateQuizRequest,
+  GenerateQuizResponse,
+  PageCaptureData,
+  ReflectionResponse,
+  RuntimeMessage,
+  RuntimeResult,
+  SaveArticleInput,
+  SaveArticleResult,
+  UpgradeRequiredPayload,
+} from './lib/types.ts'
 
-let currentSelection = '';
-let tooltip: HTMLDivElement | null = null;
+export function extractPageMetadata(): PageCaptureData {
+  const selection = window.getSelection()?.toString().trim() || ''
+  const authorMeta =
+    document.querySelector('meta[name="author"]')?.getAttribute('content') ||
+    document.querySelector('meta[property="article:author"]')?.getAttribute('content') ||
+    undefined
 
-// Initialize tooltip
-function createTooltip() {
-  tooltip = document.createElement('div');
-  tooltip.id = 'readwell-tooltip';
-  tooltip.innerHTML = `
-    <button id="readwell-quiz-btn">Quiz Me</button>
-  `;
-  document.body.appendChild(tooltip);
+  const articleNode =
+    document.querySelector('article') ||
+    document.querySelector('main') ||
+    document.body
+  const rawText = (articleNode?.textContent || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 24000)
 
-  tooltip.querySelector('#readwell-quiz-btn')?.addEventListener('click', async () => {
-    if (currentSelection) {
-      alert(`Generating quiz for: "${currentSelection.substring(0, 50)}..."`);
-      
-      // We would send this to the backend /api/quiz/generate here
-      try {
-        const response = await fetch('http://localhost:3000/api/quiz/generate', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ passage: currentSelection })
-        });
-        
-        if (response.ok) {
-          const data = await response.json();
-          console.log('ReadWell Quiz generated:', data);
-          alert('Quiz generated successfully! Check console.');
-        } else {
-          alert('Failed to generate quiz.');
+  return {
+    url: window.location.href,
+    title: document.title || window.location.hostname || 'Web Reading',
+    author: authorMeta?.trim() || undefined,
+    language: document.documentElement.lang || 'en',
+    selectedText: selection,
+    articleText: rawText,
+  }
+}
+
+function hasChromeRuntime(): boolean {
+  try {
+    return typeof chrome !== 'undefined' && Boolean(chrome?.runtime?.id)
+  } catch {
+    return false
+  }
+}
+
+async function sendViaRuntime<T>(message: RuntimeMessage): Promise<RuntimeResult<T>> {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage(message, (response: RuntimeResult<T> | undefined) => {
+        if (chrome.runtime.lastError) {
+          resolve({
+            ok: false,
+            code: 'RUNTIME_ERROR',
+            error: chrome.runtime.lastError.message || 'Extension background unavailable.',
+          })
+          return
         }
-      } catch (e) {
-        console.error('ReadWell Extension error:', e);
-        alert('Network error communicating with ReadWell backend.');
-      }
-      
-      hideTooltip();
+        resolve(response || { ok: false, code: 'EMPTY_RESPONSE', error: 'No response.' })
+      })
+    } catch (err) {
+      resolve({
+        ok: false,
+        code: 'RUNTIME_ERROR',
+        error: err instanceof Error ? err.message : 'Unable to reach ReadWell background.',
+      })
     }
-  });
+  })
 }
 
-function showTooltip(x: number, y: number) {
-  if (!tooltip) createTooltip();
-  if (tooltip) {
-    tooltip.style.left = `${x}px`;
-    tooltip.style.top = `${y - 40}px`; // Show above the cursor
-    tooltip.classList.add('visible');
+async function requestQuizGeneration(
+  payload: GenerateQuizRequest,
+): Promise<RuntimeResult<GenerateQuizResponse>> {
+  if (hasChromeRuntime()) {
+    return sendViaRuntime<GenerateQuizResponse>({
+      type: 'READWELL_QUIZ_GENERATE',
+      payload,
+    })
+  }
+  // Standalone/direct fallback targeting POST /api/quiz/generate with { segmentText }
+  const settings = await loadSettings()
+  try {
+    const data = await generateQuiz(settings, payload)
+    return { ok: true, data }
+  } catch (err) {
+    if (err instanceof ApiRequestError) {
+      return {
+        ok: false,
+        status: err.status,
+        code: err.code,
+        error: err.message,
+        upgrade: err.upgrade,
+      }
+    }
+    return { ok: false, error: 'Failed to generate quiz via /api/quiz/generate.' }
   }
 }
 
-function hideTooltip() {
-  if (tooltip) {
-    tooltip.classList.remove('visible');
+async function requestReflectionEvaluation(
+  answer: string,
+  questionPrompt: string,
+  segmentText: string,
+): Promise<ReflectionResponse> {
+  if (hasChromeRuntime()) {
+    const res = await sendViaRuntime<ReflectionResponse>({
+      type: 'READWELL_QUIZ_REFLECTION',
+      payload: { answer, questionPrompt, segmentText },
+    })
+    if (res.ok && res.data) return res.data
+    throw new Error(res.error || 'Reflection evaluation failed.')
+  }
+  const settings = await loadSettings()
+  return evaluateReflection(settings, { answer, questionPrompt, segmentText })
+}
+
+async function requestSaveClip(
+  input: SaveArticleInput,
+): Promise<RuntimeResult<SaveArticleResult>> {
+  if (hasChromeRuntime()) {
+    return sendViaRuntime<SaveArticleResult>({
+      type: 'READWELL_SAVE_ARTICLE',
+      payload: input,
+    })
+  }
+  // Standalone fallback when chrome.runtime is absent
+  const settings = await loadSettings()
+  try {
+    const data = await saveArticle(settings, input)
+    await prependSavedClip(data.clip)
+    return { ok: true, data }
+  } catch (err) {
+    if (err instanceof ApiRequestError) {
+      return {
+        ok: false,
+        status: err.status,
+        code: err.code,
+        error: err.message,
+        upgrade: err.upgrade,
+      }
+    }
+    return { ok: false, error: 'Could not save article via /api/extract-url.' }
   }
 }
 
-document.addEventListener('mouseup', (e) => {
-  const selection = window.getSelection();
-  const text = selection?.toString().trim();
-  
-  if (text && text.length > 20) {
-    currentSelection = text;
-    showTooltip(e.pageX, e.pageY);
-  } else {
-    currentSelection = '';
-    hideTooltip();
+export function initReadWellContentScript() {
+  let currentSelection = ''
+
+  const overlay = createReadWellOverlay({
+    onQuizTooltipClick: () => {
+      void runQuizForText(currentSelection)
+    },
+    onSaveTooltipClick: () => {
+      void runSaveSelection(currentSelection)
+    },
+    onEvaluateReflection: requestReflectionEvaluation,
+    onOpenUrl: (url) => {
+      if (hasChromeRuntime()) {
+        void sendViaRuntime({ type: 'READWELL_OPEN_APP_URL', url })
+        return true
+      }
+      return false
+    },
+  })
+
+  async function runQuizForText(
+    rawText: string,
+    metaOverride?: Partial<GenerateQuizRequest>,
+  ): Promise<void> {
+    overlay.hideTooltip()
+    const settings = await loadSettings()
+    const trimmed = typeof rawText === 'string' ? rawText.trim() : ''
+    const pageMeta = extractPageMetadata()
+    const bookTitle =
+      (typeof metaOverride?.bookTitle === 'string' && metaOverride.bookTitle.trim()) ||
+      pageMeta.title
+    const author =
+      typeof metaOverride?.author === 'string' && metaOverride.author.trim()
+        ? metaOverride.author.trim()
+        : pageMeta.author
+    const language =
+      typeof metaOverride?.language === 'string' && metaOverride.language.trim()
+        ? metaOverride.language.trim()
+        : pageMeta.language
+
+    if (trimmed.length < 50) {
+      overlay.showToast({
+        message: 'Select at least 50 characters for a ReadWell comprehension quiz.',
+        variant: 'info',
+        appUrl: settings.appUrl,
+      })
+      return
+    }
+
+    overlay.showLoading(bookTitle)
+    const result = await requestQuizGeneration({
+      segmentText: trimmed,
+      bookTitle,
+      author,
+      language,
+    })
+
+    if (!result.ok || !result.data) {
+      overlay.showError({
+        bookTitle,
+        message: result.error || 'Failed to generate comprehension quiz.',
+        upgrade: result.upgrade,
+        appUrl: settings.appUrl,
+      })
+      return
+    }
+
+    overlay.showQuiz({
+      quiz: result.data,
+      bookTitle,
+      segmentText: trimmed,
+      appUrl: settings.appUrl,
+    })
   }
-});
+
+  async function runSaveSelection(rawText: string): Promise<void> {
+    overlay.hideTooltip()
+    const settings = await loadSettings()
+    const trimmed = typeof rawText === 'string' ? rawText.trim() : ''
+    const pageMeta = extractPageMetadata()
+
+    if (trimmed.length < 30) {
+      overlay.showToast({
+        message: 'Select at least 30 characters to save a reading clip.',
+        variant: 'info',
+        appUrl: settings.appUrl,
+      })
+      return
+    }
+
+    const result = await requestSaveClip({
+      mode: 'selection',
+      url: pageMeta.url,
+      title: pageMeta.title,
+      author: pageMeta.author,
+      text: trimmed,
+    })
+
+    if (!result.ok) {
+      overlay.showToast({
+        message: result.error || 'Could not save clip to ReadWell.',
+        variant: 'error',
+        upgrade: result.upgrade,
+        appUrl: settings.appUrl,
+      })
+      return
+    }
+
+    overlay.showToast({
+      message: `Saved clip from "${pageMeta.title}" to ReadWell.`,
+      variant: 'success',
+      appUrl: settings.appUrl,
+    })
+  }
+
+  const onMouseUp = (e: MouseEvent) => {
+    if (overlay.isHostTarget(e.target)) {
+      return
+    }
+    const selection = window.getSelection()
+    const text = selection?.toString().trim() || ''
+
+    if (text.length >= 20) {
+      currentSelection = text
+      overlay.showTooltip(e.clientX, e.clientY)
+    } else {
+      currentSelection = ''
+      overlay.hideTooltip()
+    }
+  }
+
+  document.addEventListener('mouseup', onMouseUp)
+
+  const onRuntimeMessage = (
+    rawMessage: unknown,
+    _sender: chrome.runtime.MessageSender,
+    sendResponse: (response?: unknown) => void,
+  ) => {
+    const message = rawMessage as
+      | RuntimeMessage
+      | { type: 'READWELL_EXTRACT_PAGE_DATA' }
+      | undefined
+    if (!message || typeof message.type !== 'string') return false
+
+    if (message.type === 'READWELL_EXTRACT_PAGE_DATA') {
+      sendResponse({ ok: true, data: extractPageMetadata() })
+      return true
+    }
+
+    if (message.type === 'READWELL_TRIGGER_QUIZ') {
+      const payload = (message as { payload?: unknown }).payload
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Missing or malformed quiz payload.',
+        })
+        return false
+      }
+      const record = payload as Record<string, unknown>
+      if (typeof record.segmentText !== 'string') {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Quiz payload requires a string segmentText.',
+        })
+        return false
+      }
+      void runQuizForText(record.segmentText, record as Partial<GenerateQuizRequest>).catch(() => {})
+      sendResponse({ ok: true })
+      return true
+    }
+
+    if (message.type === 'READWELL_SHOW_TOAST') {
+      const payload = (message as { payload?: unknown }).payload
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Missing or malformed toast payload.',
+        })
+        return false
+      }
+      const record = payload as Record<string, unknown>
+      if (typeof record.message !== 'string' || !record.message.trim()) {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Toast payload requires a non-empty message string.',
+        })
+        return false
+      }
+      const variant =
+        record.variant === 'success' || record.variant === 'info' || record.variant === 'error'
+          ? record.variant
+          : 'info'
+      const upgrade =
+        record.upgrade && typeof record.upgrade === 'object'
+          ? (record.upgrade as UpgradeRequiredPayload)
+          : undefined
+      const rawAppUrl = typeof record.appUrl === 'string' ? record.appUrl : ''
+
+      void (async () => {
+        try {
+          const settings = await loadSettings()
+          overlay.showToast({
+            message: record.message as string,
+            variant,
+            upgrade,
+            appUrl: rawAppUrl || settings.appUrl,
+          })
+          sendResponse({ ok: true })
+        } catch (err) {
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : 'Unable to display ReadWell toast.',
+          })
+        }
+      })()
+      return true
+    }
+
+    return false
+  }
+
+  if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener(onRuntimeMessage)
+  }
+
+  return {
+    overlay,
+    runQuizForText,
+    runSaveSelection,
+    destroy: () => {
+      document.removeEventListener('mouseup', onMouseUp)
+      if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+        chrome.runtime.onMessage.removeListener(onRuntimeMessage)
+      }
+      overlay.destroy()
+    },
+  }
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  const globalWin = window as unknown as { __readwellContentBooted?: boolean }
+  if (!globalWin.__readwellContentBooted && !import.meta.env?.VITEST) {
+    globalWin.__readwellContentBooted = true
+    initReadWellContentScript()
+  }
+}

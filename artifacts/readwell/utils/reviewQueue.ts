@@ -1,7 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Question } from '@/types';
-
-import { parseStoredJson, isArray } from './safeStorage';
+import { parseStoredJson, isArray, userStorageKey } from './safeStorage';
 
 export interface ReviewItem {
   id: string;
@@ -15,6 +14,12 @@ export interface ReviewItem {
 }
 
 const REVIEW_QUEUE_KEY = '@readwell/review-queue';
+const LEGACY_REVIEW_OWNER_KEY = '@readwell/legacy-review-queue-owner';
+
+function normalizeUserId(userId?: string): string {
+  const trimmed = (userId || '').trim();
+  return trimmed || 'guest_user';
+}
 
 function isValidReviewItem(item: unknown): item is ReviewItem {
   if (!item || typeof item !== 'object') return false;
@@ -32,19 +37,52 @@ function generateId(): string {
   return Math.random().toString(36).substring(2, 15);
 }
 
-export async function getReviewQueue(): Promise<ReviewItem[]> {
+async function readQueueForUser(userId?: string): Promise<{ scopedKey: string; items: ReviewItem[] }> {
+  const uid = normalizeUserId(userId);
+  const scopedKey = userStorageKey(REVIEW_QUEUE_KEY, uid);
   try {
-    const data = await AsyncStorage.getItem(REVIEW_QUEUE_KEY);
-    const { value } = parseStoredJson<unknown[]>(data, [], isArray);
-    return value.filter(isValidReviewItem);
+    let data = await AsyncStorage.getItem(scopedKey);
+
+    if (data === null) {
+      try {
+        const legacyRaw = await AsyncStorage.getItem(REVIEW_QUEUE_KEY);
+        if (legacyRaw !== null) {
+          const owner = await AsyncStorage.getItem(LEGACY_REVIEW_OWNER_KEY);
+          if (!owner || owner === uid) {
+            data = legacyRaw;
+            await AsyncStorage.setItem(LEGACY_REVIEW_OWNER_KEY, uid);
+            await AsyncStorage.setItem(scopedKey, legacyRaw);
+          }
+        }
+      } catch {
+        // ignore migration failure
+      }
+    }
+
+    const { value, corrupt } = parseStoredJson<unknown[]>(data, [], isArray);
+    if (corrupt && data) {
+      await AsyncStorage.setItem(`${scopedKey}.corrupt`, data).catch(() => {});
+    }
+    return { scopedKey, items: value.filter(isValidReviewItem) };
   } catch {
-    return [];
+    return { scopedKey, items: [] };
   }
 }
 
-export async function addMissedQuestion(bookId: string, bookTitle: string, question: Question, originalAnswer: number): Promise<void> {
-  const queue = await getReviewQueue();
-  
+export async function getReviewQueue(userId?: string): Promise<ReviewItem[]> {
+  const { items } = await readQueueForUser(userId);
+  return items;
+}
+
+export async function addMissedQuestion(
+  bookId: string,
+  bookTitle: string,
+  question: Question,
+  originalAnswer: number,
+  userId?: string,
+): Promise<void> {
+  const { scopedKey, items: queue } = await readQueueForUser(userId);
+
   // Calculate next review (2 days from now)
   const nextDate = new Date();
   nextDate.setDate(nextDate.getDate() + 2);
@@ -60,10 +98,10 @@ export async function addMissedQuestion(bookId: string, bookTitle: string, quest
       nextReviewAt: nextDate.toISOString(),
       stage: 0,
     };
-    await AsyncStorage.setItem(REVIEW_QUEUE_KEY, JSON.stringify(queue));
+    await AsyncStorage.setItem(scopedKey, JSON.stringify(queue));
     return;
   }
-  
+
   const newItem: ReviewItem = {
     id: generateId(),
     bookId,
@@ -74,36 +112,40 @@ export async function addMissedQuestion(bookId: string, bookTitle: string, quest
     nextReviewAt: nextDate.toISOString(),
     stage: 0,
   };
-  
+
   queue.push(newItem);
-  await AsyncStorage.setItem(REVIEW_QUEUE_KEY, JSON.stringify(queue));
+  await AsyncStorage.setItem(scopedKey, JSON.stringify(queue));
 }
 
-export async function removeBookFromReviewQueue(bookId: string): Promise<void> {
-  const queue = await getReviewQueue();
+export async function removeBookFromReviewQueue(bookId: string, userId?: string): Promise<void> {
+  const { scopedKey, items: queue } = await readQueueForUser(userId);
   const filtered = queue.filter(item => item.bookId !== bookId);
   if (filtered.length !== queue.length) {
-    await AsyncStorage.setItem(REVIEW_QUEUE_KEY, JSON.stringify(filtered));
+    await AsyncStorage.setItem(scopedKey, JSON.stringify(filtered));
   }
 }
 
-export async function getDueReviews(limit = 5): Promise<ReviewItem[]> {
-  const queue = await getReviewQueue();
+export async function getDueReviews(limit = 5, userId?: string): Promise<ReviewItem[]> {
+  const queue = await getReviewQueue(userId);
   const now = new Date().toISOString();
-  
+
   return queue
     .filter(item => item.nextReviewAt <= now)
     .sort((a, b) => a.nextReviewAt.localeCompare(b.nextReviewAt))
     .slice(0, limit);
 }
 
-export async function processReviewResult(itemId: string, correct: boolean): Promise<void> {
-  const queue = await getReviewQueue();
+export async function processReviewResult(
+  itemId: string,
+  correct: boolean,
+  userId?: string,
+): Promise<void> {
+  const { scopedKey, items: queue } = await readQueueForUser(userId);
   const idx = queue.findIndex(i => i.id === itemId);
   if (idx === -1) return;
-  
+
   const item = queue[idx];
-  
+
   if (correct) {
     if (item.stage === 0) {
       item.stage = 1;
@@ -124,6 +166,6 @@ export async function processReviewResult(itemId: string, correct: boolean): Pro
     nextDate.setDate(nextDate.getDate() + 1);
     item.nextReviewAt = nextDate.toISOString();
   }
-  
-  await AsyncStorage.setItem(REVIEW_QUEUE_KEY, JSON.stringify(queue));
+
+  await AsyncStorage.setItem(scopedKey, JSON.stringify(queue));
 }

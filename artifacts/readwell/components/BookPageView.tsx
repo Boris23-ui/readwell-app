@@ -16,6 +16,7 @@ import {
   extractParagraphLeadIn,
   formatSegmentForBookReader,
 } from '@/utils/content';
+import type { Highlight } from '@/types';
 
 export type PaperTheme = 'paper' | 'sepia' | 'night';
 export type BookLayoutMode = 'classic' | 'separated';
@@ -143,6 +144,12 @@ export interface BookPageViewProps {
   layoutMode: BookLayoutMode;
   isSimplified?: boolean;
   onExitSimplified?: () => void;
+  highlights?: Highlight[];
+  activeTtsBlockId?: string | null;
+  onToggleHighlight?: (block: BookBlock) => void;
+  onDefineWord?: (word: string, passage: string) => void;
+  onSendToFlashcard?: (block: BookBlock) => void;
+  onAskCoachBlock?: (block: BookBlock) => void;
 }
 
 export function BookPageView({
@@ -160,13 +167,27 @@ export function BookPageView({
   layoutMode,
   isSimplified = false,
   onExitSimplified,
+  highlights = [],
+  activeTtsBlockId = null,
+  onToggleHighlight,
+  onDefineWord,
+  onSendToFlashcard,
+  onAskCoachBlock,
 }: BookPageViewProps) {
   const palette = PAPER_PALETTES[paperTheme] ?? PAPER_PALETTES.paper;
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
+  const [defineWordsBlockId, setDefineWordsBlockId] = useState<string | null>(null);
 
   useEffect(() => {
     setFocusedBlockId(null);
+    setDefineWordsBlockId(null);
   }, [segmentIndex, paragraphs, isSimplified]);
+
+  useEffect(() => {
+    if (activeTtsBlockId) {
+      setFocusedBlockId(activeTtsBlockId);
+    }
+  }, [activeTtsBlockId]);
 
   const blocks: BookBlock[] = useMemo(
     () => formatSegmentForBookReader(paragraphs),
@@ -199,7 +220,133 @@ export function BookPageView({
 
   const handleToggleFocus = (blockId: string) => {
     Haptics.selectionAsync();
-    setFocusedBlockId(prev => (prev === blockId ? null : blockId));
+    setFocusedBlockId(prev => {
+      const next = prev === blockId ? null : blockId;
+      if (next !== blockId) {
+        setDefineWordsBlockId(null);
+      }
+      return next;
+    });
+  };
+
+  const segmentHighlights = useMemo(
+    () => highlights.filter(h => h.segmentIndex === segmentIndex),
+    [highlights, segmentIndex],
+  );
+
+  const isBlockHighlighted = (block: BookBlock): boolean =>
+    segmentHighlights.some(
+      h => (h.blockId && h.blockId === block.id) || h.text === block.text,
+    );
+
+  const extractSelectableWords = (text: string): string[] => {
+    const tokens = text
+      .split(/\s+/)
+      .map(w => w.replace(/^[^a-zA-Z]+|[^a-zA-Z'-]+$/g, ''))
+      .filter(w => w.length >= 4);
+    return Array.from(new Set(tokens)).slice(0, 18);
+  };
+
+  const renderFocusedActions = (block: BookBlock) => {
+    const highlighted = isBlockHighlighted(block);
+    const showingWords = defineWordsBlockId === block.id;
+    const words = showingWords ? extractSelectableWords(block.text) : [];
+
+    return (
+      <View style={styles.blockActionsWrap}>
+        <View style={styles.blockActionsRow}>
+          {onToggleHighlight && (
+            <TouchableOpacity
+              testID="block-highlight-btn"
+              onPress={() => onToggleHighlight(block)}
+              style={[
+                styles.blockActionChip,
+                {
+                  backgroundColor: highlighted ? '#E8C46B38' : palette.calloutBg,
+                  borderColor: highlighted ? '#B98F2F' : palette.border,
+                },
+              ]}
+              activeOpacity={0.8}
+            >
+              <Feather name="edit-3" size={12} color={highlighted ? '#B98F2F' : palette.ink} />
+              <Text style={[styles.blockActionText, { color: highlighted ? '#B98F2F' : palette.ink }]}>
+                {highlighted ? 'Highlighted' : 'Highlight'}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {onDefineWord && (
+            <TouchableOpacity
+              testID="block-define-btn"
+              onPress={() =>
+                setDefineWordsBlockId(prev => (prev === block.id ? null : block.id))
+              }
+              style={[
+                styles.blockActionChip,
+                {
+                  backgroundColor: showingWords ? `${coverColor}22` : palette.calloutBg,
+                  borderColor: showingWords ? coverColor : palette.border,
+                },
+              ]}
+              activeOpacity={0.8}
+            >
+              <Feather name="book-open" size={12} color={showingWords ? coverColor : palette.ink} />
+              <Text style={[styles.blockActionText, { color: showingWords ? coverColor : palette.ink }]}>
+                Define Word
+              </Text>
+            </TouchableOpacity>
+          )}
+          {onSendToFlashcard && (
+            <TouchableOpacity
+              testID="block-flashcard-btn"
+              onPress={() => onSendToFlashcard(block)}
+              style={[
+                styles.blockActionChip,
+                { backgroundColor: palette.calloutBg, borderColor: palette.border },
+              ]}
+              activeOpacity={0.8}
+            >
+              <Feather name="layers" size={12} color={palette.ink} />
+              <Text style={[styles.blockActionText, { color: palette.ink }]}>
+                Flashcard
+              </Text>
+            </TouchableOpacity>
+          )}
+          {onAskCoachBlock && (
+            <TouchableOpacity
+              testID="block-coach-btn"
+              onPress={() => onAskCoachBlock(block)}
+              style={[
+                styles.blockActionChip,
+                { backgroundColor: `${coverColor}18`, borderColor: `${coverColor}55` },
+              ]}
+              activeOpacity={0.8}
+            >
+              <Feather name="message-circle" size={12} color={coverColor} />
+              <Text style={[styles.blockActionText, { color: coverColor }]}>
+                Ask Coach
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        {showingWords && words.length > 0 && (
+          <View style={styles.wordChipsWrap}>
+            {words.map((word) => (
+              <TouchableOpacity
+                key={word}
+                testID={`define-word-chip-${word.toLowerCase()}`}
+                onPress={() => onDefineWord?.(word, block.text)}
+                style={[
+                  styles.wordChip,
+                  { backgroundColor: palette.pageBg, borderColor: `${coverColor}55` },
+                ]}
+              >
+                <Text style={[styles.wordChipText, { color: palette.ink }]}>{word}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+      </View>
+    );
   };
 
   return (
@@ -529,6 +676,7 @@ export function BookPageView({
 
               // Separated Editorial Card Mode
               if (layoutMode === 'separated') {
+                const highlighted = isBlockHighlighted(block);
                 return (
                   <Pressable
                     key={block.id}
@@ -538,9 +686,21 @@ export function BookPageView({
                     style={[
                       styles.separatedParaCard,
                       {
-                        backgroundColor: isFocused ? palette.spotlightBg : palette.calloutBg,
-                        borderColor: isFocused ? coverColor : palette.border,
-                        borderLeftColor: isFocused ? coverColor : `${coverColor}75`,
+                        backgroundColor: highlighted
+                          ? '#E8C46B24'
+                          : isFocused
+                          ? palette.spotlightBg
+                          : palette.calloutBg,
+                        borderColor: highlighted
+                          ? '#B98F2F'
+                          : isFocused
+                          ? coverColor
+                          : palette.border,
+                        borderLeftColor: highlighted
+                          ? '#B98F2F'
+                          : isFocused
+                          ? coverColor
+                          : `${coverColor}75`,
                       },
                       isDimmed && styles.dimmedBlock,
                     ]}
@@ -568,6 +728,7 @@ export function BookPageView({
                     >
                       {block.text}
                     </Text>
+                    {isFocused && renderFocusedActions(block)}
                   </Pressable>
                 );
               }
@@ -583,6 +744,7 @@ export function BookPageView({
               const leadIn = isFirstProse ? extractParagraphLeadIn(block.text) : null;
               const useDropCap = Boolean(leadIn && leadIn.dropCap);
               const firstLineIndent = !isFirstProse && !isAfterHeadingOrBreak ? '\u2003\u2003' : '';
+              const highlighted = isBlockHighlighted(block);
 
               return (
                 <Pressable
@@ -598,11 +760,17 @@ export function BookPageView({
                       paddingBottom: 18,
                       marginBottom: 18,
                     },
+                    highlighted && {
+                      backgroundColor: '#E8C46B24',
+                      borderLeftWidth: 3,
+                      borderLeftColor: '#B98F2F',
+                      paddingLeft: 12,
+                    },
                     isFocused && [
                       styles.classicParaFocused,
                       {
-                        backgroundColor: palette.spotlightBg,
-                        borderLeftColor: coverColor,
+                        backgroundColor: highlighted ? '#E8C46B2E' : palette.spotlightBg,
+                        borderLeftColor: highlighted ? '#B98F2F' : coverColor,
                       },
                     ],
                     isDimmed && styles.dimmedBlock,
@@ -620,7 +788,7 @@ export function BookPageView({
                     </Text>
                     {isFocused && (
                       <Text style={[styles.focusedTag, { color: coverColor }]}>
-                        Focused Paragraph
+                        {activeTtsBlockId === block.id ? 'Reading Aloud' : 'Focused Paragraph'}
                       </Text>
                     )}
                   </View>
@@ -675,6 +843,7 @@ export function BookPageView({
                       {block.text}
                     </Text>
                   )}
+                  {isFocused && renderFocusedActions(block)}
                 </Pressable>
               );
             })}
@@ -1069,5 +1238,43 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 12,
     borderWidth: 1,
     borderTopWidth: 0,
+  },
+  blockActionsWrap: {
+    marginTop: 12,
+    gap: 8,
+  },
+  blockActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  blockActionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  blockActionText: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  wordChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingTop: 4,
+  },
+  wordChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  wordChipText: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
   },
 });

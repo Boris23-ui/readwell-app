@@ -5,15 +5,20 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   Platform,
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, ZoomIn, Layout } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useAuth } from '@/context/AuthContext';
+import { useCoach } from '@/context/CoachContext';
+import { useEntitlements } from '@/context/EntitlementContext';
+import { useThemeMode, type ThemePreference } from '@/context/ThemeContext';
+import { confirmAction, showAlert, showToast } from '@/utils/alert';
+import { exportReaderNotes } from '@/utils/exportNotes';
 import { getXpProgressInLevel } from '@/utils/xp';
 
 const GOAL_OPTIONS = [10, 15, 20, 30, 45, 60];
@@ -22,10 +27,34 @@ const LEVEL_OPTIONS: Array<'beginner' | 'intermediate' | 'advanced'> = ['beginne
 export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { profile, updateProfile } = useApp();
+  const { profile, books, updateProfile } = useApp();
   const { user, isGuest, signOut } = useAuth();
+  const { flashcards } = useCoach();
+  const { isPro, entitlement, getQuota, hasFeature, openUpgradeModal } = useEntitlements();
+  const { themePreference, setThemePreference } = useThemeMode();
   const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
+
+  const quizQuota = getQuota('dailyQuizzes');
+  const coachQuota = getQuota('dailyCoachMessages');
+  const extractQuota = getQuota('dailyExtracts');
+
+  const handleExport = async (format: 'markdown' | 'csv') => {
+    if (!hasFeature('notesExport')) {
+      openUpgradeModal({ feature: 'notesExport' });
+      return;
+    }
+    try {
+      const res = await exportReaderNotes(format, {
+        userName: profile?.name,
+        books,
+        flashcards,
+      });
+      showToast(`Exported ${res.filename}`, 'success');
+    } catch {
+      await showAlert('Export Error', 'Unable to export notes right now.');
+    }
+  };
 
   const xpProgress = getXpProgressInLevel(profile?.xp ?? 0);
   const profileName = (profile?.name || 'Reader').trim();
@@ -45,7 +74,7 @@ export default function ProfileScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingTop: topPad, paddingBottom: botPad + 100 }}
+      contentContainerStyle={{ paddingTop: topPad, paddingBottom: botPad + 100, width: '100%', maxWidth: 860, alignSelf: 'center' }}
       showsVerticalScrollIndicator={false}
     >
       {/* Profile hero */}
@@ -109,6 +138,81 @@ export default function ProfileScreen() {
           <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>FINISHED</Text>
         </View>
 
+      </Animated.View>
+
+      {/* Subscription & Usage — felt card */}
+      <Animated.View
+        testID="profile-billing-card"
+        entering={FadeInDown.delay(240).springify()}
+        layout={Layout.springify()}
+        style={[
+          styles.section,
+          styles.feltCard,
+          {
+            backgroundColor: colors.card,
+            borderColor: isPro ? `${colors.honeyDeep}88` : `${colors.honey}66`,
+            shadowColor: colors.shadow,
+            gap: 10,
+          },
+        ]}
+      >
+        <View style={styles.xpHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Feather name={isPro ? 'award' : 'zap'} size={17} color={colors.honeyDeep} />
+            <Text style={[styles.xpLabel, { color: colors.foreground }]}>
+              {isPro ? 'ReadWell Pro' : 'ReadWell Free'}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.planBadge,
+              { backgroundColor: isPro ? `${colors.honey}33` : colors.muted },
+            ]}
+          >
+            <Text
+              style={[
+                styles.planBadgeText,
+                { color: isPro ? colors.honeyDeep : colors.mutedForeground },
+              ]}
+            >
+              {isPro
+                ? entitlement.cancelAtPeriodEnd
+                  ? 'CANCELING'
+                  : 'ACTIVE'
+                : 'FREE TIER'}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
+          {isPro
+            ? 'Unlimited quizzes, Coach chats, SM-2 flashcards, audio listen mode, and exports unlocked.'
+            : `Today: ${quizQuota.used}/${quizQuota.limit} quizzes · ${coachQuota.used}/${coachQuota.limit} Coach · ${extractQuota.used}/${extractQuota.limit} URL/OCR`}
+        </Text>
+
+        <TouchableOpacity
+          testID="profile-upgrade-btn"
+          onPress={() => router.push('/billing' as any)}
+          style={[
+            styles.billingCtaBtn,
+            { backgroundColor: isPro ? colors.muted : colors.honey },
+          ]}
+          activeOpacity={0.85}
+        >
+          <Text
+            style={[
+              styles.billingCtaText,
+              { color: isPro ? colors.foreground : '#1F1C18' },
+            ]}
+          >
+            {isPro ? 'Manage Subscription' : 'Upgrade to ReadWell Pro'}
+          </Text>
+          <Feather
+            name="arrow-right"
+            size={15}
+            color={isPro ? colors.foreground : '#1F1C18'}
+          />
+        </TouchableOpacity>
       </Animated.View>
 
       {/* Settings */}
@@ -224,6 +328,85 @@ export default function ProfileScreen() {
 
         <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
+        {/* Appearance Theme Toggle */}
+        <View style={styles.settingRow}>
+          <View style={[styles.settingIcon, { backgroundColor: `${colors.slateDeep}15` }]}>
+            <Feather name="sun" size={18} color={colors.slateDeep} />
+          </View>
+          <View style={styles.settingLabel}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Appearance</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
+              Choose app light or dark theme
+            </Text>
+          </View>
+        </View>
+        <View style={styles.themePillsRow}>
+          {(['system', 'light', 'dark'] as ThemePreference[]).map((mode) => {
+            const active = themePreference === mode;
+            return (
+              <TouchableOpacity
+                key={mode}
+                testID={`profile-theme-${mode}`}
+                onPress={() => setThemePreference(mode)}
+                style={[
+                  styles.themePill,
+                  {
+                    backgroundColor: active ? colors.primary : colors.muted,
+                    borderColor: active ? colors.primary : colors.border,
+                  },
+                ]}
+                activeOpacity={0.85}
+              >
+                <Text
+                  style={[
+                    styles.themePillText,
+                    { color: active ? '#FFFDF8' : colors.foreground, textTransform: 'capitalize' },
+                  ]}
+                >
+                  {mode}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={[styles.separator, { backgroundColor: colors.border }]} />
+
+        {/* Export Notes & Flashcards */}
+        <View style={styles.settingRow}>
+          <View style={[styles.settingIcon, { backgroundColor: `${colors.terracotta}15` }]}>
+            <Feather name="download" size={18} color={colors.terracotta} />
+          </View>
+          <View style={styles.settingLabel}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Export Notes & Flashcards</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
+              {hasFeature('notesExport')
+                ? 'Download highlights, bookmarks & SM-2 cards'
+                : 'ReadWell Pro feature'}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.themePillsRow}>
+          <TouchableOpacity
+            testID="profile-export-md-btn"
+            onPress={() => handleExport('markdown')}
+            style={[styles.themePill, { backgroundColor: colors.muted, borderColor: colors.border }]}
+            activeOpacity={0.85}
+          >
+            <Text style={[styles.themePillText, { color: colors.foreground }]}>Markdown (.md)</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="profile-export-csv-btn"
+            onPress={() => handleExport('csv')}
+            style={[styles.themePill, { backgroundColor: colors.muted, borderColor: colors.border }]}
+            activeOpacity={0.85}
+          >
+            <Text style={[styles.themePillText, { color: colors.foreground }]}>CSV (.csv)</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.separator, { backgroundColor: colors.border }]} />
+
         {/* Badges earned */}
         <View style={styles.settingRow}>
           <View style={[styles.settingIcon, { backgroundColor: `${colors.honey}15` }]}>
@@ -294,28 +477,19 @@ export default function ProfileScreen() {
 
         {/* Sign Out Button */}
         <TouchableOpacity
+          testID="profile-signout-btn"
           style={styles.settingRow}
-          onPress={() => {
-            if (Platform.OS === 'web') {
-              if (typeof window !== 'undefined' && window.confirm('Are you sure you want to sign out of ReadWell?')) {
-                signOut();
-              }
-              return;
+          onPress={async () => {
+            const confirmed = await confirmAction({
+              title: 'Sign Out',
+              message: 'Are you sure you want to sign out of ReadWell?',
+              confirmText: 'Sign Out',
+              cancelText: 'Cancel',
+              destructive: true,
+            });
+            if (confirmed) {
+              await signOut();
             }
-            Alert.alert(
-              'Sign Out',
-              'Are you sure you want to sign out of ReadWell?',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Sign Out',
-                  style: 'destructive',
-                  onPress: async () => {
-                    await signOut();
-                  },
-                },
-              ]
-            );
           }}
           activeOpacity={0.7}
         >
@@ -390,6 +564,32 @@ const styles = StyleSheet.create({
   goalOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 16 },
   goalOption: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10, borderWidth: 1 },
   goalOptionText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  planBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  planBadgeText: { fontSize: 10.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.7 },
+  billingCtaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginTop: 2,
+  },
+  billingCtaText: { fontSize: 13.5, fontFamily: 'Inter_700Bold' },
+  themePillsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+  },
+  themePill: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  themePillText: { fontSize: 12.5, fontFamily: 'Inter_600SemiBold' },
   footerSection: { paddingHorizontal: 20, marginTop: 8, gap: 8 },
   memberText: { fontSize: 13, fontFamily: 'Inter_400Regular', textAlign: 'center' },
   footerMantra: {

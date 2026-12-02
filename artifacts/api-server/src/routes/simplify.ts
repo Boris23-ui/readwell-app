@@ -1,13 +1,19 @@
-import { Router, type Request } from "express";
+import { Router } from "express";
 import { createHash } from "crypto";
 import { logger } from "../lib/logger";
 import { aiGateway } from "../lib/aiGateway";
+import { optionalAuth, type AuthenticatedRequest } from "../middlewares/auth";
+import {
+  buildUpgradeRequiredPayload,
+  checkQuota,
+  consumeUsage,
+} from "../lib/entitlements";
 
 const router = Router();
 
 const MAX_PASSAGE_CHARS = 12_000;
 
-router.post("/simplify", async (req, res) => {
+router.post("/simplify", optionalAuth, async (req: AuthenticatedRequest, res) => {
   const body = req.body as {
     segmentText?: unknown;
     targetLevel?: unknown;
@@ -32,6 +38,20 @@ router.post("/simplify", async (req, res) => {
     return;
   }
 
+  const userId = req.user!.id;
+  const quota = await checkQuota(userId, "dailySimplifications", 1);
+  if (!quota.allowed) {
+    res.status(402).json(
+      buildUpgradeRequiredPayload({
+        feature: "dailySimplifications",
+        tier: quota.entitlement.tier,
+        limit: quota.limit ?? 2,
+        used: quota.used,
+      }),
+    );
+    return;
+  }
+
   // Build cache key from passage + target level
   const passageHash = createHash("sha256")
     .update(`${passage}:${targetLevel}`)
@@ -45,7 +65,7 @@ router.post("/simplify", async (req, res) => {
   try {
     const result = await aiGateway.generate({
       purpose: 'simplify',
-      priority: 'standard',
+      priority: quota.entitlement.features.priorityAi ? 'critical' : 'standard',
       cacheKey: `simplify:${passageHash}`,
       cacheTtlMs: 24 * 60 * 60 * 1000, // 24 hours — simplified text doesn't change
       prompt,
@@ -68,6 +88,8 @@ router.post("/simplify", async (req, res) => {
     } catch {
       parsed = { text: raw };
     }
+
+    await consumeUsage(userId, "simplifications", 1);
 
     if (typeof parsed?.text === "string") {
       res.json({ text: parsed.text });

@@ -18,6 +18,7 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { useEntitlements } from '@/context/EntitlementContext';
 import { Book, Segment } from '@/types';
 import {
   splitIntoParagraphs,
@@ -30,13 +31,16 @@ import {
 } from '@/utils/content';
 import {
   extractTextFromFile,
+  extractUrlArticle,
   renderPdf,
   RenderPdfResult,
   deletePdfPages,
   isAbortError,
+  isUpgradeRequiredError,
   type UploadFile,
   type UploadProgress,
 } from '@/utils/api';
+import { showAlert } from '@/utils/alert';
 
 // Mobile-only import — resolved at runtime so web bundle is not affected
 let DocumentPicker: typeof import('expo-document-picker') | null = null;
@@ -280,7 +284,7 @@ function MobileMediaButtons({
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        alert('Camera permission is required to take a picture of a book.');
+        await showAlert('Permission Required', 'Camera permission is required to take a picture of a book.');
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
@@ -428,7 +432,11 @@ export default function ImportScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { books, addBook, registerPendingPdfImport, clearPendingPdfImport } = useApp();
+  const { entitlement, isPro, openUpgradeModal, getQuota, refreshEntitlements } = useEntitlements();
 
+  const [importMode, setImportMode] = useState<'file' | 'url' | 'paste'>('file');
+  const [urlInput, setUrlInput] = useState('');
+  const [isFetchingUrl, setIsFetchingUrl] = useState(false);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [content, setContent] = useState('');
@@ -439,18 +447,32 @@ export default function ImportScreen() {
   const [isDragging, setIsDragging] = useState(false);
   const [sourceFile, setSourceFile] = useState<{ name: string; chars: number } | null>(null);
 
-  const MAX_BOOKS = 10;
-  const MAX_PDF_PAGES = 500;
-  const currentTotalPages = books.reduce((sum, b) => sum + (b.pages?.length || 0), 0);
+  const maxBooksLimit = entitlement.limits.maxBooks;
+  const maxPdfPagesLimit = entitlement.limits.maxPdfPages ?? (isPro ? 150 : 25);
+  const extractQuota = getQuota('dailyExtracts');
   const currentBooks = books.length;
 
-  const checkStorageLimit = (isPdf: boolean): boolean => {
-    if (currentBooks >= MAX_BOOKS) {
-      setError(`Storage limit reached: You can only have up to ${MAX_BOOKS} books at a time. Please delete some books before importing more.`);
+  const checkStorageLimit = (isPdf: boolean, incomingPages = 0): boolean => {
+    if (maxBooksLimit !== null && currentBooks >= maxBooksLimit) {
+      openUpgradeModal({
+        feature: 'maxBooks',
+        limit: maxBooksLimit,
+        used: currentBooks,
+      });
+      setError(
+        `Free libraries hold up to ${maxBooksLimit} active books (${currentBooks}/${maxBooksLimit} used). Delete a book or upgrade to ReadWell Pro for unlimited books.`,
+      );
       return false;
     }
-    if (isPdf && currentTotalPages >= MAX_PDF_PAGES) {
-      setError(`Storage limit reached: You have ${currentTotalPages} PDF pages stored across your books (limit is ${MAX_PDF_PAGES}). Please delete some PDF books before importing more.`);
+    if (isPdf && incomingPages > maxPdfPagesLimit) {
+      openUpgradeModal({
+        feature: 'maxPdfPages',
+        limit: maxPdfPagesLimit,
+        used: incomingPages,
+      });
+      setError(
+        `This PDF has ${incomingPages} pages, which exceeds your ${isPro ? 'Pro' : 'Free'} limit of ${maxPdfPagesLimit} pages per PDF.`,
+      );
       return false;
     }
     return true;
@@ -540,9 +562,15 @@ export default function ImportScreen() {
       if (!title.trim() && result.suggestedTitle) setTitle(result.suggestedTitle);
       setSourceFile({ name: filename, chars: combinedText.length });
       setError('');
+      refreshEntitlements().catch(() => {});
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e: any) {
       if (isAbortError(e)) throw e;
+      if (isUpgradeRequiredError(e)) {
+        setStatusMsg('');
+        setUploadProgress(null);
+        throw e;
+      }
       // Oversized file errors (>20MB) should surface immediately.
       const msg = e?.message ?? '';
       if (/too large/i.test(msg)) {
@@ -676,13 +704,42 @@ export default function ImportScreen() {
     }
   };
 
+  // ── URL Article Extraction ───────────────────────────────────────────────
+
+  const handleFetchUrl = async () => {
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      setError('Please enter an article URL starting with https:// or http://');
+      return;
+    }
+    if (!checkStorageLimit(false)) return;
+
+    setIsFetchingUrl(true);
+    setError('');
+    try {
+      const result = await extractUrlArticle(trimmed);
+      setPdfData(null);
+      setPdfQualityWarning(null);
+      setContent(result.text);
+      if (!title.trim() && result.title) setTitle(result.title);
+      if (!author.trim() && result.author) setAuthor(result.author);
+      setSourceFile({ name: result.sourceUrl || trimmed, chars: result.text.length });
+      refreshEntitlements().catch(() => {});
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e: any) {
+      setError(e?.message || 'Could not extract article text from that URL.');
+    } finally {
+      setIsFetchingUrl(false);
+    }
+  };
+
   // ── Process (build book) ─────────────────────────────────────────────────
 
   const handleProcess = async () => {
     if (!canProcess) return;
     
     // Check limit right before processing (e.g. for pasted text where upload didn't happen)
-    if (!checkStorageLimit(!!pdfData)) return;
+    if (!checkStorageLimit(!!pdfData, pdfData?.pageCount ?? 0)) return;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setProcessing(true);
@@ -783,17 +840,18 @@ export default function ImportScreen() {
           </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: colors.foreground }]}>Add Book</Text>
           <TouchableOpacity
+            testID="import-submit-btn"
             onPress={handleProcess}
-            disabled={!canProcess || processing || extracting}
+            disabled={!canProcess || processing || extracting || isFetchingUrl}
             style={[
               styles.addBtn,
-              { backgroundColor: canProcess && !extracting ? colors.primary : colors.muted },
+              { backgroundColor: canProcess && !extracting && !isFetchingUrl ? colors.primary : colors.muted },
             ]}
           >
             {processing ? (
               <ActivityIndicator color="#FFF" size="small" />
             ) : (
-              <Text style={[styles.addBtnText, { color: canProcess && !extracting ? '#FFF' : colors.mutedForeground }]}>
+              <Text style={[styles.addBtnText, { color: canProcess && !extracting && !isFetchingUrl ? '#FFF' : colors.mutedForeground }]}>
                 Add
               </Text>
             )}
@@ -806,7 +864,109 @@ export default function ImportScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {/* ── Plan Quota Banner ──────────────────────────────── */}
+          <View
+            testID="import-quota-banner"
+            style={[
+              styles.quotaBanner,
+              { backgroundColor: colors.card, borderColor: isPro ? `${colors.honeyDeep}66` : colors.border },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.quotaTitle, { color: colors.foreground }]}>
+                {isPro ? 'ReadWell Pro Library' : 'Free Plan Limits'}
+              </Text>
+              <Text style={[styles.quotaSub, { color: colors.mutedForeground }]}>
+                {maxBooksLimit === null
+                  ? `${currentBooks} books · up to ${maxPdfPagesLimit} PDF pages/book`
+                  : `${currentBooks}/${maxBooksLimit} books · up to ${maxPdfPagesLimit} PDF pages · ${extractQuota.used}/${extractQuota.limit} URL/OCR today`}
+              </Text>
+            </View>
+            {!isPro && (
+              <TouchableOpacity
+                onPress={() => openUpgradeModal({ feature: 'maxBooks', limit: maxBooksLimit ?? 3, used: currentBooks })}
+                style={[styles.quotaUpgradePill, { backgroundColor: `${colors.honey}33` }]}
+              >
+                <Text style={[styles.quotaUpgradeText, { color: colors.honeyDeep }]}>Upgrade</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* ── Import Mode Switcher ────────────────────────────── */}
+          <View style={[styles.modeTabs, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+            {([
+              { key: 'file', label: 'File / Scan', icon: 'upload', testID: 'import-tab-file' },
+              { key: 'url', label: 'From URL', icon: 'link', testID: 'import-tab-url' },
+              { key: 'paste', label: 'Paste Text', icon: 'edit-3', testID: 'import-tab-paste' },
+            ] as const).map((tab) => {
+              const active = importMode === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  testID={tab.testID}
+                  onPress={() => setImportMode(tab.key)}
+                  style={[
+                    styles.modeTabBtn,
+                    active && { backgroundColor: colors.card },
+                  ]}
+                  activeOpacity={0.85}
+                >
+                  <Feather name={tab.icon} size={13} color={active ? colors.primary : colors.mutedForeground} />
+                  <Text
+                    style={[
+                      styles.modeTabText,
+                      { color: active ? colors.foreground : colors.mutedForeground },
+                    ]}
+                  >
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* ── URL Import Panel ─────────────────────────────────── */}
+          {importMode === 'url' && !pdfData && (
+            <View style={styles.sectionBlock}>
+              <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
+                Import an article from the web
+              </Text>
+              <View style={styles.urlRow}>
+                <TextInput
+                  testID="import-url-input"
+                  style={[
+                    styles.input,
+                    { flex: 1, backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                  placeholder="https://example.com/essay"
+                  placeholderTextColor={colors.mutedForeground}
+                  value={urlInput}
+                  onChangeText={setUrlInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                />
+                <TouchableOpacity
+                  testID="import-url-submit"
+                  onPress={handleFetchUrl}
+                  disabled={isFetchingUrl || !urlInput.trim()}
+                  style={[
+                    styles.urlFetchBtn,
+                    { backgroundColor: urlInput.trim() && !isFetchingUrl ? colors.primary : colors.muted },
+                  ]}
+                >
+                  {isFetchingUrl ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <Text style={styles.urlFetchBtnText}>Fetch</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
           {/* ── File upload zone ─────────────────────────────── */}
+          {importMode === 'file' && (
           <View style={styles.sectionBlock}>
             <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
               Import from file
@@ -876,12 +1036,13 @@ export default function ImportScreen() {
               />
             )}
           </View>
+          )}
 
           {/* ── Divider (hidden once a PDF is loaded — no point pasting text then) */}
-          {!pdfData && (
+          {!pdfData && importMode === 'file' && (
             <View style={styles.dividerRow}>
               <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-              <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or paste text</Text>
+              <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or paste text below</Text>
               <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
             </View>
           )}
@@ -917,6 +1078,7 @@ export default function ImportScreen() {
           <Animated.View entering={FadeInDown.delay(100).springify()} layout={Layout.springify()} style={styles.field}>
             <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Title *</Text>
             <TextInput
+              testID="import-title-input"
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
               placeholder="e.g. The Great Gatsby — Chapter 1"
               placeholderTextColor={colors.mutedForeground}
@@ -930,6 +1092,7 @@ export default function ImportScreen() {
           <Animated.View entering={FadeInDown.delay(150).springify()} layout={Layout.springify()} style={styles.field}>
             <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Author (optional)</Text>
             <TextInput
+              testID="import-author-input"
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
               placeholder="e.g. F. Scott Fitzgerald"
               placeholderTextColor={colors.mutedForeground}
@@ -966,6 +1129,7 @@ export default function ImportScreen() {
                 </View>
               ) : (
                 <TextInput
+                  testID="import-content-input"
                   style={[
                     styles.contentInput,
                     { backgroundColor: colors.card, borderColor: sourceFile ? `${colors.primary}50` : colors.border, color: colors.foreground },
@@ -1057,7 +1221,47 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
   addBtn: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 10, minWidth: 64, alignItems: 'center' },
   addBtnText: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
-  scrollContent: { paddingHorizontal: 20, paddingBottom: 60, gap: 18 },
+  scrollContent: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 60, gap: 18 },
+  quotaBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  quotaTitle: { fontSize: 13, fontFamily: 'Inter_700Bold' },
+  quotaSub: { fontSize: 12, fontFamily: 'Inter_400Regular' },
+  quotaUpgradePill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10 },
+  quotaUpgradeText: { fontSize: 12, fontFamily: 'Inter_700Bold' },
+  modeTabs: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  modeTabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  modeTabText: { fontSize: 12.5, fontFamily: 'Inter_600SemiBold' },
+  urlRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  urlFetchBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 12,
+    minWidth: 78,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  urlFetchBtnText: { color: '#FFF', fontSize: 14, fontFamily: 'Inter_600SemiBold' },
 
   // File upload section
   sectionBlock: { gap: 10 },

@@ -61,6 +61,95 @@ export function todayDate(): string {
   return new Date().toISOString().split('T')[0];
 }
 
+export function dateDaysAgo(days: number, fromDateStr?: string): string {
+  const base = fromDateStr ? new Date(`${fromDateStr}T00:00:00.000Z`) : new Date();
+  base.setUTCDate(base.getUTCDate() - days);
+  return base.toISOString().split('T')[0];
+}
+
+export function daysBetweenDates(earlierDateStr: string, laterDateStr: string): number {
+  const earlier = Date.parse(`${earlierDateStr.slice(0, 10)}T00:00:00.000Z`);
+  const later = Date.parse(`${laterDateStr.slice(0, 10)}T00:00:00.000Z`);
+  if (!Number.isFinite(earlier) || !Number.isFinite(later)) return 0;
+  return Math.floor((later - earlier) / (1000 * 60 * 60 * 24));
+}
+
+export interface StreakTransitionInput {
+  lastReadDate: string | null;
+  today: string;
+  streakCurrent: number;
+  streakFreezeCount: number;
+  isPro: boolean;
+  lastStreakFreezeEarnedAt?: string | null;
+  lastStreakFreezeUsedDate?: string | null;
+}
+
+export interface StreakTransitionResult {
+  nextStreak: number;
+  usedFreeze: boolean;
+  earnedFreeze: boolean;
+  nextFreezeCount: number;
+  nextLastFreezeEarnedAt: string | null;
+  nextLastFreezeUsedDate: string | null;
+}
+
+export function evaluateStreakTransition(
+  input: StreakTransitionInput,
+): StreakTransitionResult {
+  const {
+    lastReadDate,
+    today,
+    streakCurrent,
+    streakFreezeCount,
+    isPro,
+    lastStreakFreezeEarnedAt = null,
+    lastStreakFreezeUsedDate = null,
+  } = input;
+
+  const yesterday = dateDaysAgo(1, today);
+  const twoDaysAgo = dateDaysAgo(2, today);
+
+  let nextStreak = streakCurrent;
+  let usedFreeze = false;
+  let nextFreezeCount = Math.max(0, Math.floor(streakFreezeCount || 0));
+  let nextLastFreezeUsedDate = lastStreakFreezeUsedDate;
+
+  if (lastReadDate === today) {
+    nextStreak = streakCurrent;
+  } else if (lastReadDate === yesterday || lastReadDate === null) {
+    nextStreak = streakCurrent + 1;
+  } else if (lastReadDate === twoDaysAgo && nextFreezeCount > 0) {
+    usedFreeze = true;
+    nextStreak = streakCurrent + 1;
+    nextFreezeCount -= 1;
+    nextLastFreezeUsedDate = today;
+  } else {
+    nextStreak = 1;
+  }
+
+  let earnedFreeze = false;
+  let nextLastFreezeEarnedAt = lastStreakFreezeEarnedAt;
+  if (isPro && nextFreezeCount < 2) {
+    const canEarnWeekly =
+      !lastStreakFreezeEarnedAt ||
+      daysBetweenDates(lastStreakFreezeEarnedAt, today) >= 7;
+    if (canEarnWeekly) {
+      earnedFreeze = true;
+      nextFreezeCount = Math.min(2, nextFreezeCount + 1);
+      nextLastFreezeEarnedAt = today;
+    }
+  }
+
+  return {
+    nextStreak,
+    usedFreeze,
+    earnedFreeze,
+    nextFreezeCount,
+    nextLastFreezeEarnedAt,
+    nextLastFreezeUsedDate,
+  };
+}
+
 export function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;

@@ -799,3 +799,228 @@ export function isTextQualityTooLow(text: string): boolean {
 
   return false;
 }
+
+// ── Table of Contents Extraction ─────────────────────────────────────────────
+
+export interface TocEntry {
+  segmentIndex: number;
+  title: string;
+  preview: string;
+  pageStart?: number;
+  pageEnd?: number;
+  wordCount: number;
+  estMinutes: number;
+}
+
+export function extractBookToc(book: Book): TocEntry[] {
+  const segments = Array.isArray(book.segments) ? book.segments : [];
+  return segments.map((seg, idx) => {
+    const paragraphs = Array.isArray(seg.paragraphs) ? seg.paragraphs : [];
+    const blocks = formatSegmentForBookReader(paragraphs);
+    const headingBlock = blocks.find(b => b.type === 'heading' || b.type === 'subheading');
+    const firstProse = blocks.find(b => b.type === 'paragraph' || b.type === 'callout' || b.type === 'quote');
+
+    const title = headingBlock
+      ? headingBlock.text
+      : seg.pageStart && seg.pageEnd
+      ? `Pages ${seg.pageStart}–${seg.pageEnd}`
+      : `Section ${idx + 1}`;
+
+    const rawPreview = (firstProse?.text || paragraphs.find(p => p.trim().length > 0) || '').replace(/\s+/g, ' ').trim();
+    const preview = rawPreview.length > 96 ? `${rawPreview.slice(0, 93).trim()}…` : rawPreview;
+    const wordCount = countWords(paragraphs.join(' '));
+    const estMinutes = estimateReadMinutes(wordCount);
+
+    return {
+      segmentIndex: idx,
+      title,
+      preview,
+      pageStart: seg.pageStart,
+      pageEnd: seg.pageEnd,
+      wordCount,
+      estMinutes,
+    };
+  });
+}
+
+// ── Interest-Seeded Starter Shelf Catalog ────────────────────────────────────
+
+export interface StarterShelfItem {
+  id: string;
+  interest: string;
+  title: string;
+  author: string;
+  coverColor: string;
+  summary: string;
+  paragraphs: string[];
+}
+
+export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
+  {
+    id: 'starter-science-curiosity',
+    interest: 'Science',
+    title: 'How Curiosity Wires Memory',
+    author: 'ReadWell Science Desk',
+    coverColor: '#52789F',
+    summary: 'Why asking a question before reading doubles retention.',
+    paragraphs: [
+      'Neuroscientists have long observed that the brain does not record facts like a passive camera. Instead, memory behaves more like a weaver: new ideas stick only when existing threads of curiosity reach out to catch them.',
+      'In controlled imaging studies, readers who paused for thirty seconds to wonder about an unexpected claim showed heightened activity in the midbrain dopamine circuit. That chemical pulse did more than sharpen attention in the moment; it primed the hippocampus to consolidate surrounding details hours later.',
+      'Interestingly, curiosity also boosted recall for incidental facts encountered right after the intriguing question. When the mind enters an anticipatory state, its filter widens without losing precision.',
+      'The practical takeaway is simple. Before diving into a dense chapter, skim its headings and write down one genuine question you want answered. Reading to resolve a puzzle turns effortful study into magnetic discovery.',
+      'Over weeks, this habit transforms how you read technical and scientific prose. Rather than memorizing isolated definitions, you begin tracking hypotheses, weighing evidence, and noticing where different fields converge.',
+      'Each short comprehension check after a passage reinforces that same loop—rewarding active retrieval and turning fleeting interest into durable understanding.',
+    ],
+  },
+  {
+    id: 'starter-fiction-lantern',
+    interest: 'Fiction',
+    title: 'The Lantern Keeper’s Ledger',
+    author: 'ReadWell Fiction Short',
+    coverColor: '#CF6D4D',
+    summary: 'A coastal short story about quiet promises and memory.',
+    paragraphs: [
+      'Every October before the Atlantic fog settled over Cape Brigid, Tomas climbed the spiral iron stairs to polish the brass reflector and open the leather ledger. Each page held not ships saved, but small confessions left by summer visitors who mistook the lighthouse for a postbox.',
+      'Most notes asked for forgiveness from people who lived hundreds of miles inland. Tomas never mailed them; the paper was meant for the wind or the tide, not a postal clerk. Yet he read each line slowly, believing that witnessed words weighed slightly less on the sender.',
+      'One Tuesday, he found an envelope tucked beneath the oil tin without a stamp or a return address, only a sketch of two oars crossed beside a heron. Inside, a single sentence read: "We fixed the dock before the storm came in."',
+      'Tomas smiled at the ink, which had smudged where rain must have touched the writer’s sleeve. Thirty years earlier, he and his brother had argued over that very cedar dock and never spoken after the timber split.',
+      'He set the note beside the lantern’s warm glass chimney, where the salt air could not curl its edges. For the first time in three decades, the beam sweeping across the dark harbor felt like an answer rather than a vigil.',
+      'By morning, the fog lifted cleanly off the breakwater, revealing a dory moored near the pier with two fresh oars resting across its thwarts.',
+    ],
+  },
+  {
+    id: 'starter-history-printing',
+    interest: 'History',
+    title: 'Pocket Books That Changed Cities',
+    author: 'ReadWell History Archive',
+    coverColor: '#B98F2F',
+    summary: 'How Renaissance pocket editions made private reading portable.',
+    paragraphs: [
+      'For centuries after books appeared in Europe, reading meant standing or sitting at a heavy wooden lectern. Folio volumes bound in thick oak boards were built for monastery libraries, not coat pockets or riverboats.',
+      'In 1501, the Venetian printer Aldus Manutius gambled on a radical shift: shrinking classical texts into slim octavo editions small enough to carry through crowded canals. To keep the smaller pages crisp and legible, his punchcutter designed a slanted typeface modeled on humanist handwriting—the ancestor of modern italic type.',
+      'Portable books transformed reading from a ceremonial duty into an everyday companion. Merchants read philosophy while waiting for cargo manifests, and students annotated margins during twilight walks along the piazza.',
+      'Because readers could now carry whole arguments from house to house, debate accelerated outside university halls. A private library no longer required a grand estate; a traveler could pack twenty voices into a single satchel.',
+      'Every modern pocket paperback and mobile reading app inherits Aldus’s insight: when thoughtful writing fits naturally into daily movement, deep ideas travel farther than any monument.',
+      'Notice how format shapes habit—changing the size of the page quietly changed who got to participate in the conversation.',
+    ],
+  },
+  {
+    id: 'starter-selfhelp-cadence',
+    interest: 'Self-help',
+    title: 'The Fifteen-Minute Compound Effect',
+    author: 'ReadWell Habit Lab',
+    coverColor: '#6A9862',
+    summary: 'Building an unbreakable daily reading cadence without burnout.',
+    paragraphs: [
+      'Most ambitious reading plans collapse in week two for the same reason: they depend on heroic bursts of willpower. Waiting for an uninterrupted two-hour Sunday afternoon guarantees that busy weeks win.',
+      'High-consistency readers invert the rule by protecting a floor rather than chasing a ceiling. Fifteen attentive minutes—roughly six to eight book pages—is small enough to survive late meetings, travel delays, and tired evenings.',
+      'What makes a tiny daily floor powerful is continuity. When you return to a book every twenty-four hours, characters, arguments, and terminology remain warm in working memory, eliminating the ten minutes of reorientation that weekly readers waste.',
+      'Pairing reading with an existing anchor—morning coffee or setting your phone across the room at ten—removes the daily negotiation of when to start. Friction vanishes when the cue stays identical.',
+      'Add a one-minute reflection or quick quiz at the close of a section, and your fifteen minutes deliver more lasting recall than an unfocused hour of skimming.',
+      'Consistency is not glamorous on day three, yet by month six it quietly builds an entire library of finished ideas.',
+    ],
+  },
+  {
+    id: 'starter-nonfiction-maps',
+    interest: 'Non-fiction',
+    title: 'Why Maps Lie—and Still Guide Us',
+    author: 'ReadWell Essays',
+    coverColor: '#52789F',
+    summary: 'How every model simplifies reality to help us navigate.',
+    paragraphs: [
+      'Every map begins with a deliberate omission. To fit a winding coastline, a mountain range, and a subway network onto a single sheet of paper, a cartographer must decide what to erase before drawing a single line.',
+      'In 1931, Harry Beck realized that London Underground passengers did not need geographic accuracy underground; they needed topological clarity. By straightening curved tracks into forty-five-degree angles, his diagram distorted real distances while making an impossibly tangled city instantly readable.',
+      'The same principle governs great non-fiction. A useful mental model never captures every exception; instead, it highlights the governing relationships clearly enough that you can act wisely under uncertainty.',
+      'Trouble starts only when we forget that the map is a tool rather than the territory itself. Readers who mistake a clean framework for complete truth miss the subtle friction where real life diverges from theory.',
+      'The sharpest thinkers hold two habits at once: they use clear models to move swiftly, and they stay alert to anomalies that signal when a new map is overdue.',
+      'As you read complex arguments, ask what the author chose to leave off the page—and what that omission makes easier to see.',
+    ],
+  },
+  {
+    id: 'starter-biography-notebook',
+    interest: 'Biography',
+    title: 'Faraday’s Bound Notebooks',
+    author: 'ReadWell Portraits',
+    coverColor: '#8B5CF6',
+    summary: 'How a bookbinder’s apprentice taught himself experimental science.',
+    paragraphs: [
+      'Before Michael Faraday ever stepped into the Royal Institution’s lecture hall, he spent seven years stitching leather spines in a London bookshop. While other apprentices swept floors after closing, Faraday read the scientific treatises passing across his workbench.',
+      'Because he could not afford formal tutoring, he turned the craft of bookbinding into a method of self-education. He copied diagrams into blank scrap sheets, tested claims with homemade glass jars, and bound his own handwritten notes into tidy volumes.',
+      'When a customer gave him tickets to Humphry Davy’s chemistry lectures, Faraday transcribed every word, added careful illustrations, and bound the manuscript in polished calfskin as proof of his seriousness.',
+      'That bound notebook opened the door to an assistant’s bench—and eventually to discovering electromagnetic induction, the principle powering modern electrical grids.',
+      'Faraday’s lifelong secret was never innate mathematical speed; it was his habit of writing down observations honestly enough to challenge his own assumptions the following morning.',
+      'Your highlights and personal notes serve the same purpose today: they turn passing chapters into a workshop of your own.',
+    ],
+  },
+  {
+    id: 'starter-fantasy-clockwork',
+    interest: 'Fantasy',
+    title: 'The Glass Cartographer of Vael',
+    author: 'ReadWell Speculative',
+    coverColor: '#7C3AED',
+    summary: 'In a city of shifting streets, memory is drawn in stained glass.',
+    paragraphs: [
+      'In Vael, no stone alley kept the same neighbors past midnight. Merchants hung brass chimes above their doorways not for luck, but so apprentices could recognize the pitch of home when the eastern quarter drifted toward the river.',
+      'Lyra worked in the Guild of Glaziers, where mapmakers melted cobalt and amber sand into pocket lenses. Hold a finished lens to lantern light, and it projected not where a street sat yesterday, but where its cobblestones yearned to settle next.',
+      'On the eve of the solstice eclipse, a courier stumbled into her workshop carrying a cracked prism from the High Observatory. Without its centerpiece, the harbor beacons would point ships straight onto the sunken bell towers.',
+      'Repairing the prism required sand from the Singing Dunes—three days by barge—and a steady hand while the city’s bells tolled out of sequence around them.',
+      'Lyra heated the crucible until the molten glass glowed like honey, remembering her master’s rule: "Never force a crystal to cool faster than its song."',
+      'When the eclipse darkened the canals, the repaired lens split a single candle flame into seven true paths across the water.',
+    ],
+  },
+  {
+    id: 'starter-mystery-timetable',
+    interest: 'Mystery',
+    title: 'The Missing Timetable at Platform 4',
+    author: 'ReadWell Mystery Short',
+    coverColor: '#0F766E',
+    summary: 'A locked-room puzzle solved by noticing one missing train.',
+    paragraphs: [
+      'Inspector Sato arrived at Alderwick Station twenty minutes after the express to York cleared the signal box. The stationmaster’s safe stood locked from the inside, yet the sealed payroll pouch had vanished between the 8:14 whistle and the 8:20 bell.',
+      'Three clerks swore nobody had crossed the concourse. Their boots were dry, though steady drizzle had drenched the outer platform since seven o’clock.',
+      'Sato ignored the safe for five full minutes and studied the chalk arrival board near the ticket window. Every regional line appeared in crisp white script—except the 8:16 milk freight, whose wooden slat had been wiped clean.',
+      'He asked the junior porter why a routine dairy train had been erased before its scheduled stop. The boy blinked, glanced at the ceiling rafters, and admitted the freight had paused three yards past the office window—just close enough for a hooked parcel pole.',
+      'A locked door only looks impossible when you assume the thief walked across the floor instead of using the window overlooking the siding.',
+      'Good detectives—and careful readers—always check which ordinary detail someone quietly removed from the picture.',
+    ],
+  },
+];
+
+function starterItemToBook(item: StarterShelfItem): Book {
+  const rawSegments = groupIntoSegments(item.paragraphs, 5);
+  const segments: Segment[] = rawSegments.map((paragraphs, index) => ({
+    index,
+    paragraphs,
+  }));
+  const content = item.paragraphs.join('\n\n');
+  return {
+    id: item.id,
+    title: item.title,
+    author: item.author,
+    content,
+    segments,
+    status: 'in_progress',
+    createdAt: new Date().toISOString(),
+    wordCount: countWords(content),
+    currentSegmentIndex: 0,
+    coverColor: item.coverColor,
+    sourceType: 'text',
+  };
+}
+
+export function getRecommendedStarterBooks(interests: string[] = [], limit = 3): Book[] {
+  const normalizedInterests = interests.map(i => i.trim().toLowerCase()).filter(Boolean);
+  const matched: StarterShelfItem[] = [];
+  const rest: StarterShelfItem[] = [];
+
+  for (const item of STARTER_SHELF_CATALOG) {
+    if (normalizedInterests.includes(item.interest.toLowerCase())) {
+      matched.push(item);
+    } else {
+      rest.push(item);
+    }
+  }
+
+  const ordered = [...matched, ...rest].slice(0, Math.max(1, limit));
+  return ordered.map(starterItemToBook);
+}

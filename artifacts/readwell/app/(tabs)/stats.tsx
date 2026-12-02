@@ -4,6 +4,7 @@ import {
   Text,
   ScrollView,
   StyleSheet,
+  TouchableOpacity,
   Platform,
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, Layout, ZoomIn } from 'react-native-reanimated';
@@ -11,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { useEntitlements } from '@/context/EntitlementContext';
 import { StatCard } from '@/components/StatCard';
 import { BadgeItem } from '@/components/BadgeItem';
 import { WeeklyChart } from '@/components/WeeklyChart';
@@ -25,6 +27,9 @@ export default function StatsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { profile, books, sessions, dailyActivities } = useApp();
+  const { hasFeature, openUpgradeModal } = useEntitlements();
+  const freezeCount = profile?.streakFreezeCount ?? 0;
+  const hasFreezeFeature = hasFeature('streakFreeze');
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 12;
   const botPad = Platform.OS === 'web' ? 34 : 0;
@@ -53,7 +58,7 @@ export default function StatsScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingBottom: botPad + 110 }}
+      contentContainerStyle={{ paddingBottom: botPad + 110, width: '100%', maxWidth: 860, alignSelf: 'center' }}
       showsVerticalScrollIndicator={false}
     >
       <View style={[styles.header, { paddingTop: topPad }]}>
@@ -183,6 +188,36 @@ export default function StatsScreen() {
             <Text style={[styles.streakLabelMono, { color: colors.mutedForeground }]}>SESSIONS</Text>
           </View>
         </View>
+
+        <View
+          testID="stats-streak-freeze-card"
+          style={[
+            styles.freezeStrip,
+            { backgroundColor: colors.cardFelt, borderColor: colors.border },
+          ]}
+        >
+          <View style={[styles.freezeIconWrap, { backgroundColor: `${colors.slateDeep}18` }]}>
+            <Feather name="shield" size={16} color={colors.slateDeep} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[styles.freezeTitle, { color: colors.foreground }]}>
+              Streak Freeze ({freezeCount} available)
+            </Text>
+            <Text style={[styles.freezeSub, { color: colors.mutedForeground }]}>
+              {hasFreezeFeature
+                ? 'Pro earns 1 freeze every week and auto-protects 1 missed day.'
+                : 'ReadWell Pro includes 1 Streak Freeze per week to protect your streak.'}
+            </Text>
+          </View>
+          {!hasFreezeFeature && (
+            <TouchableOpacity
+              onPress={() => openUpgradeModal({ feature: 'streakFreeze' })}
+              style={[styles.freezeUpgradeBtn, { backgroundColor: `${colors.honey}33` }]}
+            >
+              <Text style={[styles.freezeUpgradeText, { color: colors.honeyDeep }]}>Pro</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </Animated.View>
 
       {/* Badges — felt card */}
@@ -243,6 +278,26 @@ const styles = StyleSheet.create({
   streakNum: { fontSize: 30, fontFamily: 'Newsreader_700Bold', lineHeight: 34 },
   streakLabelMono: { fontSize: 9.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.8 },
   divider: { width: 1, height: 36 },
+  freezeStrip: {
+    marginTop: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  freezeIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  freezeTitle: { fontSize: 13.5, fontFamily: 'Inter_600SemiBold' },
+  freezeSub: { fontSize: 12, fontFamily: 'Inter_400Regular', lineHeight: 17 },
+  freezeUpgradeBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
+  freezeUpgradeText: { fontSize: 11.5, fontFamily: 'Inter_700Bold' },
   badgesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

@@ -1,7 +1,14 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import multer from "multer";
 import { logger } from "../lib/logger";
 import { aiGateway } from "../lib/aiGateway";
+import { optionalAuth, type AuthenticatedRequest } from "../middlewares/auth";
+import {
+  buildUpgradeRequiredPayload,
+  checkQuota,
+  consumeUsage,
+} from "../lib/entitlements";
+import { assertSafeUrl, UrlSafetyError } from "../lib/urlSafety";
 
 const router = Router();
 
@@ -86,14 +93,32 @@ const upload = multer({
   },
 });
 
-router.post("/extract-text", upload.single("file"), async (req, res) => {
-  if (!req.file) {
-    res.status(400).json({ error: "No file uploaded" });
-    return;
-  }
+router.post(
+  "/extract-text",
+  optionalAuth,
+  upload.single("file"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.file) {
+      res.status(400).json({ error: "No file uploaded" });
+      return;
+    }
 
-  const { originalname, mimetype, buffer } = req.file;
-  logger.info({ filename: originalname, mimetype, size: buffer.length }, "Extracting text from file");
+    const userId = req.user!.id;
+    const quota = await checkQuota(userId, "dailyExtracts", 1);
+    if (!quota.allowed) {
+      res.status(402).json(
+        buildUpgradeRequiredPayload({
+          feature: "dailyExtracts",
+          tier: quota.entitlement.tier,
+          limit: quota.limit ?? 3,
+          used: quota.used,
+        }),
+      );
+      return;
+    }
+
+    const { originalname, mimetype, buffer } = req.file;
+    logger.info({ filename: originalname, mimetype, size: buffer.length }, "Extracting text from file");
 
   try {
     let text = "";
@@ -167,11 +192,425 @@ router.post("/extract-text", upload.single("file"), async (req, res) => {
     const rawName = originalname.replace(/\.[^.]+$/, "");
     const suggestedTitle = rawName.replace(/[-_]/g, " ").replace(/\s{2,}/g, " ").trim();
 
+    await consumeUsage(userId, "extracts", 1);
+
     res.json({ text, suggestedTitle, chars: text.length });
   } catch (err) {
     logger.error({ err, filename: originalname }, "Text extraction failed");
     res.status(500).json({ error: "Failed to extract text from file." });
   }
 });
+
+const MAX_REDIRECTS = 5;
+const FETCH_TIMEOUT_MS = 12_000;
+const MAX_HTML_BYTES = 2 * 1024 * 1024; // 2 MB
+
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  mdash: "\u2014",
+  ndash: "\u2013",
+  hellip: "\u2026",
+  rsquo: "\u2019",
+  lsquo: "\u2018",
+  rdquo: "\u201d",
+  ldquo: "\u201c",
+  copy: "\u00a9",
+  reg: "\u00ae",
+};
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : "";
+    })
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : "";
+    })
+    .replace(/&([a-zA-Z0-9]+);/g, (full, name) => {
+      if (name === "#39") return "'";
+      return NAMED_HTML_ENTITIES[name.toLowerCase()] ?? full;
+    });
+}
+
+function extractMetaContent(html: string, attrName: string, attrValue: string): string | null {
+  const escapedVal = attrValue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern1 = new RegExp(
+    `<meta\\b[^>]*\\b${attrName}=["']${escapedVal}["'][^>]*\\bcontent=["']([^"']*)["'][^>]*>`,
+    "i",
+  );
+  const pattern2 = new RegExp(
+    `<meta\\b[^>]*\\bcontent=["']([^"']*)["'][^>]*\\b${attrName}=["']${escapedVal}["'][^>]*>`,
+    "i",
+  );
+  const match = html.match(pattern1) || html.match(pattern2);
+  if (!match || !match[1]) return null;
+  const decoded = decodeHtmlEntities(match[1]).replace(/\s+/g, " ").trim();
+  return decoded || null;
+}
+
+function stripTagsToReadableText(fragment: string): string {
+  const cleaned = fragment
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|iframe|nav|header|footer|aside|form)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+
+  const withBreaks = cleaned
+    .replace(/<\/(p|div|h[1-6]|li|blockquote|section|article|tr|pre)>/gi, "\n\n")
+    .replace(/<br\s*\/?>/gi, "\n");
+
+  const withoutTags = withBreaks.replace(/<[^>]+>/g, " ");
+  const decoded = decodeHtmlEntities(withoutTags);
+
+  return decoded
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function extractArticleFromHtml(
+  rawContent: string,
+  sourceUrl: string,
+  contentType = "text/html",
+): { title: string; author: string | null; text: string; wordCount: number } {
+  const normalizedType = contentType.split(";")[0].trim().toLowerCase();
+  const hostnameFallback = (() => {
+    try {
+      return new URL(sourceUrl).hostname;
+    } catch {
+      return "Imported Article";
+    }
+  })();
+
+  if (normalizedType === "text/plain") {
+    const plainText = rawContent
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/\n{4,}/g, "\n\n\n")
+      .trim();
+    const wordCount = plainText ? plainText.split(/\s+/).filter(Boolean).length : 0;
+    return {
+      title: hostnameFallback,
+      author: null,
+      text: plainText,
+      wordCount,
+    };
+  }
+
+  const ogTitle =
+    extractMetaContent(rawContent, "property", "og:title") ||
+    extractMetaContent(rawContent, "name", "twitter:title");
+  const titleTagMatch = rawContent.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const h1Match = rawContent.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+  const rawTitle =
+    ogTitle ||
+    (titleTagMatch ? decodeHtmlEntities(titleTagMatch[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim() : "") ||
+    (h1Match ? decodeHtmlEntities(h1Match[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim() : "") ||
+    hostnameFallback;
+
+  const authorRelMatch = rawContent.match(
+    /<a\b[^>]*\brel=["'][^"']*\bauthor\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i,
+  );
+  const author =
+    extractMetaContent(rawContent, "name", "author") ||
+    extractMetaContent(rawContent, "property", "article:author") ||
+    extractMetaContent(rawContent, "name", "twitter:creator") ||
+    (authorRelMatch
+      ? decodeHtmlEntities(authorRelMatch[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim() || null
+      : null);
+
+  const withoutHead = rawContent.replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, " ");
+  const articleMatch = withoutHead.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+  const mainMatch = withoutHead.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+  const bodyMatch = withoutHead.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+
+  let text = "";
+  if (articleMatch?.[1]) {
+    const candidate = stripTagsToReadableText(articleMatch[1]);
+    if (candidate.length >= 200) {
+      text = candidate;
+    }
+  }
+  if (!text && mainMatch?.[1]) {
+    const candidate = stripTagsToReadableText(mainMatch[1]);
+    if (candidate.length >= 200) {
+      text = candidate;
+    }
+  }
+  if (!text) {
+    text = stripTagsToReadableText(bodyMatch?.[1] ?? withoutHead);
+  }
+
+  const wordCount = text ? text.split(/\s+/).filter(Boolean).length : 0;
+  return {
+    title: rawTitle,
+    author,
+    text,
+    wordCount,
+  };
+}
+
+async function readResponseWithByteLimit(
+  response: globalThis.Response,
+  maxBytes: number,
+): Promise<{ text: string; tooLarge: boolean }> {
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { text: "", tooLarge: true };
+        }
+        chunks.push(value);
+      }
+    }
+
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return {
+      text: new TextDecoder("utf-8", { fatal: false }).decode(merged),
+      tooLarge: false,
+    };
+  }
+
+  const buf = await response.arrayBuffer();
+  if (buf.byteLength > maxBytes) {
+    return { text: "", tooLarge: true };
+  }
+  return {
+    text: new TextDecoder("utf-8", { fatal: false }).decode(buf),
+    tooLarge: false,
+  };
+}
+
+router.post(
+  "/extract-url",
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const body = (req.body ?? {}) as { url?: unknown; source?: unknown };
+    const userId = req.user!.id;
+    const isExtensionSource =
+      body.source === "extension" ||
+      String(req.headers["x-readwell-source"] || "").toLowerCase() === "extension";
+
+    let currentUrl: string;
+    try {
+      const parsed = await assertSafeUrl(body.url);
+      currentUrl = parsed.toString();
+    } catch (err) {
+      if (err instanceof UrlSafetyError) {
+        res.status(err.status).json({ error: err.message, code: err.code });
+        return;
+      }
+      res.status(400).json({ error: "Invalid URL.", code: "INVALID_URL" });
+      return;
+    }
+
+    const extractQuota = await checkQuota(userId, "dailyExtracts", 1);
+    if (!extractQuota.allowed) {
+      res.status(402).json(
+        buildUpgradeRequiredPayload({
+          feature: "dailyExtracts",
+          tier: extractQuota.entitlement.tier,
+          limit: extractQuota.limit ?? 3,
+          used: extractQuota.used,
+        }),
+      );
+      return;
+    }
+
+    if (isExtensionSource) {
+      const extQuota = await checkQuota(userId, "extensionMonthlySaves", 1);
+      if (!extQuota.allowed) {
+        res.status(402).json(
+          buildUpgradeRequiredPayload({
+            feature: "extensionMonthlySaves",
+            tier: extQuota.entitlement.tier,
+            limit: extQuota.limit ?? 5,
+            used: extQuota.used,
+          }),
+        );
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+    try {
+      let response: globalThis.Response | null = null;
+
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        await assertSafeUrl(currentUrl);
+
+        response = await fetch(currentUrl, {
+          method: "GET",
+          redirect: "manual",
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "ReadWellBot/1.0 (+https://readwell.app)",
+            Accept: "text/html,application/xhtml+xml,text/plain;q=0.9",
+          },
+        });
+
+        if (
+          response.status === 301 ||
+          response.status === 302 ||
+          response.status === 303 ||
+          response.status === 307 ||
+          response.status === 308
+        ) {
+          await response.body?.cancel().catch(() => {});
+          if (hop === MAX_REDIRECTS) {
+            res.status(400).json({
+              error: "Too many redirects while fetching URL.",
+              code: "TOO_MANY_REDIRECTS",
+            });
+            return;
+          }
+          const location = response.headers.get("location");
+          if (!location) {
+            res.status(502).json({
+              error: "Redirect response missing Location header.",
+              code: "UPSTREAM_FETCH_ERROR",
+            });
+            return;
+          }
+          currentUrl = new URL(location, currentUrl).toString();
+          continue;
+        }
+
+        break;
+      }
+
+      if (!response) {
+        res.status(502).json({
+          error: "Failed to fetch URL.",
+          code: "UPSTREAM_FETCH_ERROR",
+        });
+        return;
+      }
+
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        res.status(422).json({
+          error: `Upstream returned HTTP ${response.status}.`,
+          code: "UPSTREAM_HTTP_ERROR",
+        });
+        return;
+      }
+
+      const rawContentType = response.headers.get("content-type") || "";
+      const mime = rawContentType.split(";")[0].trim().toLowerCase();
+      if (
+        mime &&
+        mime !== "text/html" &&
+        mime !== "application/xhtml+xml" &&
+        mime !== "text/plain"
+      ) {
+        await response.body?.cancel().catch(() => {});
+        res.status(415).json({
+          error: `Unsupported content type: ${mime}`,
+          code: "UNSUPPORTED_CONTENT_TYPE",
+        });
+        return;
+      }
+
+      const contentLengthHeader = response.headers.get("content-length");
+      if (contentLengthHeader) {
+        const declaredSize = Number(contentLengthHeader);
+        if (Number.isFinite(declaredSize) && declaredSize > MAX_HTML_BYTES) {
+          await response.body?.cancel().catch(() => {});
+          res.status(413).json({
+            error: "The target page exceeds the 2 MB extraction limit.",
+            code: "CONTENT_TOO_LARGE",
+          });
+          return;
+        }
+      }
+
+      const { text: rawHtml, tooLarge } = await readResponseWithByteLimit(
+        response,
+        MAX_HTML_BYTES,
+      );
+      if (tooLarge) {
+        res.status(413).json({
+          error: "The target page exceeds the 2 MB extraction limit.",
+          code: "CONTENT_TOO_LARGE",
+        });
+        return;
+      }
+
+      const extracted = extractArticleFromHtml(rawHtml, currentUrl, mime || "text/html");
+      if (extracted.text.length < 30) {
+        res.status(422).json({
+          error: "Could not extract readable article text from this URL.",
+          code: "EXTRACTION_EMPTY",
+        });
+        return;
+      }
+
+      await consumeUsage(userId, "extracts", 1);
+      if (isExtensionSource) {
+        await consumeUsage(userId, "extensionSavesMonth", 1);
+      }
+
+      res.json({
+        title: extracted.title,
+        author: extracted.author,
+        text: extracted.text,
+        wordCount: extracted.wordCount,
+        sourceUrl: currentUrl,
+      });
+    } catch (err: any) {
+      if (err instanceof UrlSafetyError) {
+        res.status(err.status).json({ error: err.message, code: err.code });
+        return;
+      }
+      if (
+        err?.name === "AbortError" ||
+        err?.name === "TimeoutError" ||
+        controller.signal.aborted
+      ) {
+        res.status(504).json({
+          error: "Timed out while fetching the target URL.",
+          code: "UPSTREAM_TIMEOUT",
+        });
+        return;
+      }
+      logger.warn({ err, url: currentUrl }, "URL extraction failed");
+      res.status(502).json({
+        error: "Failed to fetch article from the target URL.",
+        code: "UPSTREAM_FETCH_ERROR",
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+);
 
 export default router;

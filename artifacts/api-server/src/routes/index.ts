@@ -8,6 +8,7 @@ import simplifyRouter from "./simplify";
 
 import coachRouter from "./coach";
 import adminRouter from "./admin";
+import billingRouter from "./billing";
 
 const router: IRouter = Router();
 
@@ -20,6 +21,7 @@ router.use(simplifyRouter);
 
 router.use(coachRouter);
 router.use(adminRouter);
+router.use(billingRouter);
 
 export default router;
 

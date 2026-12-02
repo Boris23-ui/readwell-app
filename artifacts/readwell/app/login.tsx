@@ -1,21 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
+import { showAlert } from '@/utils/alert';
 
 function GoogleIcon({ size = 20 }: { size?: number }) {
   return (
@@ -53,25 +53,45 @@ function AppleIcon({ size = 20, color = '#FFFFFF' }: { size?: number; color?: st
 
 export default function LoginScreen() {
   const colors = useColors();
+  const params = useLocalSearchParams<{ mode?: string; redirect?: string }>();
+  const initialIsSignup = params.mode === 'signup';
+  const safeRedirect =
+    typeof params.redirect === 'string' &&
+    params.redirect.startsWith('/') &&
+    !params.redirect.startsWith('//') &&
+    !params.redirect.startsWith('/login')
+      ? params.redirect
+      : '/';
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [isLogin, setIsLogin] = useState(true);
-  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [isLogin, setIsLogin] = useState(!initialIsSignup);
+  const [showEmailForm, setShowEmailForm] = useState(initialIsSignup);
   const [isAppleLoading, setIsAppleLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [isGuestLoading, setIsGuestLoading] = useState(false);
+  const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
   const router = useRouter();
   const { signInWithGoogle, signInWithApple, signIn, signUp, continueAsGuest, devBypassLogin } = useAuth();
+
+  useEffect(() => {
+    if (params.mode === 'signup') {
+      setIsLogin(false);
+      setShowEmailForm(true);
+    } else if (params.mode === 'login') {
+      setIsLogin(true);
+    }
+  }, [params.mode]);
 
   const handleAppleAuth = async () => {
     setIsAppleLoading(true);
     try {
       await signInWithApple();
-      router.replace('/');
+      router.replace(safeRedirect as any);
     } catch (error: any) {
       console.error('Apple Auth Error:', error);
-      Alert.alert('Apple Sign-In Error', error.message || 'Unable to sign in with Apple. Please try again.');
+      await showAlert('Apple Sign-In Error', error.message || 'Unable to sign in with Apple. Please try again.');
     } finally {
       setIsAppleLoading(false);
     }
@@ -81,10 +101,10 @@ export default function LoginScreen() {
     setIsGoogleLoading(true);
     try {
       await signInWithGoogle();
-      router.replace('/');
+      router.replace(safeRedirect as any);
     } catch (error: any) {
       console.error('Google Auth Error:', error);
-      Alert.alert('Google Sign-In Error', error.message || 'Unable to sign in with Google. Please try again.');
+      await showAlert('Google Sign-In Error', error.message || 'Unable to sign in with Google. Please try again.');
     } finally {
       setIsGoogleLoading(false);
     }
@@ -92,20 +112,29 @@ export default function LoginScreen() {
 
   const handleEmailAuth = async () => {
     if (!email || !password) {
-      Alert.alert('Missing Fields', 'Please enter both email and password');
+      await showAlert('Missing Fields', 'Please enter both email and password');
       return;
     }
 
     setIsEmailLoading(true);
     try {
       if (isLogin) {
+        setConfirmationMessage(null);
         await signIn(email.trim(), password);
       } else {
-        await signUp(email.trim(), password);
+        const res = await signUp(email.trim(), password);
+        if (res && res.confirmationRequired) {
+          setConfirmationMessage(
+            `Account created! Check ${email.trim()} for a confirmation link, then sign in below.`,
+          );
+          setIsLogin(true);
+          setPassword('');
+          return;
+        }
       }
-      router.replace('/');
+      router.replace(safeRedirect as any);
     } catch (error: any) {
-      Alert.alert('Authentication Error', error.message || 'Failed to authenticate');
+      await showAlert('Authentication Error', error.message || 'Failed to authenticate');
     } finally {
       setIsEmailLoading(false);
     }
@@ -115,9 +144,9 @@ export default function LoginScreen() {
     setIsGuestLoading(true);
     try {
       await continueAsGuest();
-      router.replace('/');
+      router.replace(safeRedirect as any);
     } catch (error: any) {
-      Alert.alert('Error', 'Failed to enter guest mode');
+      await showAlert('Error', 'Failed to enter guest mode');
     } finally {
       setIsGuestLoading(false);
     }
@@ -161,6 +190,7 @@ export default function LoginScreen() {
           <View style={styles.socialButtonsContainer}>
             {/* Apple Sign In */}
             <TouchableOpacity
+              testID="login-apple-btn"
               style={styles.appleButton}
               onPress={handleAppleAuth}
               disabled={isAppleLoading || isGoogleLoading}
@@ -178,6 +208,7 @@ export default function LoginScreen() {
 
             {/* Google Sign In */}
             <TouchableOpacity
+              testID="login-google-btn"
               style={[styles.googleButton, { borderColor: colors.border }]}
               onPress={handleGoogleAuth}
               disabled={isGoogleLoading || isAppleLoading}
@@ -205,6 +236,7 @@ export default function LoginScreen() {
           {/* Collapsible Email Section */}
           {!showEmailForm ? (
             <TouchableOpacity
+              testID="login-email-toggle"
               style={[styles.toggleEmailButton, { borderColor: colors.border }]}
               onPress={() => setShowEmailForm(true)}
             >
@@ -215,7 +247,23 @@ export default function LoginScreen() {
             </TouchableOpacity>
           ) : (
             <View style={styles.emailForm}>
+              {confirmationMessage && (
+                <View
+                  testID="login-confirmation-banner"
+                  style={[
+                    styles.confirmBanner,
+                    { backgroundColor: `${colors.sage}22`, borderColor: `${colors.sageDeep}55` },
+                  ]}
+                >
+                  <Feather name="check-circle" size={16} color={colors.sageDeep} />
+                  <Text style={[styles.confirmBannerText, { color: colors.foreground }]}>
+                    {confirmationMessage}
+                  </Text>
+                </View>
+              )}
+
               <TextInput
+                testID="login-email-input"
                 style={[
                   styles.input,
                   { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
@@ -229,6 +277,7 @@ export default function LoginScreen() {
               />
 
               <TextInput
+                testID="login-password-input"
                 style={[
                   styles.input,
                   { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
@@ -238,9 +287,12 @@ export default function LoginScreen() {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
+                returnKeyType="go"
+                onSubmitEditing={handleEmailAuth}
               />
 
               <TouchableOpacity
+                testID="login-submit-btn"
                 style={[styles.primaryButton, { backgroundColor: colors.primary }]}
                 onPress={handleEmailAuth}
                 disabled={isEmailLoading}
@@ -262,6 +314,7 @@ export default function LoginScreen() {
 
           {/* Guest Mode */}
           <TouchableOpacity
+            testID="login-guest-btn"
             style={[styles.guestButton, { borderColor: colors.border, backgroundColor: `${colors.muted}66` }]}
             onPress={handleGuestMode}
             disabled={isGuestLoading}
@@ -286,9 +339,9 @@ export default function LoginScreen() {
               onPress={async () => {
                 try {
                   await devBypassLogin();
-                  router.replace('/');
+                  router.replace(safeRedirect as any);
                 } catch (error) {
-                  Alert.alert('Dev Login Error', 'Could not bypass login');
+                  await showAlert('Dev Login Error', 'Could not bypass login');
                 }
               }}
               activeOpacity={0.75}
@@ -315,6 +368,9 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   card: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
     borderRadius: 24,
     padding: 28,
     borderWidth: 1,
@@ -337,6 +393,21 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontFamily: 'Inter_700Bold',
     letterSpacing: 1.1,
+  },
+  confirmBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 4,
+  },
+  confirmBannerText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontFamily: 'Inter_500Medium',
+    lineHeight: 19,
   },
   header: {
     alignItems: 'center',

@@ -8,7 +8,6 @@ import {
   Pressable,
   Animated,
   Platform,
-  Alert,
   Modal,
   useWindowDimensions,
 } from 'react-native';
@@ -20,33 +19,61 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { useCoach } from '@/context/CoachContext';
+import { useEntitlements } from '@/context/EntitlementContext';
 import PdfReader from '@/components/PdfReader';
 import { CoachChatView } from '@/components/CoachChatView';
+import { OwlMascot } from '@/components/OwlMascot';
+import { ReaderTocModal } from '@/components/ReaderTocModal';
+import { WordInsightPopover } from '@/components/WordInsightPopover';
 import {
   BookPageView,
   BookLayoutMode,
   PAPER_PALETTES,
   PaperTheme,
 } from '@/components/BookPageView';
-import { simplifyText } from '@/utils/api';
-import { splitIntoParagraphs } from '@/utils/content';
+import { generateQuiz, isUpgradeRequiredError, simplifyText } from '@/utils/api';
+import {
+  type BookBlock,
+  formatSegmentForBookReader,
+  isTextQualityTooLow,
+  splitIntoParagraphs,
+} from '@/utils/content';
+import { lookupWordInsight, type WordInsightResult } from '@/utils/dictionary';
+import { speakText, stopSpeaking } from '@/utils/tts';
+import { showAlert, showToast } from '@/utils/alert';
+import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
+import type { Bookmark, Highlight } from '@/types';
 
 const READER_PREFS_KEY = '@readwell/reader-prefs';
 const FONT_SIZES = [15, 17, 19, 22] as const;
 const PAPER_THEMES: PaperTheme[] = ['paper', 'sepia', 'night'];
+const TTS_RATES = [0.8, 1.0, 1.25, 1.5] as const;
 
 export default function ReaderScreen() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const isCompactHeader = width < 420;
-  const { getBookById, updateBook } = useApp();
+  const isCompactHeader = width < 440;
+  const {
+    getBookById,
+    updateBook,
+    completeSession,
+    cacheSegmentQuiz,
+    profile,
+    getTodayActivity,
+  } = useApp();
+  const { addCard } = useCoach();
+  const { isPro, getQuota, hasFeature, openUpgradeModal, refreshEntitlements } = useEntitlements();
   const book = getBookById(bookId ?? '');
 
   const [showFinishCard, setShowFinishCard] = useState(false);
   const [showCoachModal, setShowCoachModal] = useState(false);
+  const [coachExcerpt, setCoachExcerpt] = useState<string | null>(null);
   const [showTypographyBar, setShowTypographyBar] = useState(false);
+  const [showTocModal, setShowTocModal] = useState(false);
+  const [wordInsight, setWordInsight] = useState<WordInsightResult | null>(null);
   const [fontSizeIdx, setFontSizeIdx] = useState(1); // default 17px
   const [useSerif, setUseSerif] = useState(true); // default Newsreader serif for deep reading
   const [paperTheme, setPaperTheme] = useState<PaperTheme>('paper');
@@ -54,9 +81,46 @@ export default function ReaderScreen() {
   const [isSimplifying, setIsSimplifying] = useState(false);
   const [simplifiedText, setSimplifiedText] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [showTtsBar, setShowTtsBar] = useState(false);
+  const [ttsPlaying, setTtsPlaying] = useState(false);
+  const [ttsBlockIdx, setTtsBlockIdx] = useState(0);
+  const [ttsRateIdx, setTtsRateIdx] = useState(1);
+  const [scrollFraction, setScrollFraction] = useState(0);
   const elapsedRef = useRef(0);
+  const prefetchedQuizKeyRef = useRef<string | null>(null);
+  const keyActionRef = useRef<{
+    onEscape: () => void;
+    onPrev: () => void;
+    onNext: () => void;
+    onBookmark: () => void;
+    onToc: () => void;
+    blocked: boolean;
+  } | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const finishAnim = useRef(new Animated.Value(0)).current;
+  const ttsPlayingRef = useRef(false);
+  ttsPlayingRef.current = ttsPlaying;
+
+  // Derived reading state computed unconditionally so all hooks stay above early returns (no React Error #300)
+  const segmentIndex = Math.max(0, book?.currentSegmentIndex || 0);
+  const segments = Array.isArray(book?.segments) ? book.segments : [];
+  const segment = segments[segmentIndex];
+  const totalSegments = segments.length;
+  const progressFraction =
+    totalSegments > 0 ? Math.min(1, (segmentIndex + scrollFraction) / totalSegments) : 0;
+
+  const displayedParagraphs = useMemo(() => {
+    if (simplifiedText) {
+      const split = splitIntoParagraphs(simplifiedText);
+      return split.length > 0 ? split : [simplifiedText];
+    }
+    return Array.isArray(segment?.paragraphs) ? segment.paragraphs : [];
+  }, [simplifiedText, segment?.paragraphs]);
+
+  const ttsBlocks = useMemo(
+    () => formatSegmentForBookReader(displayedParagraphs).filter(b => b.type !== 'divider'),
+    [displayedParagraphs],
+  );
 
   useEffect(() => {
     AsyncStorage.getItem(READER_PREFS_KEY)
@@ -96,7 +160,7 @@ export default function ReaderScreen() {
     ).catch(() => { });
   };
 
-  // Pause the reading timer automatically whenever Reader loses focus (e.g. during Quiz)
+  // Pause the reading timer & stop TTS automatically whenever Reader loses focus (e.g. during Quiz)
   useFocusEffect(
     useCallback(() => {
       const interval = setInterval(() => {
@@ -105,21 +169,148 @@ export default function ReaderScreen() {
       }, 1000);
       return () => {
         clearInterval(interval);
+        stopSpeaking();
+        setTtsPlaying(false);
       };
     }, []),
   );
 
-  const activeSegmentIndex = Math.max(0, book?.currentSegmentIndex || 0);
-
   // Reset per-segment state whenever the user moves to a different segment
   useEffect(() => {
+    stopSpeaking();
+    setTtsPlaying(false);
+    setTtsBlockIdx(0);
     setSimplifiedText(null);
     setShowFinishCard(false);
     finishAnim.setValue(0);
     elapsedRef.current = 0;
     setElapsed(0);
+    setScrollFraction(0);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [activeSegmentIndex, book?.id]);
+  }, [segmentIndex, book?.id, finishAnim]);
+
+  // Smart background quiz pre-warm after 15s of genuine reading engagement
+  useEffect(() => {
+    if (!book || !segment || segment.quiz || elapsed < 15) return;
+    if (book.sourceType === 'pdf' && book.pages && book.pages.length > 0) return;
+
+    const prefetchKey = `${book.id}:${segmentIndex}`;
+    if (prefetchedQuizKeyRef.current === prefetchKey) return;
+
+    const quizQuota = getQuota('dailyQuizzes');
+    const hasHealthyQuota =
+      isPro || quizQuota.remaining === null || quizQuota.remaining > 1;
+    if (!hasHealthyQuota) return;
+
+    const segmentText = Array.isArray(segment.paragraphs) ? segment.paragraphs.join('\n\n') : '';
+    if (isTextQualityTooLow(segmentText)) return;
+
+    prefetchedQuizKeyRef.current = prefetchKey;
+    const wordCount = segmentText.split(/\s+/).filter(Boolean).length || 200;
+
+    generateQuiz(
+      segmentText,
+      profile.readingLevel ?? 'intermediate',
+      profile.comprehensionScore ?? 0,
+      elapsedRef.current,
+      wordCount,
+      book.complexityIndex || 1.0,
+    )
+      .then((data) => {
+        if (!Array.isArray(data?.questions) || data.questions.length === 0) return;
+        cacheSegmentQuiz(book.id, segmentIndex, {
+          questions: data.questions,
+          complexityIndex: data.complexityIndex,
+        }).catch(() => {});
+        refreshEntitlements().catch(() => {});
+      })
+      .catch(() => {
+        // Silent background pre-warm — QuizScreen handles explicit errors if user taps Take Quiz
+      });
+  }, [
+    elapsed,
+    book,
+    segment,
+    segmentIndex,
+    isPro,
+    getQuota,
+    profile.readingLevel,
+    profile.comprehensionScore,
+    cacheSegmentQuiz,
+    refreshEntitlements,
+  ]);
+
+  // Web power-reader keyboard shortcuts ([ / ArrowLeft, ] / ArrowRight, b, t, Escape)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const handlers = keyActionRef.current;
+      if (!handlers) return;
+
+      if (e.key === 'Escape') {
+        handlers.onEscape();
+        return;
+      }
+      if (handlers.blocked) return;
+
+      if (e.key === 'ArrowLeft' || e.key === '[') {
+        e.preventDefault();
+        handlers.onPrev();
+      } else if (e.key === 'ArrowRight' || e.key === ']') {
+        e.preventDefault();
+        handlers.onNext();
+      } else if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        handlers.onBookmark();
+      } else if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        handlers.onToc();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!ttsPlaying) {
+      stopSpeaking();
+      return;
+    }
+    const block = ttsBlocks[ttsBlockIdx];
+    if (!block) {
+      setTtsPlaying(false);
+      setTtsBlockIdx(0);
+      return;
+    }
+    const started = speakText(block.text, {
+      rate: TTS_RATES[ttsRateIdx],
+      onDone: () => {
+        if (!ttsPlayingRef.current) return;
+        if (ttsBlockIdx + 1 < ttsBlocks.length) {
+          setTtsBlockIdx(idx => idx + 1);
+        } else {
+          setTtsPlaying(false);
+          setTtsBlockIdx(0);
+        }
+      },
+      onError: () => {
+        setTtsPlaying(false);
+      },
+    });
+    if (!started) {
+      setTtsPlaying(false);
+      showToast('Audio playback is unavailable on this device', 'info');
+    }
+    return () => {
+      stopSpeaking();
+    };
+  }, [ttsPlaying, ttsBlockIdx, ttsRateIdx, ttsBlocks]);
 
   if (!book) {
     return (
@@ -135,12 +326,6 @@ export default function ReaderScreen() {
   if (book.sourceType === 'pdf' && book.pages && book.pages.length > 0) {
     return <PdfReader book={book} />;
   }
-
-  const segmentIndex = Math.max(0, book.currentSegmentIndex || 0);
-  const segments = Array.isArray(book.segments) ? book.segments : [];
-  const segment = segments[segmentIndex];
-  const totalSegments = segments.length;
-  const progressFraction = totalSegments > 0 ? segmentIndex / totalSegments : 0;
 
   if (!segment) {
     const handleRestartBook = async () => {
@@ -165,12 +350,123 @@ export default function ReaderScreen() {
     );
   }
 
+  const bookmarks: Bookmark[] = Array.isArray(book.bookmarks) ? book.bookmarks : [];
+  const highlights: Highlight[] = Array.isArray(book.highlights) ? book.highlights : [];
+  const isBookmarked = bookmarks.some(b => b.segmentIndex === segmentIndex);
+
+  const handleToggleBookmark = async () => {
+    Haptics.selectionAsync();
+    if (isBookmarked) {
+      const next = bookmarks.filter(b => b.segmentIndex !== segmentIndex);
+      await updateBook(book.id, { bookmarks: next });
+      showToast('Bookmark removed', 'info');
+    } else {
+      const firstLine = (segment.paragraphs?.[0] || '').trim().slice(0, 48);
+      const label = firstLine ? `Section ${segmentIndex + 1}: ${firstLine}…` : `Section ${segmentIndex + 1}`;
+      const next: Bookmark[] = [
+        ...bookmarks,
+        {
+          id: `bm_${Date.now()}`,
+          segmentIndex,
+          label,
+          createdAt: new Date().toISOString(),
+        },
+      ];
+      await updateBook(book.id, { bookmarks: next });
+      showToast('Section bookmarked', 'success');
+    }
+  };
+
+  const handleRemoveBookmark = async (bookmarkId: string) => {
+    const next = bookmarks.filter(b => b.id !== bookmarkId);
+    await updateBook(book.id, { bookmarks: next });
+  };
+
+  const handleToggleHighlight = async (block: BookBlock) => {
+    Haptics.selectionAsync();
+    const exists = highlights.some(
+      h => h.segmentIndex === segmentIndex && ((h.blockId && h.blockId === block.id) || h.text === block.text),
+    );
+    const next = exists
+      ? highlights.filter(
+          h => !(h.segmentIndex === segmentIndex && ((h.blockId && h.blockId === block.id) || h.text === block.text)),
+        )
+      : [
+          ...highlights,
+          {
+            id: `hl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            segmentIndex,
+            blockId: block.id,
+            text: block.text,
+            createdAt: new Date().toISOString(),
+          },
+        ];
+    await updateBook(book.id, { highlights: next });
+    showToast(exists ? 'Highlight removed' : 'Passage highlighted', 'success');
+  };
+
+  const handleSendToFlashcard = async (block: BookBlock) => {
+    if (!hasFeature('sm2Flashcards')) {
+      openUpgradeModal({ feature: 'sm2Flashcards' });
+      return;
+    }
+    try {
+      const prompt = block.text.length > 96 ? `${block.text.slice(0, 93).trim()}…` : block.text;
+      await addCard({
+        front: `Key takeaway from ${book.title} (Section ${segmentIndex + 1})`,
+        back: prompt,
+        bookTitle: book.title,
+        chapter: segmentIndex + 1,
+        cardType: 'quote',
+      });
+      showToast('Saved to SM-2 Flashcards', 'success');
+    } catch {
+      // 402 handled by CoachContext / UpgradeModal
+    }
+  };
+
+  const handleSaveWordFlashcard = async (insight: WordInsightResult) => {
+    if (!hasFeature('sm2Flashcards')) {
+      setWordInsight(null);
+      openUpgradeModal({ feature: 'sm2Flashcards' });
+      return;
+    }
+    try {
+      await addCard({
+        front: `${insight.word} (${insight.partOfSpeech})`,
+        back: insight.definition,
+        bookTitle: book.title,
+        chapter: segmentIndex + 1,
+        cardType: 'vocabulary',
+      });
+      setWordInsight(null);
+      showToast(`Saved "${insight.word}" flashcard`, 'success');
+    } catch {
+      // handled by CoachContext
+    }
+  };
+
+  const handleToggleTts = () => {
+    if (!hasFeature('ttsListen')) {
+      openUpgradeModal({ feature: 'ttsListen' });
+      return;
+    }
+    Haptics.selectionAsync();
+    if (!showTtsBar) {
+      setShowTtsBar(true);
+      setTtsBlockIdx(0);
+      setTtsPlaying(true);
+    } else {
+      setTtsPlaying(prev => !prev);
+    }
+  };
+
   const showFinish = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setShowFinishCard(true);
     Animated.spring(finishAnim, {
       toValue: 1,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
       damping: 15,
       stiffness: 150,
     }).start();
@@ -180,7 +476,7 @@ export default function ReaderScreen() {
     Animated.timing(finishAnim, {
       toValue: 0,
       duration: 180,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
     }).start(() => {
       setShowFinishCard(false);
     });
@@ -194,9 +490,11 @@ export default function ReaderScreen() {
       const combinedText = segment.paragraphs.join(' ');
       const res = await simplifyText(combinedText, 'beginner');
       setSimplifiedText(res.text);
-    } catch (err) {
+      refreshEntitlements().catch(() => {});
+    } catch (err: any) {
+      if (isUpgradeRequiredError(err)) return;
       console.error(err);
-      Alert.alert('Error', 'Failed to simplify text.');
+      await showAlert('Simplify Error', err?.message || 'Failed to simplify text.');
     } finally {
       setIsSimplifying(false);
     }
@@ -204,9 +502,10 @@ export default function ReaderScreen() {
 
   const handleTakeQuiz = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    stopSpeaking();
+    setTtsPlaying(false);
     const secondsRead = elapsedRef.current;
 
-    // We send additional metrics for the ML Insight
     const wordCount = Array.isArray(segment?.paragraphs)
       ? segment.paragraphs.join(' ').split(/\s+/).filter(Boolean).length || 200
       : 200;
@@ -224,7 +523,11 @@ export default function ReaderScreen() {
 
   const handleSkipQuiz = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    stopSpeaking();
+    setTtsPlaying(false);
     const nextIndex = segmentIndex + 1;
+    const secondsRead = elapsedRef.current;
+
     if (nextIndex >= totalSegments) {
       await updateBook(book.id, { status: 'finished', currentSegmentIndex: nextIndex });
       router.replace({
@@ -234,11 +537,30 @@ export default function ReaderScreen() {
           segmentIndex: String(segmentIndex),
           score: '0',
           total: '0',
-          secondsRead: String(elapsedRef.current),
+          secondsRead: String(secondsRead),
           skipped: 'true',
         },
       });
     } else {
+      const minutesRead = calculateReadingMinutes(secondsRead);
+      if (minutesRead > 0) {
+        const todayMinutes = getTodayActivity()?.minutesRead ?? 0;
+        const willMeetGoal =
+          todayMinutes < profile.dailyGoalMinutes &&
+          todayMinutes + minutesRead >= profile.dailyGoalMinutes;
+        const xpEarned = calculateSessionXp(minutesRead, 0, 0, willMeetGoal, false);
+        await completeSession(
+          {
+            bookId: book.id,
+            startedAt: new Date().toISOString(),
+            secondsRead,
+            segmentsCompleted: 1,
+            comprehensionScore: 0,
+            xpEarned,
+          },
+          { bookFinished: false, isPerfectQuiz: false },
+        );
+      }
       setSimplifiedText(null);
       setShowFinishCard(false);
       finishAnim.setValue(0);
@@ -266,20 +588,47 @@ export default function ReaderScreen() {
   const lineHeight = Math.round(fontSize * 1.72);
   const activePalette = PAPER_PALETTES[paperTheme] ?? PAPER_PALETTES.paper;
 
-  const displayedParagraphs = useMemo(() => {
-    if (simplifiedText) {
-      const split = splitIntoParagraphs(simplifiedText);
-      return split.length > 0 ? split : [simplifiedText];
-    }
-    return Array.isArray(segment.paragraphs) ? segment.paragraphs : [];
-  }, [simplifiedText, segment.paragraphs]);
-
   const mins = Math.floor(elapsed / 60);
   const secs = elapsed % 60;
   const timeStr = `${mins}:${secs.toString().padStart(2, '0')}`;
 
   const topPad = Platform.OS === 'web' ? 16 : insets.top;
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom;
+  const activeTtsBlockId = ttsPlaying && ttsBlocks[ttsBlockIdx] ? ttsBlocks[ttsBlockIdx].id : null;
+  const isQuizReady = Boolean(segment.quiz);
+
+  keyActionRef.current = {
+    blocked: showCoachModal || showTocModal || Boolean(wordInsight),
+    onEscape: () => {
+      if (wordInsight) {
+        setWordInsight(null);
+      } else if (showFinishCard) {
+        hideFinish();
+      } else if (showTypographyBar) {
+        setShowTypographyBar(false);
+      } else if (showTtsBar) {
+        stopSpeaking();
+        setTtsPlaying(false);
+        setShowTtsBar(false);
+      }
+    },
+    onPrev: () => {
+      if (!showFinishCard && segmentIndex > 0) {
+        handlePreviousSection();
+      }
+    },
+    onNext: () => {
+      if (!showFinishCard) {
+        showFinish();
+      }
+    },
+    onBookmark: () => {
+      handleToggleBookmark();
+    },
+    onToc: () => {
+      setShowTocModal(true);
+    },
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: activePalette.canvasBg }]}>
@@ -295,6 +644,7 @@ export default function ReaderScreen() {
         ]}
       >
         <TouchableOpacity
+          testID="reader-back-btn"
           onPress={() => router.back()}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           style={styles.headerBtn}
@@ -312,11 +662,60 @@ export default function ReaderScreen() {
           <View style={[styles.segmentBadge, { backgroundColor: `${book.coverColor}18` }]}>
             <Text style={[styles.segmentInfo, { color: book.coverColor }]}>
               Page {segmentIndex + 1} of {totalSegments}
+              {isCompactHeader ? ` · ${timeStr}` : ''}
             </Text>
           </View>
         </View>
         <View style={styles.headerRight}>
           <TouchableOpacity
+            testID="reader-toc-btn"
+            onPress={() => setShowTocModal(true)}
+            accessibilityLabel="Table of contents"
+            style={[
+              styles.iconPillBtn,
+              { backgroundColor: activePalette.calloutBg, borderColor: activePalette.border },
+            ]}
+          >
+            <Feather name="list" size={14} color={activePalette.ink} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="reader-bookmark-btn"
+            onPress={handleToggleBookmark}
+            accessibilityLabel="Bookmark this section"
+            style={[
+              styles.iconPillBtn,
+              {
+                backgroundColor: isBookmarked ? `${colors.honey}33` : activePalette.calloutBg,
+                borderColor: isBookmarked ? colors.honeyDeep : activePalette.border,
+              },
+            ]}
+          >
+            <Feather
+              name="bookmark"
+              size={14}
+              color={isBookmarked ? colors.honeyDeep : activePalette.ink}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="reader-tts-btn"
+            onPress={handleToggleTts}
+            accessibilityLabel="Audio listen mode"
+            style={[
+              styles.iconPillBtn,
+              {
+                backgroundColor: showTtsBar ? `${colors.primary}20` : activePalette.calloutBg,
+                borderColor: showTtsBar ? colors.primary : activePalette.border,
+              },
+            ]}
+          >
+            <Feather
+              name="headphones"
+              size={14}
+              color={showTtsBar ? colors.primary : activePalette.ink}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="reader-typography-btn"
             onPress={() => {
               Haptics.selectionAsync();
               setShowTypographyBar((v) => !v);
@@ -335,8 +734,10 @@ export default function ReaderScreen() {
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
+            testID="reader-coach-btn"
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setCoachExcerpt(null);
               setShowCoachModal(true);
             }}
             accessibilityLabel="Ask Reading Coach"
@@ -346,16 +747,58 @@ export default function ReaderScreen() {
               { backgroundColor: `${colors.primary}18` },
             ]}
           >
-            <Text style={{ fontSize: 13 }}>🦉</Text>
+            <OwlMascot size={16} />
             {!isCompactHeader && (
               <Text style={[styles.coachHeaderBtnText, { color: colors.primary }]}>Coach</Text>
             )}
           </TouchableOpacity>
-          <View style={styles.headerTimerWrap}>
-            <Text style={[styles.timer, { color: activePalette.mutedInk }]}>{timeStr}</Text>
-          </View>
+          {!isCompactHeader && (
+            <View style={styles.headerTimerWrap}>
+              <Text style={[styles.timer, { color: activePalette.mutedInk }]}>{timeStr}</Text>
+            </View>
+          )}
         </View>
       </View>
+
+      {/* Audio Listen Mode Control Bar */}
+      {showTtsBar && (
+        <View
+          testID="reader-tts-bar"
+          style={[
+            styles.ttsBar,
+            { backgroundColor: activePalette.pageBg, borderBottomColor: activePalette.border },
+          ]}
+        >
+          <TouchableOpacity
+            onPress={() => setTtsPlaying(p => !p)}
+            style={[styles.ttsControlBtn, { backgroundColor: colors.primary }]}
+          >
+            <Feather name={ttsPlaying ? 'pause' : 'play'} size={14} color="#FFF" />
+            <Text style={styles.ttsControlText}>{ttsPlaying ? 'Pause' : 'Listen'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setTtsRateIdx(i => (i + 1) % TTS_RATES.length)}
+            style={[styles.ttsSpeedBtn, { borderColor: activePalette.border, backgroundColor: activePalette.calloutBg }]}
+          >
+            <Text style={[styles.ttsSpeedText, { color: activePalette.ink }]}>
+              {TTS_RATES[ttsRateIdx]}x
+            </Text>
+          </TouchableOpacity>
+          <Text style={[styles.ttsProgressText, { color: activePalette.mutedInk }]} numberOfLines={1}>
+            Paragraph {Math.min(ttsBlockIdx + 1, Math.max(1, ttsBlocks.length))} of {Math.max(1, ttsBlocks.length)}
+          </Text>
+          <TouchableOpacity
+            onPress={() => {
+              stopSpeaking();
+              setTtsPlaying(false);
+              setShowTtsBar(false);
+            }}
+            style={styles.ttsStopBtn}
+          >
+            <Feather name="x" size={16} color={activePalette.mutedInk} />
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Typography & Book Page Controls Drawer */}
       {showTypographyBar && (
@@ -554,6 +997,13 @@ export default function ReaderScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={[styles.content, { paddingBottom: botPad + 120 }]}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={32}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          const maxScroll = Math.max(1, contentSize.height - layoutMeasurement.height);
+          const ratio = Math.max(0, Math.min(1, contentOffset.y / maxScroll));
+          setScrollFraction(ratio);
+        }}
       >
         <BookPageView
           bookTitle={book.title}
@@ -569,6 +1019,15 @@ export default function ReaderScreen() {
           layoutMode={layoutMode}
           isSimplified={Boolean(simplifiedText)}
           onExitSimplified={() => setSimplifiedText(null)}
+          highlights={highlights}
+          activeTtsBlockId={activeTtsBlockId}
+          onToggleHighlight={handleToggleHighlight}
+          onDefineWord={(word, passage) => setWordInsight(lookupWordInsight(word, passage))}
+          onSendToFlashcard={handleSendToFlashcard}
+          onAskCoachBlock={(block) => {
+            setCoachExcerpt(block.text);
+            setShowCoachModal(true);
+          }}
         />
 
         {/* End-of-section actions with balanced vertical rhythm */}
@@ -596,6 +1055,7 @@ export default function ReaderScreen() {
 
               {!simplifiedText && (
                 <TouchableOpacity
+                  testID="reader-simplify-btn"
                   onPress={handleSimplify}
                   style={[
                     styles.simplifyBtn,
@@ -619,6 +1079,7 @@ export default function ReaderScreen() {
             <TouchableOpacity
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setCoachExcerpt(null);
                 setShowCoachModal(true);
               }}
               style={[
@@ -630,13 +1091,14 @@ export default function ReaderScreen() {
               ]}
               activeOpacity={0.8}
             >
-              <Text style={{ fontSize: 18 }}>🦉</Text>
+              <OwlMascot size={20} variant="reading" />
               <Text style={[styles.coachDiscussBtnText, { color: book.coverColor }]}>
                 Discuss this chapter with Coach
               </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
+              testID="reader-done-btn"
               onPress={showFinish}
               activeOpacity={0.85}
             >
@@ -691,10 +1153,25 @@ export default function ReaderScreen() {
           <Text style={[styles.quizCardTitle, { color: colors.foreground }]}>
             Quick check!
           </Text>
+          {isQuizReady && (
+            <View
+              testID="reader-quiz-ready-pill"
+              style={[
+                styles.quizReadyPill,
+                { backgroundColor: `${colors.sage}22`, borderColor: `${colors.sageDeep}55` },
+              ]}
+            >
+              <Feather name="zap" size={12} color={colors.sageDeep} />
+              <Text style={[styles.quizReadyPillText, { color: colors.sageDeep }]}>
+                Quiz ready — opens instantly
+              </Text>
+            </View>
+          )}
           <Text style={[styles.quizCardSub, { color: colors.mutedForeground }]}>
             5 short questions about what you just read. Earns you XP and builds your comprehension score.
           </Text>
           <TouchableOpacity
+            testID="reader-take-quiz-btn"
             onPress={handleTakeQuiz}
             style={[styles.quizBtn, { backgroundColor: book.coverColor }]}
             activeOpacity={0.85}
@@ -702,13 +1179,37 @@ export default function ReaderScreen() {
             <Text style={styles.quizBtnText}>Take Quiz</Text>
             <Feather name="arrow-right" size={18} color="#FFF" />
           </TouchableOpacity>
-          <TouchableOpacity onPress={handleSkipQuiz} style={styles.skipBtn}>
+          <TouchableOpacity testID="reader-skip-quiz-btn" onPress={handleSkipQuiz} style={styles.skipBtn}>
             <Text style={[styles.skipBtnText, { color: colors.mutedForeground }]}>
               {segmentIndex + 1 >= totalSegments ? 'Skip & finish' : 'Skip & continue'}
             </Text>
           </TouchableOpacity>
         </Animated.View>
       )}
+
+      {/* TOC & Bookmarks Drawer */}
+      <ReaderTocModal
+        visible={showTocModal}
+        book={book}
+        currentSegmentIndex={segmentIndex}
+        onSelectSegment={async (idx) => {
+          await updateBook(book.id, { currentSegmentIndex: idx });
+        }}
+        onRemoveBookmark={handleRemoveBookmark}
+        onClose={() => setShowTocModal(false)}
+      />
+
+      {/* Tap-to-Define Word Insight Popover */}
+      <WordInsightPopover
+        insight={wordInsight}
+        onClose={() => setWordInsight(null)}
+        onSaveFlashcard={handleSaveWordFlashcard}
+        onAskCoach={(insight) => {
+          setWordInsight(null);
+          setCoachExcerpt(`Word: "${insight.word}" — ${insight.contextSentence || insight.definition}`);
+          setShowCoachModal(true);
+        }}
+      />
 
       {/* Coach Chat Sheet Modal */}
       <Modal
@@ -726,7 +1227,7 @@ export default function ReaderScreen() {
             author: book.author,
             chapter: segmentIndex + 1,
             totalChapters: totalSegments,
-            segmentText: segment?.paragraphs?.join('\n\n')?.slice(0, 1500),
+            segmentText: (coachExcerpt || segment?.paragraphs?.join('\n\n') || '').slice(0, 1500),
           }}
         />
       </Modal>
@@ -908,6 +1409,53 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
+  iconPillBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ttsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+  },
+  ttsControlBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+  },
+  ttsControlText: {
+    color: '#FFF',
+    fontSize: 12.5,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  ttsSpeedBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  ttsSpeedText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  ttsProgressText: {
+    flex: 1,
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+  },
+  ttsStopBtn: {
+    padding: 4,
+  },
   typeToggleText: {
     fontSize: 12.5,
     fontFamily: 'Newsreader_700Bold',
@@ -984,8 +1532,22 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
-  layoutModeText: {
-    fontSize: 12,
-    fontFamily: 'Inter_600SemiBold',
-  },
-});
+    layoutModeText: {
+      fontSize: 12,
+      fontFamily: 'Inter_600SemiBold',
+    },
+    quizReadyPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 5,
+      borderRadius: 999,
+      borderWidth: 1,
+      marginTop: -2,
+    },
+    quizReadyPillText: {
+      fontSize: 11.5,
+      fontFamily: 'Inter_600SemiBold',
+    },
+  });

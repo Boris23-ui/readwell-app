@@ -3,12 +3,17 @@
  * Pure (no AsyncStorage access) so it can be thoroughly unit tested.
  */
 
-import { Book, UserProfile, ReadingSession, DailyActivity } from '@/types';
+import { Book, Bookmark, Highlight, UserProfile, ReadingSession, DailyActivity } from '@/types';
 
 export interface ParsedStored<T> {
   value: T;
   /** True when raw was present but malformed or the wrong shape. */
   corrupt: boolean;
+}
+
+export function userStorageKey(baseKey: string, userId: string): string {
+  const safeId = (userId || 'guest_user').trim() || 'guest_user';
+  return `${baseKey}::${safeId}`;
 }
 
 export function isArray(v: unknown): v is unknown[] {
@@ -106,6 +111,51 @@ export function salvageJsonObjects<T>(
   return results;
 }
 
+function sanitizeBookmarks(raw: unknown): Bookmark[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: Bookmark[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const bm = item as Record<string, unknown>;
+    if (typeof bm.id !== 'string' || !bm.id.trim()) continue;
+    if (typeof bm.segmentIndex !== 'number' || !Number.isFinite(bm.segmentIndex)) continue;
+    cleaned.push({
+      id: bm.id.trim(),
+      segmentIndex: Math.max(0, Math.floor(bm.segmentIndex)),
+      pageNumber:
+        typeof bm.pageNumber === 'number' && Number.isFinite(bm.pageNumber)
+          ? Math.max(1, Math.floor(bm.pageNumber))
+          : undefined,
+      label: typeof bm.label === 'string' && bm.label.trim() ? bm.label.trim() : `Section ${Math.floor(bm.segmentIndex) + 1}`,
+      createdAt: typeof bm.createdAt === 'string' && bm.createdAt ? bm.createdAt : new Date().toISOString(),
+    });
+  }
+  return cleaned;
+}
+
+function sanitizeHighlights(raw: unknown): Highlight[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: Highlight[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const hl = item as Record<string, unknown>;
+    if (typeof hl.id !== 'string' || !hl.id.trim()) continue;
+    if (typeof hl.text !== 'string' || !hl.text.trim()) continue;
+    if (typeof hl.segmentIndex !== 'number' || !Number.isFinite(hl.segmentIndex)) continue;
+    cleaned.push({
+      id: hl.id.trim(),
+      segmentIndex: Math.max(0, Math.floor(hl.segmentIndex)),
+      blockId: typeof hl.blockId === 'string' ? hl.blockId : undefined,
+      text: hl.text.trim(),
+      note: typeof hl.note === 'string' ? hl.note : undefined,
+      color: typeof hl.color === 'string' ? hl.color : undefined,
+      createdAt: typeof hl.createdAt === 'string' && hl.createdAt ? hl.createdAt : new Date().toISOString(),
+      flashcardId: typeof hl.flashcardId === 'string' ? hl.flashcardId : undefined,
+    });
+  }
+  return cleaned;
+}
+
 /**
  * Validates and repairs a Book object.
  * Fixes corrupt indices, missing segments, or bad string types.
@@ -175,6 +225,9 @@ export function sanitizeBook(raw: unknown): Book | null {
       ? Math.floor(b.wordCount)
       : content.split(/\s+/).filter(Boolean).length;
 
+  const bookmarks = sanitizeBookmarks(b.bookmarks);
+  const highlights = sanitizeHighlights(b.highlights);
+
   return {
     id,
     title,
@@ -190,6 +243,8 @@ export function sanitizeBook(raw: unknown): Book | null {
     sourceType,
     pages,
     ocrUsed: typeof b.ocrUsed === 'boolean' || b.ocrUsed === null ? b.ocrUsed : undefined,
+    ...(bookmarks !== undefined ? { bookmarks } : {}),
+    ...(highlights !== undefined ? { highlights } : {}),
   };
 }
 
@@ -255,6 +310,18 @@ export function sanitizeProfile(raw: unknown, defaultProfile: UserProfile): User
     streakCurrent: typeof p.streakCurrent === 'number' && Number.isFinite(p.streakCurrent) ? Math.max(0, p.streakCurrent) : 0,
     streakBest: typeof p.streakBest === 'number' && Number.isFinite(p.streakBest) ? Math.max(0, p.streakBest) : 0,
     lastReadDate: typeof p.lastReadDate === 'string' ? p.lastReadDate : null,
+    streakFreezeCount:
+      typeof p.streakFreezeCount === 'number' && Number.isFinite(p.streakFreezeCount)
+        ? Math.max(0, Math.floor(p.streakFreezeCount))
+        : defaultProfile.streakFreezeCount ?? 0,
+    lastStreakFreezeEarnedAt:
+      typeof p.lastStreakFreezeEarnedAt === 'string'
+        ? p.lastStreakFreezeEarnedAt
+        : defaultProfile.lastStreakFreezeEarnedAt ?? null,
+    lastStreakFreezeUsedDate:
+      typeof p.lastStreakFreezeUsedDate === 'string'
+        ? p.lastStreakFreezeUsedDate
+        : defaultProfile.lastStreakFreezeUsedDate ?? null,
     badges: Array.isArray(p.badges) ? p.badges.filter((b): b is any => typeof b === 'string') : defaultProfile.badges,
     onboardingComplete: typeof p.onboardingComplete === 'boolean' ? p.onboardingComplete : true,
     totalMinutesRead: typeof p.totalMinutesRead === 'number' && Number.isFinite(p.totalMinutesRead) ? Math.max(0, p.totalMinutesRead) : 0,

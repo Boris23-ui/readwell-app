@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateReadingMinutes,
   calculateSessionXp,
+  evaluateStreakTransition,
   getLevelFromXp,
   getXpProgressInLevel,
 } from './xp';
@@ -47,5 +48,45 @@ describe('calculateSessionXp', () => {
     expect(prog.current).toBe(50);
     expect(prog.required).toBe(100);
     expect(prog.percent).toBeCloseTo(0.5);
+  });
+});
+
+describe('evaluateStreakTransition', () => {
+  it('auto-consumes 1 Streak Freeze on a 1-day gap and resets on 2+ day gap', () => {
+    const saved = evaluateStreakTransition({
+      lastReadDate: '2026-11-26',
+      today: '2026-11-28',
+      streakCurrent: 6,
+      streakFreezeCount: 1,
+      isPro: false,
+    });
+    expect(saved.usedFreeze).toBe(true);
+    expect(saved.nextStreak).toBe(7);
+    expect(saved.nextFreezeCount).toBe(0);
+
+    const broken = evaluateStreakTransition({
+      lastReadDate: '2026-11-24',
+      today: '2026-11-28',
+      streakCurrent: 6,
+      streakFreezeCount: 2,
+      isPro: true,
+      lastStreakFreezeEarnedAt: '2026-11-25',
+    });
+    expect(broken.usedFreeze).toBe(false);
+    expect(broken.nextStreak).toBe(1);
+  });
+
+  it('earns 1 weekly Streak Freeze for Pro users up to max 2', () => {
+    const earned = evaluateStreakTransition({
+      lastReadDate: '2026-11-27',
+      today: '2026-11-28',
+      streakCurrent: 3,
+      streakFreezeCount: 0,
+      isPro: true,
+      lastStreakFreezeEarnedAt: null,
+    });
+    expect(earned.earnedFreeze).toBe(true);
+    expect(earned.nextFreezeCount).toBe(1);
+    expect(earned.nextLastFreezeEarnedAt).toBe('2026-11-28');
   });
 });

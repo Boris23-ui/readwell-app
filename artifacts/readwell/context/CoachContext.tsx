@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
 import { useApp } from './CloudAppContext';
+import { useEntitlements } from './EntitlementContext';
+import { shouldFetchCoachFlashcards } from './entitlementHelpers';
 import {
   CoachMessage,
   StrategyDoc,
@@ -17,6 +19,7 @@ import {
   reviewCoachFlashcard,
   createCoachFlashcard,
   triggerCoachEvolution,
+  isUpgradeRequiredError,
 } from '@/utils/api';
 
 const CACHE_COACH_MESSAGES = '@readwell/coach-messages';
@@ -48,7 +51,7 @@ const CoachContext = createContext<CoachContextType | null>(null);
 const DEFAULT_STRATEGY: StrategyDoc = {
   version: 1,
   lastUpdated: new Date().toISOString(),
-  tone: 'Encouraging, intellectual, Socratic',
+  tone: 'Encouraging, thoughtful, Socratic',
   difficultyLevel: 0.5,
   preferredQuestionStyle: 'Open-ended Socratic with personal reflection',
   effectiveTactics: ['Connect themes across books', 'Real-world analogies', 'Personal reflection hooks'],
@@ -60,8 +63,16 @@ const DEFAULT_STRATEGY: StrategyDoc = {
 export function CoachProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const { books } = useApp();
+  const {
+    entitlement,
+    isLoaded: entitlementLoaded,
+    hasFeature,
+    openUpgradeModal,
+    refreshEntitlements,
+  } = useEntitlements();
 
   const userId = user?.uid || 'guest_user';
+  const canUseFlashcards = shouldFetchCoachFlashcards(entitlementLoaded, entitlement);
 
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [strategy, setStrategy] = useState<StrategyDoc | null>(DEFAULT_STRATEGY);
@@ -91,8 +102,9 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
     setSelectedBook(active);
   }, [books, selectedBook]);
 
-  // Load cached messages & remote strategy/digest on mount
+  // Load cached messages & remote strategy/digest on mount (never fire 402 flashcard fetch for Free users)
   useEffect(() => {
+    if (!entitlementLoaded) return;
     let mounted = true;
 
     const initCoach = async () => {
@@ -115,8 +127,10 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // 1b. Load locally cached flashcards (resilience for offline / guest sessions)
-        const cachedCards = await AsyncStorage.getItem(`${CACHE_COACH_FLASHCARDS}_${userId}`);
+        // 1b. Load locally cached flashcards only if entitled (or clear on downgrade)
+        const cachedCards = canUseFlashcards
+          ? await AsyncStorage.getItem(`${CACHE_COACH_FLASHCARDS}_${userId}`)
+          : null;
         if (cachedCards && mounted) {
           try {
             const parsedCards = JSON.parse(cachedCards);
@@ -126,12 +140,14 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
           } catch {
             // ignore
           }
+        } else if (!canUseFlashcards && mounted) {
+          setFlashcards([]);
         }
 
-        // 2. Fetch Strategy & Flashcards
+        // 2. Fetch Strategy & Digest (and Flashcards ONLY when Pro/entitled)
         const [stratRes, cardsRes, digestRes] = await Promise.allSettled([
           fetchCoachStrategy(userId),
-          fetchCoachFlashcards(userId),
+          canUseFlashcards ? fetchCoachFlashcards(userId) : Promise.resolve(null),
           fetchCoachDigest(userId),
         ]);
 
@@ -139,7 +155,7 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
           setStrategy(stratRes.value);
         }
 
-        if (mounted && cardsRes.status === 'fulfilled' && cardsRes.value) {
+        if (mounted && canUseFlashcards && cardsRes.status === 'fulfilled' && cardsRes.value) {
           const remoteCards: Flashcard[] = cardsRes.value.allCards || [];
           if (remoteCards.length > 0 || !cachedCards) {
             setFlashcards(remoteCards);
@@ -167,7 +183,7 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
 
     initCoach();
     return () => { mounted = false; };
-  }, [userId]);
+  }, [userId, entitlementLoaded, canUseFlashcards]);
 
   // Save messages to cache whenever they update
   const persistMessages = useCallback(async (newMessages: CoachMessage[]) => {
@@ -188,6 +204,9 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   const refreshFlashcards = useCallback(async () => {
+    if (!hasFeature('sm2Flashcards')) {
+      return;
+    }
     try {
       const res = await fetchCoachFlashcards(userId);
       const remoteCards: Flashcard[] = res.allCards || [];
@@ -197,9 +216,11 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
         JSON.stringify(remoteCards),
       ).catch(() => {});
     } catch (err) {
-      console.warn('Could not refresh coach flashcards', err);
+      if (!isUpgradeRequiredError(err)) {
+        console.warn('Could not refresh coach flashcards', err);
+      }
     }
-  }, [userId]);
+  }, [userId, hasFeature]);
 
   const sendMessage = useCallback(async (
     text: string,
@@ -276,31 +297,56 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
       if (result.evolved) {
         refreshStrategy();
       }
-      refreshFlashcards();
+      if (hasFeature('sm2Flashcards')) {
+        refreshFlashcards();
+      }
+      refreshEntitlements().catch(() => {});
     } catch (err) {
-      console.error('Failed to send coach message', err);
-      const fallbackMsg: CoachMessage = {
-        id: `err_${Date.now()}`,
-        role: 'assistant',
-        content: "I'm having a brief connection pause, but I'm right here with your book! Tell me what you're thinking about this chapter.",
-        timestamp: new Date().toISOString(),
-      };
-      const finalMessages = [...nextMessages, fallbackMsg];
-      setMessages(finalMessages);
-      persistMessages(finalMessages);
+      if (isUpgradeRequiredError(err)) {
+        const upgradeNote: CoachMessage = {
+          id: `upg_${Date.now()}`,
+          role: 'assistant',
+          content: "You've reached today's Free Coach message limit. Upgrade to ReadWell Pro for unlimited conversations anytime.",
+          timestamp: new Date().toISOString(),
+        };
+        const finalMessages = [...nextMessages, upgradeNote];
+        setMessages(finalMessages);
+        persistMessages(finalMessages);
+      } else {
+        console.error('Failed to send coach message', err);
+        const fallbackMsg: CoachMessage = {
+          id: `err_${Date.now()}`,
+          role: 'assistant',
+          content: "I'm having a brief connection pause, but I'm right here with your book! Tell me what you're thinking about this chapter.",
+          timestamp: new Date().toISOString(),
+        };
+        const finalMessages = [...nextMessages, fallbackMsg];
+        setMessages(finalMessages);
+        persistMessages(finalMessages);
+      }
     } finally {
       setIsSending(false);
     }
-  }, [userId, isSending, messages, selectedBook, persistMessages, refreshStrategy, refreshFlashcards]);
+  }, [
+    userId,
+    isSending,
+    messages,
+    selectedBook,
+    persistMessages,
+    refreshStrategy,
+    refreshFlashcards,
+    hasFeature,
+    refreshEntitlements,
+  ]);
 
   const reviewCard = useCallback(async (cardId: string, quality: number, front?: string) => {
-    try {
-      await reviewCoachFlashcard(userId, cardId, quality, front);
-      await refreshFlashcards();
-    } catch (err) {
-      console.warn('Failed to review card', err);
+    if (!hasFeature('sm2Flashcards')) {
+      openUpgradeModal({ feature: 'sm2Flashcards' });
+      throw new Error('UPGRADE_REQUIRED');
     }
-  }, [userId, refreshFlashcards]);
+    await reviewCoachFlashcard(userId, cardId, quality, front);
+    await refreshFlashcards();
+  }, [userId, refreshFlashcards, hasFeature, openUpgradeModal]);
 
   const addCard = useCallback(async (card: {
     front: string;
@@ -309,19 +355,19 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
     chapter?: number;
     cardType?: Flashcard['cardType'];
   }) => {
-    try {
-      await createCoachFlashcard(userId, {
-        front: card.front,
-        back: card.back,
-        bookTitle: card.bookTitle || selectedBook?.title || 'General',
-        chapter: card.chapter || (selectedBook ? selectedBook.currentSegmentIndex + 1 : 1),
-        cardType: card.cardType || 'concept',
-      });
-      await refreshFlashcards();
-    } catch (err) {
-      console.warn('Failed to add flashcard', err);
+    if (!hasFeature('sm2Flashcards')) {
+      openUpgradeModal({ feature: 'sm2Flashcards' });
+      throw new Error('UPGRADE_REQUIRED');
     }
-  }, [userId, selectedBook, refreshFlashcards]);
+    await createCoachFlashcard(userId, {
+      front: card.front,
+      back: card.back,
+      bookTitle: card.bookTitle || selectedBook?.title || 'General',
+      chapter: card.chapter || (selectedBook ? selectedBook.currentSegmentIndex + 1 : 1),
+      cardType: card.cardType || 'concept',
+    });
+    await refreshFlashcards();
+  }, [userId, selectedBook, refreshFlashcards, hasFeature, openUpgradeModal]);
 
   const evolveStrategy = useCallback(async (reason?: string) => {
     try {
@@ -344,7 +390,7 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   const nowIso = new Date().toISOString();
-  const dueFlashcards = flashcards.filter(c => c.nextReview <= nowIso);
+  const dueFlashcards = canUseFlashcards ? flashcards.filter(c => c.nextReview <= nowIso) : [];
 
   return (
     <CoachContext.Provider

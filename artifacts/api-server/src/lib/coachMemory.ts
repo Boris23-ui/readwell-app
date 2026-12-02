@@ -178,16 +178,31 @@ export class CoachMemoryBank {
   private memPlans = new Map<string, ReadingPlan[]>();
 
   async getProfile(userId: string): Promise<CoachProfile> {
+    const defaults = makeDefaultProfile(userId);
     const cached = this.memProfiles.get(userId);
     const base: CoachProfile = cached
       ? {
+          ...defaults,
           ...cached,
-          engagementSignals: [...cached.engagementSignals],
-          activeBooks: [...cached.activeBooks],
-          completedBooks: [...cached.completedBooks],
-          streak: { ...cached.streak },
+          readingGoals: Array.isArray(cached.readingGoals)
+            ? [...cached.readingGoals]
+            : [...defaults.readingGoals],
+          vocabularyBank: Array.isArray(cached.vocabularyBank)
+            ? [...cached.vocabularyBank]
+            : [],
+          engagementSignals: Array.isArray(cached.engagementSignals)
+            ? [...cached.engagementSignals]
+            : [],
+          activeBooks: Array.isArray(cached.activeBooks) ? [...cached.activeBooks] : [],
+          completedBooks: Array.isArray(cached.completedBooks)
+            ? [...cached.completedBooks]
+            : [],
+          streak:
+            cached.streak && typeof cached.streak === 'object'
+              ? { ...defaults.streak, ...cached.streak }
+              : { ...defaults.streak },
         }
-      : makeDefaultProfile(userId);
+      : defaults;
 
     const supabase = getCloudSupabase(userId);
     if (!supabase) {
@@ -258,10 +273,128 @@ export class CoachMemoryBank {
   }
 
   async saveProfile(profile: CoachProfile): Promise<void> {
-    setBounded(this.memProfiles, profile.userId, {
+    const defaults = makeDefaultProfile(profile.userId);
+    const safeStreak: ReadingStreak =
+      profile.streak && typeof profile.streak === 'object'
+        ? {
+            currentStreak: Number.isFinite(Number(profile.streak.currentStreak))
+              ? Number(profile.streak.currentStreak)
+              : defaults.streak.currentStreak,
+            longestStreak: Number.isFinite(Number(profile.streak.longestStreak))
+              ? Number(profile.streak.longestStreak)
+              : defaults.streak.longestStreak,
+            lastReadDate:
+              typeof profile.streak.lastReadDate === 'string'
+                ? profile.streak.lastReadDate
+                : defaults.streak.lastReadDate,
+            totalSessions: Number.isFinite(Number(profile.streak.totalSessions))
+              ? Number(profile.streak.totalSessions)
+              : defaults.streak.totalSessions,
+            totalMinutes: Number.isFinite(Number(profile.streak.totalMinutes))
+              ? Number(profile.streak.totalMinutes)
+              : defaults.streak.totalMinutes,
+          }
+        : { ...defaults.streak };
+
+    const normalizedProfile: CoachProfile = {
+      ...defaults,
       ...profile,
-      engagementSignals: profile.engagementSignals.slice(-50),
-    });
+      name: typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : defaults.name,
+      readingGoals: Array.isArray(profile.readingGoals)
+        ? profile.readingGoals.filter((g): g is string => typeof g === 'string')
+        : [...defaults.readingGoals],
+      preferredDifficulty:
+        profile.preferredDifficulty === 'easy' ||
+        profile.preferredDifficulty === 'medium' ||
+        profile.preferredDifficulty === 'hard'
+          ? profile.preferredDifficulty
+          : defaults.preferredDifficulty,
+      availableMinutesPerDay:
+        typeof profile.availableMinutesPerDay === 'number' &&
+        Number.isFinite(profile.availableMinutesPerDay)
+          ? profile.availableMinutesPerDay
+          : defaults.availableMinutesPerDay,
+      activeBooks: Array.isArray(profile.activeBooks) ? [...profile.activeBooks] : [],
+      completedBooks: Array.isArray(profile.completedBooks)
+        ? [...profile.completedBooks]
+        : [],
+      vocabularyBank: Array.isArray(profile.vocabularyBank)
+        ? [...profile.vocabularyBank]
+        : [],
+      engagementSignals: Array.isArray(profile.engagementSignals)
+        ? profile.engagementSignals.slice(-50)
+        : [],
+      streak: safeStreak,
+    };
+
+    setBounded(this.memProfiles, profile.userId, normalizedProfile);
+
+    const supabase = getCloudSupabase(normalizedProfile.userId);
+    if (!supabase) return;
+
+    const UUID_REGEX =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!UUID_REGEX.test(normalizedProfile.userId)) return;
+
+    const mappedLevel =
+      normalizedProfile.preferredDifficulty === 'easy'
+        ? 'beginner'
+        : normalizedProfile.preferredDifficulty === 'hard'
+        ? 'advanced'
+        : 'intermediate';
+
+    try {
+      const { data: existing } = await supabase
+        .from('users')
+        .select('id, email')
+        .eq('id', normalizedProfile.userId)
+        .single();
+
+      let email =
+        typeof (existing as any)?.email === 'string'
+          ? ((existing as any).email as string)
+          : '';
+
+      if (!email && supabase.auth?.admin?.getUserById) {
+        try {
+          const authRes = await supabase.auth.admin.getUserById(normalizedProfile.userId);
+          email = authRes?.data?.user?.email || '';
+        } catch {
+          // Ignore auth admin lookup failure
+        }
+      }
+
+      if (!existing && !email) {
+        return;
+      }
+
+      const { error } =
+        (await supabase.from('users').upsert(
+          {
+            id: normalizedProfile.userId,
+            email,
+            display_name: normalizedProfile.name,
+            reading_level: mappedLevel,
+            daily_goal_minutes: normalizedProfile.availableMinutesPerDay,
+            streak_current: normalizedProfile.streak.currentStreak,
+            streak_best: normalizedProfile.streak.longestStreak,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'id' },
+        )) ?? {};
+
+      if (error) {
+        logger.warn(
+          { err: error, userId: normalizedProfile.userId },
+          'CoachMemory: saveProfile cloud upsert returned error (kept in memory)',
+        );
+      }
+    } catch (err) {
+      logger.warn(
+        { err, userId: normalizedProfile.userId },
+        'CoachMemory: saveProfile cloud write failed (kept in memory)',
+      );
+    }
   }
 
   async getStrategy(userId: string): Promise<StrategyDoc> {
@@ -317,18 +450,25 @@ export class CoachMemoryBank {
     if (!supabase) return;
 
     try {
-      await supabase.from('coach_strategies').upsert({
-        user_id: userId,
-        version: strategy.version,
-        last_updated: strategy.lastUpdated || new Date().toISOString(),
-        tone: strategy.tone,
-        difficulty_level: strategy.difficultyLevel,
-        preferred_question_style: strategy.preferredQuestionStyle,
-        effective_tactics: strategy.effectiveTactics,
-        ineffective_tactics: strategy.ineffectiveTactics,
-        session_pace: strategy.sessionPace,
-        evolution_history: strategy.evolutionHistory,
-      });
+      const { error } =
+        (await supabase.from('coach_strategies').upsert(
+          {
+            user_id: userId,
+            version: strategy.version,
+            last_updated: strategy.lastUpdated || new Date().toISOString(),
+            tone: strategy.tone,
+            difficulty_level: strategy.difficultyLevel,
+            preferred_question_style: strategy.preferredQuestionStyle,
+            effective_tactics: strategy.effectiveTactics,
+            ineffective_tactics: strategy.ineffectiveTactics,
+            session_pace: strategy.sessionPace,
+            evolution_history: strategy.evolutionHistory,
+          },
+          { onConflict: 'user_id' },
+        )) ?? {};
+      if (error) {
+        logger.warn({ err: error, userId }, 'CoachMemory: saveStrategy cloud upsert returned error (kept in memory)');
+      }
     } catch (err) {
       logger.warn({ err, userId }, 'CoachMemory: saveStrategy cloud write failed (kept in memory)');
     }
@@ -392,30 +532,34 @@ export class CoachMemoryBank {
     if (!supabase) return;
 
     try {
-      await supabase.from('coach_conversations').insert([
-        {
-          id: `conv_u_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          user_id: userId,
-          role: 'user',
-          content: turn.userMessage,
-          timestamp: turn.timestamp,
-          strategy_version: turn.strategyVersion,
-          agent_name: turn.agentName,
-          intent: turn.intent,
-          book_context: turn.bookContext,
-        },
-        {
-          id: `conv_a_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-          user_id: userId,
-          role: 'assistant',
-          content: turn.agentResponse,
-          timestamp: turn.timestamp,
-          strategy_version: turn.strategyVersion,
-          agent_name: turn.agentName,
-          intent: turn.intent,
-          book_context: turn.bookContext,
-        },
-      ]);
+      const { error } =
+        (await supabase.from('coach_conversations').insert([
+          {
+            id: `conv_u_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            user_id: userId,
+            role: 'user',
+            content: turn.userMessage,
+            timestamp: turn.timestamp,
+            strategy_version: turn.strategyVersion,
+            agent_name: turn.agentName,
+            intent: turn.intent,
+            book_context: turn.bookContext,
+          },
+          {
+            id: `conv_a_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            user_id: userId,
+            role: 'assistant',
+            content: turn.agentResponse,
+            timestamp: turn.timestamp,
+            strategy_version: turn.strategyVersion,
+            agent_name: turn.agentName,
+            intent: turn.intent,
+            book_context: turn.bookContext,
+          },
+        ])) ?? {};
+      if (error) {
+        logger.warn({ err: error, userId }, 'CoachMemory: saveTranscript cloud insert returned error (kept in memory)');
+      }
     } catch (err) {
       logger.warn({ err, userId }, 'CoachMemory: saveTranscript cloud write failed (kept in memory)');
     }
@@ -469,20 +613,27 @@ export class CoachMemoryBank {
     if (!supabase) return;
 
     try {
-      await supabase.from('coach_flashcards').upsert({
-        id: card.id,
-        user_id: userId,
-        front: card.front,
-        back: card.back,
-        book_title: card.bookTitle,
-        chapter: card.chapter,
-        card_type: card.cardType,
-        created_at: card.createdAt,
-        next_review: card.nextReview,
-        interval_days: card.intervalDays,
-        ease_factor: card.easeFactor,
-        repetitions: card.repetitions,
-      });
+      const { error } =
+        (await supabase.from('coach_flashcards').upsert(
+          {
+            id: card.id,
+            user_id: userId,
+            front: card.front,
+            back: card.back,
+            book_title: card.bookTitle,
+            chapter: card.chapter,
+            card_type: card.cardType,
+            created_at: card.createdAt,
+            next_review: card.nextReview,
+            interval_days: card.intervalDays,
+            ease_factor: card.easeFactor,
+            repetitions: card.repetitions,
+          },
+          { onConflict: 'id' },
+        )) ?? {};
+      if (error) {
+        logger.warn({ err: error, userId }, 'CoachMemory: saveFlashcard cloud upsert returned error (kept in memory)');
+      }
     } catch (err) {
       logger.warn({ err, userId }, 'CoachMemory: saveFlashcard cloud write failed (kept in memory)');
     }
@@ -531,20 +682,27 @@ export class CoachMemoryBank {
     if (!supabase) return;
 
     try {
-      await supabase.from('coach_plans').upsert({
-        id: plan.id || `plan_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        user_id: userId,
-        book_title: plan.bookTitle,
-        total_chapters: plan.totalChapters,
-        target_days: plan.targetDays,
-        pace: {
-          chaptersPerDay: plan.chaptersPerDay,
-          estimatedMinutesPerSession: plan.estimatedMinutesPerSession,
-          feasible: plan.feasible,
-        },
-        items: plan.schedule,
-        created_at: plan.createdAt || new Date().toISOString(),
-      });
+      const { error } =
+        (await supabase.from('coach_plans').upsert(
+          {
+            id: plan.id || `plan_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            user_id: userId,
+            book_title: plan.bookTitle,
+            total_chapters: plan.totalChapters,
+            target_days: plan.targetDays,
+            pace: {
+              chaptersPerDay: plan.chaptersPerDay,
+              estimatedMinutesPerSession: plan.estimatedMinutesPerSession,
+              feasible: plan.feasible,
+            },
+            items: plan.schedule,
+            created_at: plan.createdAt || new Date().toISOString(),
+          },
+          { onConflict: 'id' },
+        )) ?? {};
+      if (error) {
+        logger.warn({ err: error, userId }, 'CoachMemory: saveReadingPlan cloud upsert returned error (kept in memory)');
+      }
     } catch (err) {
       logger.warn({ err, userId }, 'CoachMemory: saveReadingPlan cloud write failed (kept in memory)');
     }

@@ -74,4 +74,31 @@ describe('reviewQueue', () => {
     queue = await getReviewQueue();
     expect(queue).toHaveLength(0);
   });
+
+  it('isolates review queues per userId and migrates legacy unscoped data once', async () => {
+    store.set('@readwell/review-queue', JSON.stringify([
+      {
+        id: 'legacy-1',
+        bookId: 'b-leg',
+        bookTitle: 'Legacy Book',
+        question: sampleQ,
+        originalAnswer: 0,
+        addedAt: '2026-11-01T00:00:00.000Z',
+        nextReviewAt: '2026-11-02T00:00:00.000Z',
+        stage: 0,
+      },
+    ]));
+
+    const userAQueue = await getReviewQueue('user-a');
+    expect(userAQueue).toHaveLength(1);
+    expect(userAQueue[0].id).toBe('legacy-1');
+
+    // A second distinct user must not inherit user-a's migrated legacy items
+    const userBQueue = await getReviewQueue('user-b');
+    expect(userBQueue).toHaveLength(0);
+
+    await addMissedQuestion('b2', 'Book Two', sampleQ, 1, 'user-b');
+    expect(await getReviewQueue('user-b')).toHaveLength(1);
+    expect(await getReviewQueue('user-a')).toHaveLength(1);
+  });
 });

@@ -1,10 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { useRouter, useSegments } from 'expo-router';
+import { useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { supabase, isSupabaseConfigured } from '../utils/supabase';
+import { setApiGuestId } from '../utils/api';
 
 // Ensure any redirect from auth sessions completes properly on web
 WebBrowser.maybeCompleteAuthSession();
@@ -29,7 +30,7 @@ interface AuthContextType {
   signInWithGoogle: () => Promise<void>;
   signInWithApple: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string) => Promise<{ confirmationRequired?: boolean } | void>;
   signOut: () => Promise<void>;
   devBypassLogin: () => Promise<void>;
 }
@@ -52,6 +53,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const segments = useSegments();
+  const pathname = usePathname();
+  const globalParams = useGlobalSearchParams<{ redirect?: string | string[] }>();
   const router = useRouter();
 
   const extractAuthUser = (supabaseUser: any): AuthUser => {
@@ -139,19 +142,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Navigation guard
+  // Keep API guest/user identity header synchronized with auth state
+  useEffect(() => {
+    setApiGuestId(user?.uid || 'guest_user');
+  }, [user?.uid, isGuest]);
+
+  // Navigation guard (preserves deep-link redirect targets like /billing?plan=pro&cycle=annual)
   useEffect(() => {
     if (loading) return;
 
     const inAuthGroup = segments[0] === 'login';
-    const isAuthenticated = user || isGuest;
+    const isAuthenticated = Boolean(user || isGuest);
+
+    const resolveWebLocationPath = () => {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
+        return `${window.location.pathname}${window.location.search || ''}`;
+      }
+      return pathname || '/';
+    };
+
+    const rawRedirectParam = Array.isArray(globalParams.redirect)
+      ? globalParams.redirect[0]
+      : globalParams.redirect;
+
+    const safeRedirect =
+      rawRedirectParam && rawRedirectParam.startsWith('/') && !rawRedirectParam.startsWith('//') && !rawRedirectParam.startsWith('/login')
+        ? rawRedirectParam
+        : '/';
 
     if (!isAuthenticated && !inAuthGroup) {
-      router.replace('/login');
+      const currentTarget = resolveWebLocationPath();
+      if (currentTarget && currentTarget !== '/' && !currentTarget.startsWith('/login')) {
+        router.replace({ pathname: '/login', params: { redirect: currentTarget } } as any);
+      } else {
+        router.replace('/login');
+      }
     } else if (isAuthenticated && inAuthGroup) {
-      router.replace('/');
+      router.replace(safeRedirect as any);
     }
-  }, [user, loading, segments, isGuest]);
+  }, [user, loading, segments, isGuest, pathname, globalParams.redirect, router]);
 
   const continueAsGuest = async () => {
     await AsyncStorage.setItem(GUEST_MODE_KEY, 'true');
@@ -341,19 +370,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string) => {
+  const signUp = async (
+    email: string,
+    password: string,
+  ): Promise<{ confirmationRequired?: boolean } | void> => {
     if (isSupabaseConfigured()) {
+      const emailRedirectTo =
+        Platform.OS === 'web' && typeof window !== 'undefined'
+          ? `${window.location.origin}/login`
+          : undefined;
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
+          emailRedirectTo,
           data: { display_name: email.split('@')[0] },
         },
       });
       if (error) throw error;
-      if (data.user) {
-        setUser(extractAuthUser(data.user));
+      if (data.session?.user) {
+        await AsyncStorage.removeItem(GUEST_MODE_KEY);
+        setUser(extractAuthUser(data.session.user));
         setIsGuest(false);
+        return { confirmationRequired: false };
+      }
+      if (data.user && !data.session) {
+        return { confirmationRequired: true };
       }
     } else {
       // Offline/demo fallback signup
@@ -365,8 +407,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         provider: 'password',
       };
       await AsyncStorage.setItem(LOCAL_USER_KEY, JSON.stringify(localUser));
+      await AsyncStorage.removeItem(GUEST_MODE_KEY);
       setUser(localUser);
       setIsGuest(false);
+      return { confirmationRequired: false };
     }
   };
 

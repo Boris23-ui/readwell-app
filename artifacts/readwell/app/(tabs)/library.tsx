@@ -6,7 +6,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  Alert,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,7 +16,12 @@ import { useApp } from '@/context/CloudAppContext';
 import { BookCard } from '@/components/BookCard';
 import { EmptyState } from '@/components/EmptyState';
 import { Book } from '@/types';
-import { createStarterBook, STARTER_BOOK_ID } from '@/utils/content';
+import {
+  createStarterBook,
+  getRecommendedStarterBooks,
+  STARTER_BOOK_ID,
+} from '@/utils/content';
+import { confirmAction } from '@/utils/alert';
 import Animated, { FadeInDown, FadeInUp, Layout, FadeIn } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 
@@ -26,7 +30,7 @@ type ShelfFilter = 'all' | 'in_progress' | 'finished';
 export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { books, addBook, deleteBook } = useApp();
+  const { books, profile, addBook, deleteBook } = useApp();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ShelfFilter>('all');
 
@@ -42,40 +46,35 @@ export default function LibraryScreen() {
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 12;
   const botPad = Platform.OS === 'web' ? 34 : 0;
 
-  const handleDelete = (book: Book) => {
+  const handleDelete = async (book: Book) => {
     const bookTitle = book?.title || 'Untitled';
-    const confirmRemove = () => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      if (book?.id) {
-        deleteBook(book.id);
-      }
-    };
-
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`Remove "${bookTitle}" from your library?`)) {
-        confirmRemove();
-      }
-      return;
+    const confirmed = await confirmAction({
+      title: 'Remove Book',
+      message: `Remove "${bookTitle}" from your library?`,
+      confirmText: 'Remove',
+      cancelText: 'Cancel',
+      destructive: true,
+    });
+    if (!confirmed) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (book?.id) {
+      deleteBook(book.id);
     }
-
-    Alert.alert('Remove Book', `Remove "${bookTitle}" from your library?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: confirmRemove },
-    ]);
   };
 
-  const handleTryStarter = async () => {
+  const handleTryStarter = async (starterBook?: Book) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const existing = books.find((b) => b.id === STARTER_BOOK_ID);
+    const target = starterBook || createStarterBook();
+    const existing = books.find((b) => b.id === target.id);
     if (existing) {
       router.push(`/reader/${existing.id}`);
       return;
     }
-    const starter = createStarterBook();
-    await addBook(starter);
-    router.push(`/reader/${starter.id}`);
+    await addBook(target);
+    router.push(`/reader/${target.id}`);
   };
 
+  const recommendedStarters = getRecommendedStarterBooks(profile?.interests || [], 3);
   const inProgressCount = books.filter((b) => b.status === 'in_progress').length;
   const finishedCount = books.filter((b) => b.status === 'finished').length;
 
@@ -94,6 +93,7 @@ export default function LibraryScreen() {
         </View>
         <Animated.View entering={FadeInDown.delay(100).springify()}>
           <TouchableOpacity
+            testID="library-import-btn"
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               router.push('/import');
@@ -113,6 +113,7 @@ export default function LibraryScreen() {
             <View style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Feather name="search" size={16} color={colors.mutedForeground} />
               <TextInput
+                testID="library-search-input"
                 style={[styles.searchInput, { color: colors.foreground }]}
                 placeholder="Search by title or author..."
                 placeholderTextColor={colors.mutedForeground}
@@ -137,6 +138,7 @@ export default function LibraryScreen() {
               return (
                 <TouchableOpacity
                   key={tab.key}
+                  testID={`library-filter-${tab.key}`}
                   onPress={() => setFilter(tab.key)}
                   style={[
                     styles.filterChip,
@@ -197,7 +199,7 @@ export default function LibraryScreen() {
                     <Text style={styles.emptyBtnText}>Import a Book</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={handleTryStarter}
+                    onPress={() => handleTryStarter()}
                     style={[styles.secondaryBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
                     activeOpacity={0.85}
                   >
@@ -205,6 +207,29 @@ export default function LibraryScreen() {
                       Try 3-min Starter Read
                     </Text>
                   </TouchableOpacity>
+                  <View style={styles.starterPicksWrap}>
+                    <Text style={[styles.starterPicksLabel, { color: colors.mutedForeground }]}>
+                      Picked for your interests
+                    </Text>
+                    {recommendedStarters.map((item) => (
+                      <TouchableOpacity
+                        key={item.id}
+                        testID={`starter-book-card-${item.id}`}
+                        onPress={() => handleTryStarter(item)}
+                        style={[
+                          styles.starterPickRow,
+                          { backgroundColor: colors.card, borderColor: colors.border },
+                        ]}
+                        activeOpacity={0.85}
+                      >
+                        <View style={[styles.starterDot, { backgroundColor: item.coverColor }]} />
+                        <Text style={[styles.starterPickText, { color: colors.foreground }]} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <Feather name="arrow-right" size={14} color={colors.mutedForeground} />
+                      </TouchableOpacity>
+                    ))}
+                  </View>
                 </View>
               )}
             </EmptyState>
@@ -233,6 +258,9 @@ export default function LibraryScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
+    width: '100%',
+    maxWidth: 860,
+    alignSelf: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -265,7 +293,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: 'Inter_600SemiBold',
   },
-  searchRow: { paddingHorizontal: 20, marginBottom: 12 },
+  searchRow: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 20, marginBottom: 12 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -277,6 +305,9 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular' },
   filterRow: {
+    width: '100%',
+    maxWidth: 860,
+    alignSelf: 'center',
     flexDirection: 'row',
     paddingHorizontal: 20,
     gap: 8,
@@ -292,7 +323,20 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontFamily: 'Inter_600SemiBold',
   },
-  list: { paddingHorizontal: 20 },
+  list: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 20 },
+  starterPicksWrap: { width: '100%', maxWidth: 320, gap: 8, marginTop: 8 },
+  starterPicksLabel: { fontSize: 12, fontFamily: 'Inter_600SemiBold', textAlign: 'center' },
+  starterPickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  starterDot: { width: 10, height: 10, borderRadius: 5 },
+  starterPickText: { flex: 1, fontSize: 13.5, fontFamily: 'Inter_600SemiBold' },
   emptyActions: {
     marginTop: 12,
     gap: 10,

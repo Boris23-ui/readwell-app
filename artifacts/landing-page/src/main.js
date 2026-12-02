@@ -1,11 +1,32 @@
 /**
- * ReadWell Landing Page — Interactive behaviors
+ * ReadWell Landing Page — Interactive behaviors & Dynamic App URL Wiring
  */
+
+const APP_URL = (import.meta.env.VITE_APP_URL || 'http://localhost:8081').replace(/\/+$/, '');
+let activeBillingCycle = 'monthly';
+
+function hydrateAppLinks() {
+  document.querySelectorAll('a[data-app-path]').forEach((anchor) => {
+    const path = anchor.getAttribute('data-app-path') || '';
+    anchor.setAttribute('href', `${APP_URL}${path}`);
+  });
+}
+
+function updateProLinks(cycle) {
+  activeBillingCycle = cycle === 'annual' ? 'annual' : 'monthly';
+  document.querySelectorAll('a[data-app-billing="pro"]').forEach((anchor) => {
+    anchor.setAttribute('href', `${APP_URL}/billing?plan=pro&cycle=${activeBillingCycle}`);
+  });
+}
+
+hydrateAppLinks();
+updateProLinks(activeBillingCycle);
 
 // ─── Navigation scroll effect ───
 const nav = document.getElementById('main-nav');
 
 function handleNavScroll() {
+  if (!nav) return;
   if (window.scrollY > 10) {
     nav.classList.add('scrolled');
   } else {
@@ -19,33 +40,55 @@ window.addEventListener('scroll', handleNavScroll, { passive: true });
 const mobileToggle = document.getElementById('nav-mobile-toggle');
 const mobileOverlay = document.getElementById('mobile-nav-overlay');
 
+function setMobileNavOpen(isOpen) {
+  if (!mobileToggle || !mobileOverlay) return;
+  mobileOverlay.classList.toggle('active', isOpen);
+  mobileToggle.classList.toggle('active', isOpen);
+  mobileToggle.setAttribute('aria-expanded', String(isOpen));
+  mobileOverlay.setAttribute('aria-hidden', String(!isOpen));
+  document.body.style.overflow = isOpen ? 'hidden' : '';
+}
+
 if (mobileToggle && mobileOverlay) {
   mobileToggle.addEventListener('click', () => {
-    mobileOverlay.classList.toggle('active');
-    mobileToggle.classList.toggle('active');
-    document.body.style.overflow = mobileOverlay.classList.contains('active') ? 'hidden' : '';
+    const nextOpen = !mobileOverlay.classList.contains('active');
+    setMobileNavOpen(nextOpen);
   });
 
-  // Close mobile nav on link click
   mobileOverlay.querySelectorAll('a').forEach((link) => {
-    link.addEventListener('click', () => {
-      mobileOverlay.classList.remove('active');
-      mobileToggle.classList.remove('active');
-      document.body.style.overflow = '';
-    });
+    link.addEventListener('click', () => setMobileNavOpen(false));
+  });
+
+  mobileOverlay.addEventListener('click', (e) => {
+    if (e.target === mobileOverlay) {
+      setMobileNavOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mobileOverlay.classList.contains('active')) {
+      setMobileNavOpen(false);
+      mobileToggle.focus();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 768 && mobileOverlay.classList.contains('active')) {
+      setMobileNavOpen(false);
+    }
   });
 }
 
-// ─── Smooth scroll for anchor links ───
-document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
+// ─── Smooth scroll for section anchor links (skip modal triggers) ───
+document.querySelectorAll('a[href^="#"]:not([data-info-modal])').forEach((anchor) => {
   anchor.addEventListener('click', (e) => {
     const targetId = anchor.getAttribute('href');
-    if (targetId === '#') return;
+    if (!targetId || targetId === '#') return;
 
     const target = document.querySelector(targetId);
     if (target) {
       e.preventDefault();
-      const navHeight = nav.offsetHeight;
+      const navHeight = nav ? nav.offsetHeight : 64;
       const targetPosition = target.getBoundingClientRect().top + window.scrollY - navHeight - 20;
 
       window.scrollTo({
@@ -58,7 +101,7 @@ document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
 
 // ─── Scroll reveal with IntersectionObserver ───
 const revealElements = document.querySelectorAll(
-  '.feature-card, .step, .testimonial-card, .pricing-card, .section-header, .illustration-img, .showcase-img, .cta-card'
+  '.feature-card, .step, .testimonial-card, .pricing-card, .section-header, .illustration-img, .showcase-interactive, .cta-card'
 );
 
 revealElements.forEach((el) => el.classList.add('reveal'));
@@ -73,111 +116,49 @@ const revealObserver = new IntersectionObserver(
     });
   },
   {
-    threshold: 0.1,
-    rootMargin: '0px 0px -50px 0px',
+    threshold: 0.08,
+    rootMargin: '0px 0px -24px 0px',
   }
 );
 
 revealElements.forEach((el) => revealObserver.observe(el));
 
+function revealPassedElements() {
+  const thresholdY = window.innerHeight + 60;
+  document.querySelectorAll('.reveal:not(.visible)').forEach((el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.top <= thresholdY) {
+      if (rect.top < 0) {
+        el.style.transitionDelay = '0ms';
+      }
+      el.classList.add('visible');
+      revealObserver.unobserve(el);
+    }
+  });
+}
+
+revealPassedElements();
+window.addEventListener('scroll', revealPassedElements, { passive: true });
+window.addEventListener('resize', revealPassedElements, { passive: true });
+
 // ─── Stagger reveal for grid items ───
 const staggerContainers = document.querySelectorAll('.features-grid, .testimonials-grid, .pricing-grid, .steps');
-
 staggerContainers.forEach((container) => {
-  const items = container.children;
-  Array.from(items).forEach((item, index) => {
-    item.style.transitionDelay = `${index * 100}ms`;
+  Array.from(container.children).forEach((item, index) => {
+    item.style.transitionDelay = `${(index % 3) * 60}ms`;
   });
 });
 
-// ─── CTA form handling ───
-const ctaSubmitBtn = document.getElementById('btn-cta-submit');
-const ctaEmailInput = document.getElementById('cta-email-input');
-
-if (ctaSubmitBtn && ctaEmailInput) {
-  ctaSubmitBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    const email = ctaEmailInput.value.trim();
-
-    if (!email) {
-      ctaEmailInput.focus();
-      ctaEmailInput.style.borderColor = '#ef4444';
-      setTimeout(() => {
-        ctaEmailInput.style.borderColor = '';
-      }, 2000);
-      return;
-    }
-
-    if (!isValidEmail(email)) {
-      ctaEmailInput.style.borderColor = '#ef4444';
-      setTimeout(() => {
-        ctaEmailInput.style.borderColor = '';
-      }, 2000);
-      return;
-    }
-
-    // Success state
-    ctaSubmitBtn.innerHTML = `
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-      You're on the list!
-    `;
-    ctaSubmitBtn.style.background = '#10b981';
-    ctaEmailInput.value = '';
-    ctaEmailInput.disabled = true;
-    ctaSubmitBtn.disabled = true;
-
-    setTimeout(() => {
-      ctaSubmitBtn.innerHTML = `
-        Get early access
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-      `;
-      ctaSubmitBtn.style.background = '';
-      ctaEmailInput.disabled = false;
-      ctaSubmitBtn.disabled = false;
-    }, 3000);
-  });
-
-  ctaEmailInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      ctaSubmitBtn.click();
-    }
-  });
-}
-
-function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-// ─── Parallax subtle effect on hero shapes ───
-const heroShapes = document.querySelectorAll('.hero-shape');
-
-window.addEventListener(
-  'mousemove',
-  (e) => {
-    const x = (e.clientX / window.innerWidth - 0.5) * 2;
-    const y = (e.clientY / window.innerHeight - 0.5) * 2;
-
-    heroShapes.forEach((shape, index) => {
-      const factor = (index + 1) * 8;
-      shape.style.transform = `translate(${x * factor}px, ${y * factor}px)`;
-    });
-  },
-  { passive: true }
-);
-
 // ─── Count up animation for social proof number ───
 function animateCountUp(element, target, duration = 1500) {
-  let start = 0;
   const startTime = performance.now();
 
   function update(currentTime) {
     const elapsed = currentTime - startTime;
     const progress = Math.min(elapsed / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
+    const eased = 1 - Math.pow(1 - progress, 3);
     const current = Math.floor(eased * target);
-
     element.textContent = current.toLocaleString() + '+';
-
     if (progress < 1) {
       requestAnimationFrame(update);
     }
@@ -186,7 +167,6 @@ function animateCountUp(element, target, duration = 1500) {
   requestAnimationFrame(update);
 }
 
-// Trigger count-up when social proof becomes visible
 const socialProofText = document.querySelector('.social-proof-text strong');
 if (socialProofText) {
   const countObserver = new IntersectionObserver(
@@ -219,33 +199,45 @@ if (scrollProgressBar) {
   );
 }
 
-// ─── 2. Hero Phone 3D Tilt with Glare ───
+// ─── 2. Hero Phone 3D Tilt with Glare (Desktop hover devices only) ───
 const heroPhoneWrapper = document.getElementById('hero-phone-card');
 const phoneDevice = document.getElementById('phone-device');
 const heroPhoneGlare = document.getElementById('hero-phone-glare');
+const desktopHoverQuery = window.matchMedia('(min-width: 1025px) and (hover: hover)');
 
 if (heroPhoneWrapper && phoneDevice) {
   heroPhoneWrapper.addEventListener('mousemove', (e) => {
+    if (!desktopHoverQuery.matches) return;
     const rect = heroPhoneWrapper.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const centerX = rect.width / 2;
     const centerY = rect.height / 2;
 
-    const rotateX = ((y - centerY) / centerY) * -10;
-    const rotateY = ((x - centerX) / centerX) * 10;
+    const rotateX = ((y - centerY) / centerY) * -8;
+    const rotateY = ((x - centerX) / centerX) * 8;
 
     phoneDevice.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`;
 
     if (heroPhoneGlare) {
       const glareX = (x / rect.width) * 100;
       const glareY = (y / rect.height) * 100;
-      heroPhoneGlare.style.background = `radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255, 255, 255, 0.4), transparent 60%)`;
+      heroPhoneGlare.style.background = `radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255, 253, 248, 0.35), transparent 60%)`;
     }
   });
 
   heroPhoneWrapper.addEventListener('mouseleave', () => {
+    if (!desktopHoverQuery.matches) {
+      phoneDevice.style.transform = '';
+      return;
+    }
     phoneDevice.style.transform = 'perspective(1000px) rotateY(-4deg) rotateX(2deg) scale3d(1, 1, 1)';
+  });
+
+  window.addEventListener('resize', () => {
+    if (!desktopHoverQuery.matches) {
+      phoneDevice.style.transform = '';
+    }
   });
 }
 
@@ -262,7 +254,6 @@ const phoneBtnContinue = document.getElementById('phone-btn-continue');
 const readerHighlightP = document.getElementById('reader-highlight-p');
 
 function runSimulationLoop() {
-  // Phase 1: Reading mode
   if (phoneStreakOverlay) phoneStreakOverlay.classList.remove('active');
   if (phoneQuizSheet) phoneQuizSheet.classList.add('sheet-hidden');
   if (phoneOpt1) phoneOpt1.classList.remove('opt-selected');
@@ -272,7 +263,6 @@ function runSimulationLoop() {
   if (phoneProgressFill) phoneProgressFill.style.width = '85%';
   if (readerHighlightP) readerHighlightP.classList.add('active-reading');
 
-  // Reading progress advancing
   setTimeout(() => {
     if (phoneProgressPct) phoneProgressPct.textContent = '92%';
     if (phoneProgressFill) phoneProgressFill.style.width = '92%';
@@ -283,11 +273,9 @@ function runSimulationLoop() {
     if (phoneProgressFill) phoneProgressFill.style.width = '100%';
   }, 2400);
 
-  // Phase 2: Quiz Sheet slides up
   setTimeout(() => {
     if (phoneQuizSheet) phoneQuizSheet.classList.remove('sheet-hidden');
 
-    // Simulated tap on Option A
     setTimeout(() => {
       if (phoneTapIndicator) {
         phoneTapIndicator.style.top = '68%';
@@ -303,11 +291,9 @@ function runSimulationLoop() {
     }, 1200);
   }, 3600);
 
-  // Phase 3: Streak Celebration overlay
   setTimeout(() => {
     if (phoneStreakOverlay) phoneStreakOverlay.classList.add('active');
 
-    // Simulated tap on Continue Reading button
     setTimeout(() => {
       if (phoneTapIndicator) {
         phoneTapIndicator.style.top = '66%';
@@ -317,17 +303,14 @@ function runSimulationLoop() {
 
       setTimeout(() => {
         if (phoneTapIndicator) phoneTapIndicator.classList.remove('tapping');
-        // Loop seamlessly back to reading
         setTimeout(runSimulationLoop, 600);
       }, 400);
     }, 2200);
   }, 7600);
 }
 
-// Start simulation
 runSimulationLoop();
 
-// Interactive manual clicks inside the phone screen
 if (phoneOpt1) {
   phoneOpt1.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -353,20 +336,66 @@ if (phoneBtnContinue) {
 
 // ─── 3. Interactive How It Works Simulations ───
 
-// Step 1: Upload simulation
+// Step 1: Import simulation (PDF / URL / Vision OCR)
 const uploadCard = document.getElementById('mock-upload-card');
 const uploadProgress = document.getElementById('mock-upload-progress');
 const progressFill = document.getElementById('mock-progress-fill');
+const progressText = document.getElementById('mock-progress-text');
 const uploadStatus = document.getElementById('mock-upload-status');
+const sourcePills = document.querySelectorAll('.mock-source-pill');
 let isUploading = false;
+let currentSource = 'pdf';
+
+const sourceSamples = {
+  pdf: {
+    idle: 'Click to simulate PDF import',
+    hint: 'Atomic_Habits_Ch1.pdf',
+    working: 'Extracting PDF segments...',
+    done: 'Chunked into 14 daily reads! ✅',
+  },
+  url: {
+    idle: 'Click to simulate URL import',
+    hint: 'https://fs.blog/mental-models/',
+    working: 'Fetching & cleaning web article...',
+    done: 'Article ready in 3 segments! ✅',
+  },
+  ocr: {
+    idle: 'Click to simulate Vision OCR',
+    hint: 'Scanned_Textbook_p14.jpg',
+    working: 'Running Gemini Vision OCR...',
+    done: 'Scanned text extracted & synced! ✅',
+  },
+};
+
+function renderSourcePrompt(source) {
+  if (!uploadStatus || isUploading) return;
+  const sample = sourceSamples[source] || sourceSamples.pdf;
+  uploadStatus.innerHTML = `
+    <span class="mock-upload-text">${sample.idle}</span>
+    <span class="mock-upload-hint">${sample.hint}</span>
+  `;
+}
+
+sourcePills.forEach((pill) => {
+  pill.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sourcePills.forEach((p) => p.classList.remove('active'));
+    pill.classList.add('active');
+    currentSource = pill.getAttribute('data-source') || 'pdf';
+    renderSourcePrompt(currentSource);
+  });
+});
 
 if (uploadCard && uploadProgress && progressFill && uploadStatus) {
   uploadCard.addEventListener('click', () => {
     if (isUploading) return;
     isUploading = true;
+    const sample = sourceSamples[currentSource] || sourceSamples.pdf;
     uploadProgress.style.display = 'block';
     progressFill.style.width = '0%';
-    uploadStatus.querySelector('.mock-upload-text').textContent = 'Uploading Atomic_Habits.pdf...';
+    if (progressText) progressText.textContent = sample.working;
+    const textEl = uploadStatus.querySelector('.mock-upload-text');
+    if (textEl) textEl.textContent = `Importing ${sample.hint}...`;
 
     let p = 0;
     const interval = setInterval(() => {
@@ -377,16 +406,17 @@ if (uploadCard && uploadProgress && progressFill && uploadStatus) {
         setTimeout(() => {
           uploadProgress.style.display = 'none';
           uploadStatus.innerHTML = `
-            <span class="mock-upload-text" style="color: #10b981;">Chunked into 14 daily reads! ✅</span>
+            <span class="mock-upload-text" style="color: #456E3E;">${sample.done}</span>
             <span class="mock-upload-hint">Click to test again</span>
           `;
           isUploading = false;
-        }, 350);
+        }, 300);
       }
     }, 100);
   });
 
   uploadCard.addEventListener('keydown', (e) => {
+    if (e.target !== uploadCard) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       uploadCard.click();
@@ -394,7 +424,40 @@ if (uploadCard && uploadProgress && progressFill && uploadStatus) {
   });
 }
 
-// Step 2: Quiz interactive demo
+// Step 2: Simplify & TTS Audio Listen Mode interactive demo
+const readerPassage = document.getElementById('mock-reader-passage');
+const btnSimplify = document.getElementById('btn-demo-simplify');
+const btnTts = document.getElementById('btn-demo-tts');
+const ttsStatus = document.getElementById('mock-tts-status');
+let isSimplified = false;
+let isListening = false;
+
+if (readerPassage && btnSimplify && btnTts && ttsStatus) {
+  const originalText = '"Compounding behavioral loops rely on low-friction environmental cues paired with immediate neurochemical feedback."';
+  const simplifiedText = 'Plain-language view: Habits stick faster when your surroundings make the first step obvious and your brain feels a quick win.';
+
+  btnSimplify.addEventListener('click', (e) => {
+    e.stopPropagation();
+    isSimplified = !isSimplified;
+    btnSimplify.classList.toggle('active', isSimplified);
+    readerPassage.textContent = isSimplified ? simplifiedText : originalText;
+    ttsStatus.textContent = isSimplified
+      ? '✨ Simplified section active (Paper theme)'
+      : 'Original passage • Tap Simplify or Listen';
+  });
+
+  btnTts.addEventListener('click', (e) => {
+    e.stopPropagation();
+    isListening = !isListening;
+    btnTts.classList.toggle('active', isListening);
+    btnTts.textContent = isListening ? '⏸ Pause Audio' : '🔊 Listen (TTS)';
+    ttsStatus.textContent = isListening
+      ? '🎧 Audio Listen Mode playing • 1.0x speed'
+      : (isSimplified ? '✨ Simplified section active (Paper theme)' : 'Original passage • Tap Simplify or Listen');
+  });
+}
+
+// Step 3: Quiz interactive demo
 const quizOpts = document.querySelectorAll('.mock-quiz-opt');
 const quizFeedback = document.getElementById('feedback-badge');
 
@@ -408,18 +471,18 @@ quizOpts.forEach((btn) => {
     if (isCorrect) {
       btn.classList.add('opt-correct');
       if (quizFeedback) {
-        quizFeedback.innerHTML = '✨ <strong>Correct! +10 XP</strong> • Evidence: Section 1, Para 3';
-        quizFeedback.style.color = '#065f46';
-        quizFeedback.style.borderColor = '#10b981';
-        quizFeedback.style.background = '#ecfdf5';
+        quizFeedback.innerHTML = '✨ <strong>Correct! +10 XP</strong> • Evidence: "cues paired with immediate feedback"';
+        quizFeedback.style.color = '#2D4D28';
+        quizFeedback.style.borderColor = '#6A9862';
+        quizFeedback.style.background = '#EDF4EA';
       }
     } else {
       btn.classList.add('opt-incorrect');
       if (quizFeedback) {
-        quizFeedback.innerHTML = '❌ <em>Not quite</em> — Habits thrive on cues & instant feedback';
-        quizFeedback.style.color = '#991b1b';
-        quizFeedback.style.borderColor = '#f87171';
-        quizFeedback.style.background = '#fef2f2';
+        quizFeedback.innerHTML = '❌ <em>Not quite</em> — Habits thrive on cues &amp; instant feedback';
+        quizFeedback.style.color = '#991B1B';
+        quizFeedback.style.borderColor = '#DC2626';
+        quizFeedback.style.background = '#FEF2F2';
       }
     }
   });
@@ -432,7 +495,7 @@ quizOpts.forEach((btn) => {
   });
 });
 
-// Step 3: Streak claim demo
+// Step 4: Streak claim demo
 const streakBtn = document.getElementById('btn-demo-streak');
 const streakFlame = document.getElementById('interactive-streak-flame');
 const streakCount = document.getElementById('interactive-streak-count');
@@ -447,27 +510,26 @@ if (streakBtn && streakFlame && streakCount) {
       streakCompleted = true;
       streakFlame.classList.add('flame-burst');
       streakCount.innerHTML = '15 day streak! 🔥';
-      streakCount.style.color = '#ea580c';
+      streakCount.style.color = '#B85839';
       if (streakFill) streakFill.style.width = '100%';
       if (streakBadge) {
-        streakBadge.textContent = '🎉 Streak preserved! +25 XP awarded';
-        streakBadge.style.color = '#059669';
+        streakBadge.textContent = '🎉 Streak preserved + 4 SM-2 cards queued • +25 XP';
+        streakBadge.style.color = '#3E6637';
         streakBadge.style.fontWeight = '700';
       }
       streakBtn.innerHTML = '<span>Session Completed!</span><span class="streak-xp-pill">Done</span>';
-      streakBtn.style.background = '#10b981';
+      streakBtn.style.background = '#6A9862';
 
       setTimeout(() => {
         streakFlame.classList.remove('flame-burst');
       }, 700);
     } else {
-      // Reset demo
       streakCompleted = false;
       streakCount.innerHTML = '14 day streak!';
       streakCount.style.color = '';
       if (streakFill) streakFill.style.width = '70%';
       if (streakBadge) {
-        streakBadge.textContent = '4 more days to next badge';
+        streakBadge.textContent = '❄️ 1 Streak Freeze active • 4 SM-2 cards due';
         streakBadge.style.color = '';
         streakBadge.style.fontWeight = '';
       }
@@ -500,7 +562,8 @@ if (btnMonthly && btnAnnual && priceVal) {
 
     priceVal.textContent = '3.99';
     if (pricePeriod) pricePeriod.textContent = '/month';
-    if (priceDesc) priceDesc.textContent = 'Billed annually ($47.88/yr) • 2 months free!';
+    if (priceDesc) priceDesc.textContent = 'Billed annually ($47.88/yr via PayPal Business) • Save 20%';
+    updateProLinks('annual');
   });
 
   btnMonthly.addEventListener('click', () => {
@@ -511,7 +574,8 @@ if (btnMonthly && btnAnnual && priceVal) {
 
     priceVal.textContent = '4.99';
     if (pricePeriod) pricePeriod.textContent = '/month';
-    if (priceDesc) priceDesc.textContent = 'Billed monthly • Cancel anytime';
+    if (priceDesc) priceDesc.textContent = 'Billed monthly via PayPal Business • Cancel anytime';
+    updateProLinks('monthly');
   });
 }
 
@@ -520,25 +584,39 @@ const spotlightCards = document.querySelectorAll('.feature-card, .testimonial-ca
 spotlightCards.forEach((card) => {
   card.addEventListener('mousemove', (e) => {
     const rect = card.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    card.style.setProperty('--mouse-x', `${x}px`);
-    card.style.setProperty('--mouse-y', `${y}px`);
+    card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
+    card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
   });
 });
 
-// ─── 6. 3-Phone Showcase Interactivity ───
+// ─── 6. 3-Phone Showcase Interactivity & Mobile Tabs ───
 const showcaseInteractive = document.querySelector('.showcase-interactive');
 const showcasePhones = document.querySelectorAll('.showcase-phone');
+const showcaseTabs = document.querySelectorAll('.showcase-tab-btn');
+const desktopShowcaseQuery = window.matchMedia('(min-width: 1025px)');
+
+if (showcaseTabs.length > 0 && showcasePhones.length > 0) {
+  showcaseTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.getAttribute('data-phone-target');
+      showcaseTabs.forEach((t) => {
+        const isActive = t === tab;
+        t.classList.toggle('active', isActive);
+        t.setAttribute('aria-selected', String(isActive));
+      });
+      showcasePhones.forEach((phone) => {
+        phone.classList.toggle('mobile-active', phone.getAttribute('data-phone') === target);
+      });
+    });
+  });
+}
 
 if (showcaseInteractive && showcasePhones.length > 0) {
   showcaseInteractive.addEventListener('mousemove', (e) => {
+    if (!desktopShowcaseQuery.matches) return;
     const rect = showcaseInteractive.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    const normX = (x / rect.width - 0.5) * 2;
-    const normY = (y / rect.height - 0.5) * 2;
+    const normX = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+    const normY = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
 
     showcasePhones.forEach((phone, index) => {
       let baseRotateZ = 0;
@@ -552,18 +630,18 @@ if (showcaseInteractive && showcasePhones.length > 0) {
       } else if (phone.classList.contains('phone-center')) {
         baseTranslateX = 0;
         baseRotateZ = 0;
-        baseScale = 1.05;
+        baseScale = 1.04;
       } else if (phone.classList.contains('phone-right')) {
         baseTranslateX = 240;
         baseRotateZ = 14;
         baseScale = 0.9;
       }
 
-      const factor = (index + 1) * 3;
+      const factor = (index + 1) * 2.5;
       const rotX = -normY * factor;
       const rotY = normX * factor;
-      const tX = baseTranslateX + normX * (factor * 3);
-      const tY = normY * (factor * 3);
+      const tX = baseTranslateX + normX * (factor * 2.5);
+      const tY = normY * (factor * 2.5);
 
       phone.style.transform = `translateX(${tX}px) translateY(${tY}px) scale(${baseScale}) rotateZ(${baseRotateZ}deg) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
     });
@@ -574,9 +652,17 @@ if (showcaseInteractive && showcasePhones.length > 0) {
       phone.style.transform = '';
     });
   });
+
+  window.addEventListener('resize', () => {
+    if (!desktopShowcaseQuery.matches) {
+      showcasePhones.forEach((phone) => {
+        phone.style.transform = '';
+      });
+    }
+  });
 }
 
-// ─── 7. Draggable Illustration Cards ───
+// ─── 7. Draggable Illustration Cards (Desktop/Tablet absolute mode only) ───
 const illustrationWrapper = document.querySelector('.illustration-wrapper');
 const overlayCards = document.querySelectorAll('.overlay-card');
 
@@ -586,47 +672,41 @@ if (illustrationWrapper && overlayCards.length > 0) {
   let startY = 0;
 
   const dragStart = (e, card) => {
+    if (window.getComputedStyle(card).position !== 'absolute') return;
     e.preventDefault();
     activeCard = card;
     activeCard.classList.add('is-dragging');
 
     const clientX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
     const clientY = e.type.includes('mouse') ? e.clientY : e.touches[0].clientY;
-
     const rect = activeCard.getBoundingClientRect();
-    
-    // Offset inside the card
+
     startX = clientX - rect.left;
     startY = clientY - rect.top;
 
-    // Bring to front
-    overlayCards.forEach(c => c.style.zIndex = '10');
+    overlayCards.forEach((c) => {
+      c.style.zIndex = '10';
+    });
     activeCard.style.zIndex = '30';
   };
 
   const dragMove = (e) => {
     if (!activeCard) return;
-
     const clientX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
     const clientY = e.type.includes('mouse') ? e.clientY : e.touches[0].clientY;
-
     const wrapperRect = illustrationWrapper.getBoundingClientRect();
 
     let x = clientX - wrapperRect.left - startX;
     let y = clientY - wrapperRect.top - startY;
 
-    // Keep within bounds of wrapper
     const maxX = wrapperRect.width - activeCard.offsetWidth;
     const maxY = wrapperRect.height - activeCard.offsetHeight;
 
     x = Math.max(0, Math.min(x, maxX));
     y = Math.max(0, Math.min(y, maxY));
 
-    const xPct = (x / wrapperRect.width) * 100;
-    const yPct = (y / wrapperRect.height) * 100;
-
-    activeCard.style.left = `${xPct}%`;
-    activeCard.style.top = `${yPct}%`;
+    activeCard.style.left = `${(x / wrapperRect.width) * 100}%`;
+    activeCard.style.top = `${(y / wrapperRect.height) * 100}%`;
   };
 
   const dragEnd = () => {
@@ -635,7 +715,7 @@ if (illustrationWrapper && overlayCards.length > 0) {
     activeCard = null;
   };
 
-  overlayCards.forEach(card => {
+  overlayCards.forEach((card) => {
     card.addEventListener('mousedown', (e) => dragStart(e, card));
     card.addEventListener('touchstart', (e) => dragStart(e, card), { passive: false });
   });
@@ -644,4 +724,122 @@ if (illustrationWrapper && overlayCards.length > 0) {
   document.addEventListener('mouseup', dragEnd);
   document.addEventListener('touchmove', dragMove, { passive: false });
   document.addEventListener('touchend', dragEnd);
+}
+
+// ─── 8. Accessible Footer Info Modal ───
+const infoModal = document.getElementById('info-modal');
+const infoModalTitle = document.getElementById('info-modal-title');
+const infoModalBody = document.getElementById('info-modal-body');
+const infoModalClose = document.getElementById('info-modal-close');
+let lastFocusedElement = null;
+
+const infoContent = {
+  extension: {
+    title: 'ReadWell Chrome Browser Extension',
+    html: `
+      <p>Capture long-form articles directly from your browser without breaking your reading flow.</p>
+      <ul>
+        <li><strong>Save to ReadWell:</strong> Clip clean article text into your ReadWell library in one click (5 saves/month on Free, unlimited on Pro).</li>
+        <li><strong>Inline Quiz Me Drawer:</strong> Generate a 5-question comprehension quiz directly over the current webpage before closing the tab.</li>
+        <li><strong>Synced Entitlements:</strong> Shares your ReadWell account, daily streaks, XP, and Pro quota automatically.</li>
+      </ul>
+    `,
+  },
+  faq: {
+    title: 'Help & Frequently Asked Questions',
+    html: `
+      <p><strong>How does ReadWell Free vs. Pro work?</strong></p>
+      <p>ReadWell Free includes up to 3 active books, 25 PDF pages/book, 5 quizzes/day, 5 Socratic Coach messages/day, 2 Simplify/day, 3 OCR or URL extracts/day, and 5 Chrome Extension saves/month.</p>
+      <p><strong>What does ReadWell Pro unlock?</strong></p>
+      <p>For $4.99/month or $47.88/year ($3.99/month, Save 20%) via PayPal Business, you unlock unlimited books, up to 150 PDF pages/book with Vision OCR, unlimited quizzes, Coach, Simplify, OCR/URL imports, SM-2 Flashcards, TTS Audio Listen Mode, 1 Streak Freeze/week, and Markdown/CSV notes export.</p>
+    `,
+  },
+  changelog: {
+    title: 'What\'s New in ReadWell',
+    html: `
+      <ul>
+        <li><strong>PayPal Business Pro Billing:</strong> Monthly ($4.99/mo) and Annual ($47.88/yr, Save 20%) plans with instant server-side entitlement syncing.</li>
+        <li><strong>Multi-Agent Socratic Coach &amp; SM-2 Flashcards:</strong> Guided chapter reflections plus spaced repetition review decks.</li>
+        <li><strong>URL Extraction, Vision OCR &amp; TTS Audio Mode:</strong> Import web articles, scanned PDFs, and listen hands-free in Paper, Sepia, or Night themes.</li>
+      </ul>
+    `,
+  },
+  privacy: {
+    title: 'Privacy Policy Summary',
+    html: `
+      <p>ReadWell keeps your reading library, highlights, quiz answers, and Socratic Coach memory strictly scoped to your account.</p>
+      <ul>
+        <li><strong>AI Processing:</strong> Gemini API calls are executed strictly server-side; your API keys and reading tokens are never exposed in client bundles.</li>
+        <li><strong>Billing Security:</strong> Payments and subscriptions are processed directly through PayPal Business checkout and verified via signed server-side webhooks.</li>
+        <li><strong>Export &amp; Control:</strong> Export your highlights and SM-2 flashcards anytime or manage your subscription from Profile &amp; Billing.</li>
+      </ul>
+    `,
+  },
+  terms: {
+    title: 'Terms of Service Summary',
+    html: `
+      <p>By using ReadWell, you retain full ownership of your uploaded PDFs, saved web articles, highlights, and study notes.</p>
+      <ul>
+        <li><strong>Subscriptions:</strong> ReadWell Pro renews monthly or annually via PayPal Business until cancelled. You can cancel anytime and keep access through the end of your billing period.</li>
+        <li><strong>Fair Use:</strong> Free-tier daily quotas reset daily; Pro accounts receive priority AI processing and expanded PDF page limits (150 pages/book).</li>
+      </ul>
+    `,
+  },
+  contact: {
+    title: 'Contact ReadWell',
+    html: `
+      <p>Need help with PDF imports, PayPal Business billing, or the Chrome Extension?</p>
+      <ul>
+        <li><strong>In-App Support:</strong> Open <em>Profile &rarr; Billing &amp; Support</em> inside the ReadWell web or mobile app.</li>
+        <li><strong>Account &amp; Billing Link:</strong> Sign in at <a href="${APP_URL}/login" style="color: #B85839; text-decoration: underline;">ReadWell App</a> or manage your plan on the <a href="${APP_URL}/billing?plan=pro&amp;cycle=${activeBillingCycle}" style="color: #B85839; text-decoration: underline;">Billing page</a>.</li>
+      </ul>
+    `,
+  },
+};
+
+function openInfoModal(key, triggerEl) {
+  if (!infoModal || !infoModalTitle || !infoModalBody) return;
+  const entry = infoContent[key];
+  if (!entry) return;
+  lastFocusedElement = triggerEl || document.activeElement;
+  infoModalTitle.textContent = entry.title;
+  infoModalBody.innerHTML = entry.html;
+  infoModal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  if (infoModalClose) infoModalClose.focus();
+}
+
+function closeInfoModal() {
+  if (!infoModal || infoModal.hidden) return;
+  infoModal.hidden = true;
+  if (!mobileOverlay || !mobileOverlay.classList.contains('active')) {
+    document.body.style.overflow = '';
+  }
+  if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+    lastFocusedElement.focus();
+  }
+}
+
+document.querySelectorAll('[data-info-modal]').forEach((trigger) => {
+  trigger.addEventListener('click', (e) => {
+    e.preventDefault();
+    const key = trigger.getAttribute('data-info-modal');
+    if (key) openInfoModal(key, trigger);
+  });
+});
+
+if (infoModalClose) {
+  infoModalClose.addEventListener('click', closeInfoModal);
+}
+
+if (infoModal) {
+  infoModal.addEventListener('click', (e) => {
+    if (e.target === infoModal) closeInfoModal();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !infoModal.hidden) {
+      closeInfoModal();
+    }
+  });
 }
