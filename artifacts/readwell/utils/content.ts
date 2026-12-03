@@ -1024,3 +1024,27 @@ export function getRecommendedStarterBooks(interests: string[] = [], limit = 3):
   const ordered = [...matched, ...rest].slice(0, Math.max(1, limit));
   return ordered.map(starterItemToBook);
 }
+
+export type LibrarySortMode = 'recent' | 'progress' | 'title';
+
+function bookProgressRatio(book: Book): number {
+  if (book.status === 'finished') return 1;
+  const total = book.segments?.length || book.pages?.length || 1;
+  const current = Math.max(0, book.currentSegmentIndex || 0);
+  return Math.min(1, current / total);
+}
+
+export function sortLibraryBooks(books: Book[], sortMode: LibrarySortMode = 'recent'): Book[] {
+  const list = [...books];
+  if (sortMode === 'title') {
+    return list.sort((a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' }));
+  }
+  if (sortMode === 'progress') {
+    return list.sort((a, b) => {
+      const diff = bookProgressRatio(b) - bookProgressRatio(a);
+      if (Math.abs(diff) > 0.0001) return diff;
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+  }
+  return list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+}

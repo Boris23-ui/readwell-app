@@ -16,6 +16,7 @@ import { useEntitlements } from '@/context/EntitlementContext';
 import { StatCard } from '@/components/StatCard';
 import { BadgeItem } from '@/components/BadgeItem';
 import { WeeklyChart } from '@/components/WeeklyChart';
+import { ReadingHeatmap } from '@/components/ReadingHeatmap';
 import { BadgeKey, BADGE_INFO } from '@/types';
 
 const ALL_BADGES: BadgeKey[] = [
@@ -111,6 +112,19 @@ export default function StatsScreen() {
       >
         <Text style={[styles.cardTitle, { color: colors.foreground }]}>This week</Text>
         <WeeklyChart activities={dailyActivities} goalMinutes={profile.dailyGoalMinutes} />
+      </Animated.View>
+
+      {/* 28-Day Consistency Heatmap — felt card */}
+      <Animated.View
+        entering={FadeInDown.delay(125).springify()}
+        layout={Layout.springify()}
+        style={[
+          styles.section,
+          styles.feltCard,
+          { backgroundColor: colors.card, borderColor: `${colors.sage}55`, shadowColor: colors.shadow },
+        ]}
+      >
+        <ReadingHeatmap activities={dailyActivities} goalMinutes={profile.dailyGoalMinutes} />
       </Animated.View>
 
       {/* Comprehension Score — felt card */}

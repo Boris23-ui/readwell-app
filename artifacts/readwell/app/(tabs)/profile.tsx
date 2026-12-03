@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  TextInput,
   Platform,
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, ZoomIn, Layout } from 'react-native-reanimated';
@@ -23,6 +24,7 @@ import { getXpProgressInLevel } from '@/utils/xp';
 
 const GOAL_OPTIONS = [10, 15, 20, 30, 45, 60];
 const LEVEL_OPTIONS: Array<'beginner' | 'intermediate' | 'advanced'> = ['beginner', 'intermediate', 'advanced'];
+const INTEREST_OPTIONS = ['Fiction', 'Non-fiction', 'Science', 'History', 'Biography', 'Self-help', 'Fantasy', 'Mystery'];
 
 export default function ProfileScreen() {
   const colors = useColors();
@@ -34,6 +36,31 @@ export default function ProfileScreen() {
   const { themePreference, setThemePreference } = useThemeMode();
   const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
+  const [showIdentityEditor, setShowIdentityEditor] = useState(false);
+  const [draftName, setDraftName] = useState(profile?.name || '');
+
+  useEffect(() => {
+    setDraftName(profile?.name || '');
+  }, [profile?.name]);
+
+  const userInterests = Array.isArray(profile?.interests) ? profile.interests : [];
+  const handleToggleInterest = (interest: string) => {
+    const exists = userInterests.includes(interest);
+    const next = exists
+      ? userInterests.filter((item) => item !== interest)
+      : [...userInterests, interest];
+    updateProfile({ interests: next });
+  };
+
+  const handleSaveName = () => {
+    const trimmed = draftName.trim();
+    if (!trimmed) {
+      showToast('Enter a display name first', 'info');
+      return;
+    }
+    updateProfile({ name: trimmed });
+    showToast('Profile name updated', 'success');
+  };
 
   const quizQuota = getQuota('dailyQuizzes');
   const coachQuota = getQuota('dailyCoachMessages');
@@ -230,6 +257,91 @@ export default function ProfileScreen() {
           { backgroundColor: colors.card, borderColor: `${colors.honey}55`, shadowColor: colors.shadow },
         ]}
       >
+        {/* Display Name & Interests */}
+        <TouchableOpacity
+          testID="profile-edit-identity-btn"
+          style={styles.settingRow}
+          onPress={() => setShowIdentityEditor((v) => !v)}
+          activeOpacity={0.7}
+        >
+          <View style={[styles.settingIcon, { backgroundColor: `${colors.primary}15` }]}>
+            <Feather name="edit-2" size={18} color={colors.primary} />
+          </View>
+          <View style={styles.settingLabel}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Name & Reading Interests</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {userInterests.length > 0 ? userInterests.join(', ') : 'Pick topics to personalize recommendations'}
+            </Text>
+          </View>
+          <Feather name={showIdentityEditor ? 'chevron-up' : 'chevron-right'} size={16} color={colors.mutedForeground} />
+        </TouchableOpacity>
+
+        {showIdentityEditor && (
+          <View style={styles.identityEditorWrap}>
+            <View style={[styles.separator, { backgroundColor: colors.border }]} />
+            <View style={styles.identityEditorInner}>
+              <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground }]}>DISPLAY NAME</Text>
+              <View style={styles.nameRow}>
+                <TextInput
+                  testID="profile-name-input"
+                  value={draftName}
+                  onChangeText={setDraftName}
+                  placeholder="Your name"
+                  placeholderTextColor={colors.mutedForeground}
+                  onSubmitEditing={handleSaveName}
+                  style={[
+                    styles.nameInput,
+                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                />
+                <TouchableOpacity
+                  testID="profile-save-name-btn"
+                  onPress={handleSaveName}
+                  style={[styles.nameSaveBtn, { backgroundColor: colors.primary }]}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.nameSaveBtnText}>Save</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground, marginTop: 8 }]}>
+                READING INTERESTS
+              </Text>
+              <View style={styles.interestsWrap}>
+                {INTEREST_OPTIONS.map((interest) => {
+                  const selected = userInterests.includes(interest);
+                  return (
+                    <TouchableOpacity
+                      key={interest}
+                      testID={`profile-interest-${interest.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                      onPress={() => handleToggleInterest(interest)}
+                      style={[
+                        styles.interestChip,
+                        {
+                          backgroundColor: selected ? `${colors.primary}18` : colors.muted,
+                          borderColor: selected ? colors.primary : colors.border,
+                        },
+                      ]}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[
+                          styles.interestChipText,
+                          { color: selected ? colors.primary : colors.foreground },
+                        ]}
+                      >
+                        {interest}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        )}
+
+        <View style={[styles.separator, { backgroundColor: colors.border }]} />
+
         {/* Daily goal */}
         <TouchableOpacity
           style={styles.settingRow}
@@ -564,6 +676,33 @@ const styles = StyleSheet.create({
   goalOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 16 },
   goalOption: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10, borderWidth: 1 },
   goalOptionText: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
+  identityEditorWrap: {},
+  identityEditorInner: { padding: 16, gap: 8 },
+  identityFieldLabel: { fontSize: 10.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.8 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  nameInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    fontFamily: 'Inter_500Medium',
+  },
+  nameSaveBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  nameSaveBtnText: { color: '#FFFDF8', fontSize: 13, fontFamily: 'Inter_600SemiBold' },
+  interestsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  interestChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  interestChipText: { fontSize: 12.5, fontFamily: 'Inter_600SemiBold' },
   planBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   planBadgeText: { fontSize: 10.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.7 },
   billingCtaBtn: {

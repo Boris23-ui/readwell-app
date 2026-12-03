@@ -475,6 +475,12 @@ export default function PdfReader({ book }: { book: Book }) {
     await updateBook(book.id, { bookmarks: next });
   };
 
+  const handleRemoveHighlight = async (highlightId: string) => {
+    const next = highlights.filter(h => h.id !== highlightId);
+    await updateBook(book.id, { highlights: next });
+    showToast('Highlight removed', 'info');
+  };
+
   const handleToggleHighlight = async (block: BookBlock) => {
     Haptics.selectionAsync();
     const exists = highlights.some(
@@ -1412,6 +1418,10 @@ export default function PdfReader({ book }: { book: Book }) {
           await updateBook(book.id, { currentSegmentIndex: idx });
         }}
         onRemoveBookmark={handleRemoveBookmark}
+        onRemoveHighlight={handleRemoveHighlight}
+        onSendHighlightToFlashcard={(hl) =>
+          handleSendToFlashcard({ id: hl.blockId || hl.id, type: 'paragraph', text: hl.text })
+        }
         onClose={() => setShowTocModal(false)}
       />
 

@@ -11,6 +11,7 @@ import {
   cleanRawBookText,
   extractBookToc,
   getRecommendedStarterBooks,
+  sortLibraryBooks,
 } from './content';
 
 describe('getPdfQualityWarning', () => {
@@ -285,5 +286,62 @@ describe('extractBookToc & getRecommendedStarterBooks', () => {
     expect(picks).toHaveLength(3);
     expect(picks[0].id).toBe('starter-fantasy-clockwork');
     expect(picks[1].id).toBe('starter-mystery-timetable');
+  });
+});
+
+describe('sortLibraryBooks', () => {
+  it('sorts books cleanly by recent, progress, and alphabetical title', () => {
+    const base = createStarterBook();
+    const olderQuarter = {
+      ...base,
+      id: 'b-quarter',
+      title: 'Zebra Habits',
+      createdAt: '2026-11-01T00:00:00Z',
+      segments: [
+        { index: 0, paragraphs: ['a'] },
+        { index: 1, paragraphs: ['b'] },
+        { index: 2, paragraphs: ['c'] },
+        { index: 3, paragraphs: ['d'] },
+      ],
+      currentSegmentIndex: 1,
+      status: 'in_progress' as const,
+    };
+    const newerThreeQuarter = {
+      ...base,
+      id: 'b-3quarter',
+      title: 'Alpha Focus',
+      createdAt: '2026-11-10T00:00:00Z',
+      segments: [
+        { index: 0, paragraphs: ['a'] },
+        { index: 1, paragraphs: ['b'] },
+        { index: 2, paragraphs: ['c'] },
+        { index: 3, paragraphs: ['d'] },
+      ],
+      currentSegmentIndex: 3,
+      status: 'in_progress' as const,
+    };
+    const midFinished = {
+      ...base,
+      id: 'b-finished',
+      title: 'Middle Essay',
+      createdAt: '2026-11-05T00:00:00Z',
+      status: 'finished' as const,
+    };
+
+    expect(sortLibraryBooks([olderQuarter, newerThreeQuarter, midFinished], 'recent').map((b) => b.id)).toEqual([
+      'b-3quarter',
+      'b-finished',
+      'b-quarter',
+    ]);
+    expect(sortLibraryBooks([olderQuarter, newerThreeQuarter, midFinished], 'progress').map((b) => b.id)).toEqual([
+      'b-finished',
+      'b-3quarter',
+      'b-quarter',
+    ]);
+    expect(sortLibraryBooks([olderQuarter, newerThreeQuarter, midFinished], 'title').map((b) => b.id)).toEqual([
+      'b-3quarter',
+      'b-finished',
+      'b-quarter',
+    ]);
   });
 });

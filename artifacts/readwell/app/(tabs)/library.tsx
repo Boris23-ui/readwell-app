@@ -19,7 +19,8 @@ import { Book } from '@/types';
 import {
   createStarterBook,
   getRecommendedStarterBooks,
-  STARTER_BOOK_ID,
+  sortLibraryBooks,
+  type LibrarySortMode,
 } from '@/utils/content';
 import { confirmAction } from '@/utils/alert';
 import Animated, { FadeInDown, FadeInUp, Layout, FadeIn } from 'react-native-reanimated';
@@ -33,6 +34,7 @@ export default function LibraryScreen() {
   const { books, profile, addBook, deleteBook } = useApp();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ShelfFilter>('all');
+  const [sortMode, setSortMode] = useState<LibrarySortMode>('recent');
 
   const normalizedQuery = (query || '').toLowerCase().trim();
   const filtered = (books || []).filter((b) => {
@@ -42,6 +44,7 @@ export default function LibraryScreen() {
     const author = (b.author || '').toLowerCase();
     return title.includes(normalizedQuery) || author.includes(normalizedQuery);
   });
+  const sortedBooks = sortLibraryBooks(filtered, sortMode);
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 12;
   const botPad = Platform.OS === 'web' ? 34 : 0;
@@ -161,19 +164,56 @@ export default function LibraryScreen() {
               );
             })}
           </View>
+
+          {books.length > 1 && (
+            <View style={styles.sortRow}>
+              <Text style={[styles.sortLabel, { color: colors.mutedForeground }]}>Sort:</Text>
+              {([
+                { key: 'recent', label: 'Recent' },
+                { key: 'progress', label: 'Progress' },
+                { key: 'title', label: 'A–Z' },
+              ] as const).map((opt) => {
+                const active = sortMode === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    testID={`library-sort-${opt.key}`}
+                    onPress={() => setSortMode(opt.key)}
+                    style={[
+                      styles.sortChip,
+                      {
+                        backgroundColor: active ? `${colors.honey}35` : colors.card,
+                        borderColor: active ? colors.honeyDeep : colors.border,
+                      },
+                    ]}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.sortChipText,
+                        { color: active ? colors.honeyDeep : colors.mutedForeground },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
         </>
       )}
 
       <FlatList
-        data={filtered}
+        data={sortedBooks}
         keyExtractor={(b, index) => b?.id || `book-${index}`}
         contentContainerStyle={[
           styles.list,
           { paddingBottom: botPad + 110 },
-          filtered.length === 0 && { flex: 1 },
+          sortedBooks.length === 0 && { flex: 1 },
         ]}
         showsVerticalScrollIndicator={false}
-        scrollEnabled={!!filtered.length}
+        scrollEnabled={!!sortedBooks.length}
         ListEmptyComponent={
           <Animated.View entering={FadeIn.delay(200)}>
             <EmptyState
@@ -321,6 +361,31 @@ const styles = StyleSheet.create({
   },
   filterChipText: {
     fontSize: 12.5,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  sortRow: {
+    width: '100%',
+    maxWidth: 860,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    gap: 6,
+    marginBottom: 12,
+  },
+  sortLabel: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+    marginRight: 2,
+  },
+  sortChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  sortChipText: {
+    fontSize: 11.5,
     fontFamily: 'Inter_600SemiBold',
   },
   list: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 20 },

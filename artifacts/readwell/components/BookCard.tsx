@@ -48,6 +48,8 @@ export function BookCard({ book, onPress, onDelete }: Props) {
     book.sourceType === 'pdf'
       ? `PDF · ${book.pages?.length || 0} pgs`
       : `~${estimateReadMinutes(book.wordCount || 0)} min`;
+  const bookmarkCount = Array.isArray(book.bookmarks) ? book.bookmarks.length : 0;
+  const highlightCount = Array.isArray(book.highlights) ? book.highlights.length : 0;
 
   return (
     <View
@@ -90,10 +92,28 @@ export function BookCard({ book, onPress, onDelete }: Props) {
             </Text>
           </View>
 
-          <View style={[styles.modePill, { backgroundColor: colors.muted }]}>
-            <Text style={[styles.modePillText, { color: colors.mutedForeground }]}>
-              {metaLabel}
-            </Text>
+          <View style={styles.tagRow}>
+            {(bookmarkCount > 0 || highlightCount > 0) && (
+              <View style={[styles.modePill, { backgroundColor: colors.muted, flexDirection: 'row', alignItems: 'center', gap: 5 }]}>
+                {bookmarkCount > 0 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                    <Feather name="bookmark" size={10} color={colors.honeyDeep} />
+                    <Text style={[styles.modePillText, { color: colors.mutedForeground }]}>{bookmarkCount}</Text>
+                  </View>
+                )}
+                {highlightCount > 0 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                    <Feather name="edit-3" size={10} color={accentColor} />
+                    <Text style={[styles.modePillText, { color: colors.mutedForeground }]}>{highlightCount}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+            <View style={[styles.modePill, { backgroundColor: colors.muted }]}>
+              <Text style={[styles.modePillText, { color: colors.mutedForeground }]}>
+                {metaLabel}
+              </Text>
+            </View>
           </View>
         </TouchableOpacity>
 

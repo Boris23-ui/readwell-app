@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
-import type { Book, Bookmark } from '@/types';
+import type { Book, Bookmark, Highlight } from '@/types';
 import { extractBookToc } from '@/utils/content';
 
 interface Props {
@@ -18,6 +18,8 @@ interface Props {
   currentSegmentIndex: number;
   onSelectSegment: (segmentIndex: number) => void;
   onRemoveBookmark?: (bookmarkId: string) => void;
+  onRemoveHighlight?: (highlightId: string) => void;
+  onSendHighlightToFlashcard?: (highlight: Highlight) => void;
   onClose: () => void;
 }
 
@@ -27,13 +29,16 @@ export function ReaderTocModal({
   currentSegmentIndex,
   onSelectSegment,
   onRemoveBookmark,
+  onRemoveHighlight,
+  onSendHighlightToFlashcard,
   onClose,
 }: Props) {
   const colors = useColors();
-  const [tab, setTab] = useState<'toc' | 'bookmarks'>('toc');
+  const [tab, setTab] = useState<'toc' | 'bookmarks' | 'highlights'>('toc');
 
   const tocEntries = useMemo(() => extractBookToc(book), [book]);
   const bookmarks: Bookmark[] = Array.isArray(book.bookmarks) ? book.bookmarks : [];
+  const highlights: Highlight[] = Array.isArray(book.highlights) ? book.highlights : [];
   const bookmarkedSegments = useMemo(
     () => new Set(bookmarks.map(b => b.segmentIndex)),
     [bookmarks],
@@ -54,7 +59,7 @@ export function ReaderTocModal({
                 {book.title}
               </Text>
               <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                {tocEntries.length} sections · {bookmarks.length} bookmark{bookmarks.length === 1 ? '' : 's'}
+                {tocEntries.length} sections · {bookmarks.length} bookmark{bookmarks.length === 1 ? '' : 's'} · {highlights.length} highlight{highlights.length === 1 ? '' : 's'}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} testID="toc-close-btn">
@@ -85,6 +90,19 @@ export function ReaderTocModal({
               <Feather name="bookmark" size={14} color={tab === 'bookmarks' ? colors.primary : colors.mutedForeground} />
               <Text style={[styles.tabText, { color: tab === 'bookmarks' ? colors.primary : colors.mutedForeground }]}>
                 Bookmarks ({bookmarks.length})
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="toc-tab-highlights"
+              onPress={() => setTab('highlights')}
+              style={[
+                styles.tabBtn,
+                tab === 'highlights' && { backgroundColor: `${colors.primary}18`, borderColor: colors.primary },
+              ]}
+            >
+              <Feather name="edit-3" size={14} color={tab === 'highlights' ? colors.primary : colors.mutedForeground} />
+              <Text style={[styles.tabText, { color: tab === 'highlights' ? colors.primary : colors.mutedForeground }]}>
+                Highlights ({highlights.length})
               </Text>
             </TouchableOpacity>
           </View>
@@ -138,46 +156,108 @@ export function ReaderTocModal({
                   </TouchableOpacity>
                 );
               })
-            ) : bookmarks.length === 0 ? (
+            ) : tab === 'bookmarks' ? (
+              bookmarks.length === 0 ? (
+                <View style={styles.emptyWrap}>
+                  <Feather name="bookmark" size={28} color={colors.mutedForeground} />
+                  <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No bookmarks yet</Text>
+                  <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
+                    Tap the bookmark icon in the reader header to save your place.
+                  </Text>
+                </View>
+              ) : (
+                bookmarks.map((bm) => (
+                  <View
+                    key={bm.id}
+                    style={[
+                      styles.entryRow,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                    ]}
+                  >
+                    <TouchableOpacity
+                      style={{ flex: 1, gap: 4 }}
+                      onPress={() => {
+                        onSelectSegment(bm.segmentIndex);
+                        onClose();
+                      }}
+                    >
+                      <Text style={[styles.entryTitle, { color: colors.foreground }]}>
+                        {bm.label}
+                      </Text>
+                      <Text style={[styles.entryMeta, { color: colors.mutedForeground }]}>
+                        Section {bm.segmentIndex + 1}
+                        {bm.pageNumber ? ` · Page ${bm.pageNumber}` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                    {onRemoveBookmark && (
+                      <TouchableOpacity
+                        onPress={() => onRemoveBookmark(bm.id)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Feather name="trash-2" size={15} color={colors.mutedForeground} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ))
+              )
+            ) : highlights.length === 0 ? (
               <View style={styles.emptyWrap}>
-                <Feather name="bookmark" size={28} color={colors.mutedForeground} />
-                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No bookmarks yet</Text>
+                <Feather name="edit-3" size={28} color={colors.mutedForeground} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No highlights yet</Text>
                 <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-                  Tap the bookmark icon in the reader header to save your place.
+                  Tap any paragraph while reading and choose Highlight to collect key passages here.
                 </Text>
               </View>
             ) : (
-              bookmarks.map((bm) => (
+              highlights.map((hl) => (
                 <View
-                  key={bm.id}
+                  key={hl.id}
+                  testID={`toc-highlight-${hl.id}`}
                   style={[
-                    styles.entryRow,
-                    { backgroundColor: colors.card, borderColor: colors.border },
+                    styles.highlightCard,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
+                      borderLeftColor: book.coverColor || colors.honeyDeep,
+                    },
                   ]}
                 >
                   <TouchableOpacity
-                    style={{ flex: 1, gap: 4 }}
+                    style={{ gap: 6 }}
                     onPress={() => {
-                      onSelectSegment(bm.segmentIndex);
+                      onSelectSegment(hl.segmentIndex);
                       onClose();
                     }}
+                    activeOpacity={0.8}
                   >
-                    <Text style={[styles.entryTitle, { color: colors.foreground }]}>
-                      {bm.label}
+                    <Text style={[styles.highlightQuote, { color: colors.foreground }]} numberOfLines={4}>
+                      “{hl.text}”
                     </Text>
                     <Text style={[styles.entryMeta, { color: colors.mutedForeground }]}>
-                      Section {bm.segmentIndex + 1}
-                      {bm.pageNumber ? ` · Page ${bm.pageNumber}` : ''}
+                      Section {hl.segmentIndex + 1} · Tap to jump
                     </Text>
                   </TouchableOpacity>
-                  {onRemoveBookmark && (
-                    <TouchableOpacity
-                      onPress={() => onRemoveBookmark(bm.id)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <Feather name="trash-2" size={15} color={colors.mutedForeground} />
-                    </TouchableOpacity>
-                  )}
+                  <View style={styles.highlightActions}>
+                    {onSendHighlightToFlashcard && (
+                      <TouchableOpacity
+                        onPress={() => onSendHighlightToFlashcard(hl)}
+                        style={[styles.highlightChipBtn, { backgroundColor: `${colors.primary}14`, borderColor: `${colors.primary}38` }]}
+                        activeOpacity={0.8}
+                      >
+                        <Feather name="layers" size={12} color={colors.primary} />
+                        <Text style={[styles.highlightChipText, { color: colors.primary }]}>Flashcard</Text>
+                      </TouchableOpacity>
+                    )}
+                    {onRemoveHighlight && (
+                      <TouchableOpacity
+                        onPress={() => onRemoveHighlight(hl.id)}
+                        style={[styles.highlightChipBtn, { backgroundColor: colors.muted, borderColor: colors.border }]}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      >
+                        <Feather name="trash-2" size={12} color={colors.mutedForeground} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 </View>
               ))
             )}
@@ -224,7 +304,8 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    gap: 10,
+    flexWrap: 'wrap',
+    gap: 8,
     paddingHorizontal: 20,
     paddingVertical: 12,
   },
@@ -232,7 +313,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
     borderWidth: 1,
@@ -280,6 +361,37 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: 'Inter_400Regular',
     lineHeight: 18,
+  },
+  highlightCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    padding: 14,
+    gap: 10,
+  },
+  highlightQuote: {
+    fontSize: 14.5,
+    fontFamily: 'Newsreader_400Regular_Italic',
+    lineHeight: 21,
+  },
+  highlightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  highlightChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  highlightChipText: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_600SemiBold',
   },
   emptyWrap: {
     alignItems: 'center',
