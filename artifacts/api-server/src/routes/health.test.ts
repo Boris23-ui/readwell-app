@@ -23,6 +23,12 @@ describe('Health readiness endpoint (/api/healthz)', () => {
     expect(typeof res.body.geminiConfigured).toBe('boolean');
     expect(typeof res.body.supabaseConfigured).toBe('boolean');
     expect(res.body.paypalConfigured).toBe(true);
+    expect(res.body.aiModels).toEqual({
+      textOnly: true,
+      quiz: expect.any(String),
+      coach: expect.any(String),
+      lite: expect.any(String),
+    });
     expect(res.body.readiness).toMatchObject({
       paypalConfigured: true,
       paypalEnvironment: 'sandbox',

@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { tokenBudget } from '../lib/tokenBudget';
-import { aiGateway } from '../lib/aiGateway';
+import { aiGateway, resolveModelConfig } from '../lib/aiGateway';
 import { objectStorageClient, ObjectStorageService, parseObjectPath } from '../lib/objectStorage';
 
 const router = Router();
@@ -60,11 +60,18 @@ router.use('/admin', requireAdminSecret);
 router.get('/admin/token-usage', (_req, res) => {
   const budgetStats = tokenBudget.getStats();
   const cacheStats = aiGateway.getCacheStats();
+  const aiModels =
+    typeof aiGateway.getModelConfig === 'function'
+      ? aiGateway.getModelConfig()
+      : (({ textOnly, quiz, coach, lite }) => ({ textOnly, quiz, coach, lite }))(
+          resolveModelConfig(),
+        );
 
   res.json({
     ...budgetStats,
     ...cacheStats,
     aiAvailable: aiGateway.isAvailable,
+    aiModels,
   });
 });
 

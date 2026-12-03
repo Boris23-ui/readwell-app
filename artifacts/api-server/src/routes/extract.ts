@@ -156,9 +156,22 @@ router.post(
         .replace(/&quot;/g, '"')
         .replace(/&#39;/g, "'");
     } else if (mimetype.startsWith("image/") || /\.(png|jpg|jpeg|webp)$/i.test(originalname)) {
+      const textOnly =
+        typeof aiGateway.getModelConfig === "function"
+          ? aiGateway.getModelConfig().textOnly
+          : true;
+      if (textOnly) {
+        res.status(422).json({
+          error:
+            "Image OCR is disabled in free-tier text-only mode. Please upload a PDF, TXT, Markdown, or HTML file, or paste text directly.",
+          code: "IMAGE_OCR_DISABLED",
+        });
+        return;
+      }
+
       const base64Data = buffer.toString("base64");
       const aiResponse = await aiGateway.generate({
-        purpose: 'comprehension', // repurposing for general text extraction
+        purpose: 'ocr',
         priority: 'standard',
         prompt: 'Extract all the text from this image exactly as it is written. Only return the text, no other comments.',
         systemInstruction: 'You are an OCR expert. Extract the text perfectly from the image.',

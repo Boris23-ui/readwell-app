@@ -517,16 +517,14 @@ Reader: ${message}
 Coach:`;
 
   try {
-    const agentModel = process.env.GEMINI_AGENT_MODEL || process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
     const result = await aiGateway.generate({
       purpose: 'coach',
       priority: options.priority ?? 'standard',
       cacheTtlMs: 0, // Never cache chat responses
       prompt,
       systemInstruction,
-      maxOutputTokens: 400, // Leaves room for reasoning/thinking tokens while still producing concise <120 word replies
+      maxOutputTokens: 800, // Leaves room for reasoning/thinking tokens while still producing concise <120 word replies
       temperature: 0.85,
-      model: agentModel,
       fallbackFn: () => {
         if (bookContext?.segmentText) {
           return `In this section of *${bookTitle}*, what particular idea or phrase stood out most to you? Why do you think the author chose to present it this way?`;

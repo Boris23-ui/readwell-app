@@ -205,7 +205,7 @@ describe("Quiz routes", () => {
       cached: false,
       inputTokens: 40,
       outputTokens: 20,
-      purpose: "quiz",
+      purpose: "reflection",
     });
 
     const res = await request(app)
@@ -217,6 +217,11 @@ describe("Quiz routes", () => {
       })
       .expect(200);
 
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: "reflection",
+      }),
+    );
     expect(res.body.score).toBe(3);
     expect(res.body.feedback).toContain("Great");
   });

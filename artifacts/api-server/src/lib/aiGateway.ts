@@ -53,7 +53,7 @@ class LRUCache {
 
 // ── AI Gateway ───────────────────────────────────────────────────────────────
 
-export type AIPurpose = 'quiz' | 'simplify' | 'comprehension' | 'coach';
+export type AIPurpose = 'quiz' | 'simplify' | 'reflection' | 'ocr' | 'comprehension' | 'coach';
 
 export type AIGatewayErrorReason = 'no_client' | 'budget_exceeded' | 'api_error';
 
@@ -104,18 +104,84 @@ export interface AIResponse {
   inputTokens: number;
   outputTokens: number;
   purpose: AIPurpose;
+  model?: string;
 }
 
 const DEFAULT_TTL: Record<AIPurpose, number> = {
   quiz: 60 * 60 * 1000,           // 1 hour
   simplify: 24 * 60 * 60 * 1000,  // 24 hours
+  reflection: 0,                   // never cache user reflections
+  ocr: 0,                          // never cache image OCR
   comprehension: 0,                // no caching (replaced by heuristic)
-
   coach: 0,                        // never cache chat responses
 };
 
-const GEMINI_TIMEOUT_MS = 25_000;
+const GEMINI_TIMEOUT_MS = 20_000;
 const MODEL_COOLDOWN_MS = 5 * 60 * 1000;
+
+export interface AIModelConfig {
+  textOnly: boolean;
+  quiz: string;
+  coach: string;
+  lite: string;
+  fallbackChain: string[];
+}
+
+export const DEFAULT_GEMINI_MODELS = {
+  textOnly: true,
+  quiz: 'gemini-flash-lite-latest',
+  coach: 'gemini-flash-lite-latest',
+  lite: 'gemini-flash-lite-latest',
+  fallbackChain: [
+    'gemini-flash-lite-latest',
+    'gemini-3-flash-preview',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+  ] as const,
+};
+
+/** Resolve per-purpose Gemini models and fallback chain from environment variables. */
+export function resolveModelConfig(env: NodeJS.ProcessEnv = process.env): AIModelConfig {
+  const textOnly = env.GEMINI_TEXT_ONLY?.trim().toLowerCase() !== 'false';
+  const quiz = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODELS.quiz;
+  const coach = env.GEMINI_AGENT_MODEL?.trim() || env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODELS.coach;
+  const lite = env.GEMINI_LITE_MODEL?.trim() || DEFAULT_GEMINI_MODELS.lite;
+  const envFallbacks = env.GEMINI_FALLBACK_MODELS
+    ? env.GEMINI_FALLBACK_MODELS.split(',')
+        .map((m) => m.trim())
+        .filter(Boolean)
+    : [];
+
+  return {
+    textOnly,
+    quiz,
+    coach,
+    lite,
+    fallbackChain: envFallbacks.length > 0 ? envFallbacks : [...DEFAULT_GEMINI_MODELS.fallbackChain],
+  };
+}
+
+/** Build ordered, deduplicated Gemini candidate models for an AI request. */
+export function getCandidateModelsForRequest(
+  req: Pick<AIRequest, 'purpose' | 'model' | 'image'>,
+  config: AIModelConfig = resolveModelConfig(),
+): string[] {
+  let primaryCandidates: string[];
+
+  if (req.model?.trim()) {
+    primaryCandidates = [req.model.trim()];
+  } else if (req.purpose === 'simplify' || req.purpose === 'reflection') {
+    primaryCandidates = [config.lite, 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', config.quiz];
+  } else if (req.purpose === 'coach') {
+    primaryCandidates = [config.coach, 'gemini-flash-lite-latest', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+  } else {
+    primaryCandidates = [config.quiz, 'gemini-flash-lite-latest', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+  }
+
+  return Array.from(
+    new Set([...primaryCandidates, ...config.fallbackChain].map((m) => m.trim()).filter(Boolean)),
+  );
+}
 
 export function isModelFailoverError(err: unknown): boolean {
   const errObj = err as { name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown } | null;
@@ -138,15 +204,13 @@ export function isModelFailoverError(err: unknown): boolean {
 
 class AIGateway {
   private client: GoogleGenAI | null = null;
-  private modelName: string;
-  private agentModelName: string;
+  private modelConfig: AIModelConfig;
   private cache = new LRUCache(200);
   private unhealthyModels = new Map<string, number>();
   private initialized = false;
 
   constructor() {
-    this.modelName = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
-    this.agentModelName = process.env.GEMINI_AGENT_MODEL || 'gemini-3-flash-preview';
+    this.modelConfig = resolveModelConfig();
     this.init();
   }
 
@@ -166,7 +230,7 @@ class AIGateway {
       });
       this.initialized = true;
       logger.info(
-        { generalModel: this.modelName, agentModel: this.agentModelName },
+        { models: this.getModelConfig() },
         'AIGateway: Initialized with shared Gemini client',
       );
     } catch (err) {
@@ -195,6 +259,14 @@ class AIGateway {
    * Flow: Cache → Budget check → Gemini call → Fallback
    */
   async generate(req: AIRequest): Promise<AIResponse> {
+    if (this.modelConfig.textOnly && (req.image || req.purpose === 'ocr')) {
+      return this.runFallback(
+        req,
+        'api_error',
+        Object.assign(new Error('Image/multimodal requests are disabled in text-only mode'), { status: 422 }),
+      );
+    }
+
     const ttl = req.cacheTtlMs ?? DEFAULT_TTL[req.purpose] ?? 0;
     const cacheKey = this.makeCacheKey(req);
 
@@ -247,17 +319,8 @@ class AIGateway {
         config.temperature = req.temperature;
       }
 
-      const primaryModel =
-        req.model || (req.purpose === 'coach' ? this.agentModelName : this.modelName);
-
-      const allCandidates = Array.from(
-        new Set([
-          primaryModel,
-          'gemini-3-flash-preview',
-          'gemini-3.6-flash',
-          'gemini-flash-latest',
-        ]),
-      );
+      const allCandidates = getCandidateModelsForRequest(req, this.modelConfig);
+      const primaryModel = allCandidates[0];
 
       // Skip models that recently timed out or returned 503/404 so subsequent calls stay fast.
       const now = Date.now();
@@ -283,6 +346,7 @@ class AIGateway {
       }
 
       let text = '';
+      let usedModel = '';
       let lastError: unknown = null;
 
       for (const currentModel of candidateModels) {
@@ -295,6 +359,7 @@ class AIGateway {
           const candidateText = (response.text ?? '').trim();
           if (candidateText) {
             text = candidateText;
+            usedModel = currentModel;
             this.unhealthyModels.delete(currentModel);
             if (currentModel !== primaryModel) {
               logger.info(
@@ -304,6 +369,10 @@ class AIGateway {
             }
             break;
           }
+          logger.warn(
+            { failedModel: currentModel, purpose: req.purpose },
+            'AIGateway: Model returned empty text, trying next candidate model...',
+          );
         } catch (err: any) {
           lastError = err;
           const errMsg = String(err?.message || '');
@@ -343,7 +412,7 @@ class AIGateway {
       }
 
       logger.debug(
-        { purpose: req.purpose, inputTokens, outputTokens },
+        { purpose: req.purpose, model: usedModel, inputTokens, outputTokens },
         'AIGateway: Gemini call succeeded',
       );
 
@@ -353,6 +422,7 @@ class AIGateway {
         inputTokens,
         outputTokens,
         purpose: req.purpose,
+        model: usedModel,
       };
     } catch (err) {
       logger.warn(
@@ -408,6 +478,12 @@ class AIGateway {
       reason,
       { status, cause },
     );
+  }
+
+  /** Expose non-secret configured model routing for health and admin inspection. */
+  getModelConfig(): Pick<AIModelConfig, 'textOnly' | 'quiz' | 'coach' | 'lite'> {
+    const { textOnly, quiz, coach, lite } = this.modelConfig;
+    return { textOnly, quiz, coach, lite };
   }
 
   /** Expose cache stats for monitoring. */

@@ -408,7 +408,7 @@ USER'S ANSWER: ${answer}`;
 
   try {
     const result = await aiGateway.generate({
-      purpose: "quiz",
+      purpose: "reflection",
       priority: "standard",
       cacheTtlMs: 0,
       prompt,

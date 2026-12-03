@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { aiGateway } from "../lib/aiGateway";
+import { aiGateway, resolveModelConfig } from "../lib/aiGateway";
 import { isSupabaseConfigured } from "../lib/supabase";
 import {
   getPayPalEnvironment,
@@ -16,6 +16,12 @@ router.get("/healthz", (_req, res) => {
   const paypalEnvironment = getPayPalEnvironment();
   const paypalWebhookConfigured = isPayPalWebhookConfigured();
   const adminProtected = Boolean(process.env.ADMIN_SECRET?.trim());
+  const models =
+    typeof aiGateway.getModelConfig === "function"
+      ? aiGateway.getModelConfig()
+      : (({ textOnly, quiz, coach, lite }) => ({ textOnly, quiz, coach, lite }))(
+          resolveModelConfig(),
+        );
 
   res.json({
     status: "ok",
@@ -24,6 +30,7 @@ router.get("/healthz", (_req, res) => {
     geminiConfigured,
     supabaseConfigured,
     paypalConfigured,
+    aiModels: models,
     readiness: {
       aiConfigured: geminiConfigured,
       geminiConfigured,
