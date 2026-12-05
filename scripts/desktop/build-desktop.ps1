@@ -4,6 +4,17 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $apiDist = Join-Path $repoRoot 'artifacts\api-server\dist\index.mjs'
 $webDistIndex = Join-Path $repoRoot 'artifacts\readwell\dist\index.html'
 
+$pnpmCmd = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
+$pnpmCandidates = @(
+  $(if ($pnpmCmd) { $pnpmCmd.Source } else { $null }),
+  (Join-Path $env:APPDATA 'npm\pnpm.cmd'),
+  (Join-Path $env:LOCALAPPDATA 'pnpm\pnpm.cmd')
+)
+$pnpmExe = $pnpmCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $pnpmExe) {
+  throw 'pnpm.cmd was not found on PATH or in %APPDATA%\npm / %LOCALAPPDATA%\pnpm.'
+}
+
 $prevApiUrl = $env:EXPO_PUBLIC_API_URL
 $prevTelemetry = $env:EXPO_NO_TELEMETRY
 $prevCi = $env:CI
@@ -11,7 +22,7 @@ $prevCi = $env:CI
 Push-Location $repoRoot
 try {
   Write-Host '[1/2] Building @workspace/api-server...'
-  & pnpm.cmd --filter @workspace/api-server run build
+  & $pnpmExe --filter @workspace/api-server run build
   if ($LASTEXITCODE -ne 0) {
     throw "API server build failed with exit code $LASTEXITCODE"
   }
@@ -24,7 +35,7 @@ try {
   $env:EXPO_NO_TELEMETRY = '1'
   $env:CI = '1'
 
-  & pnpm.cmd --filter @workspace/readwell exec expo export --platform web --output-dir dist --clear
+  & $pnpmExe --filter @workspace/readwell exec expo export --platform web --output-dir dist --clear
   if ($LASTEXITCODE -ne 0) {
     throw "ReadWell web export failed with exit code $LASTEXITCODE"
   }

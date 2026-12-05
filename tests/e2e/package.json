@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "../../artifacts/api-server/node_modules/.bin/vitest.cmd run --root . --config ./vitest.config.ts",
-    "test:baseline": "set TEST_E2E_MODE=baseline&& ../../artifacts/api-server/node_modules/.bin/vitest.cmd run --root . --config ./vitest.config.ts",
-    "typecheck": "../../node_modules/.bin/tsc.cmd -p ./tsconfig.json --noEmit"
+    "test": "node ../../artifacts/api-server/node_modules/vitest/vitest.mjs run --root . --config ./vitest.config.ts",
+    "test:baseline": "node -e \"process.env.TEST_E2E_MODE='baseline'; import('../../artifacts/api-server/node_modules/vitest/vitest.mjs')\" -- run --root . --config ./vitest.config.ts",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc -p ./tsconfig.json --noEmit"
   }
 }
