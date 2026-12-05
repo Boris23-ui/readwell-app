@@ -57,3 +57,6 @@ Thumbs.db
 .local/
 data_store/
 readwell-agent/
+
+# Desktop launcher runtime
+.readwell-desktop/

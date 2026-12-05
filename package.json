@@ -4,7 +4,11 @@
   "license": "MIT",
   "scripts": {
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
-    "typecheck": "pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
+    "typecheck": "pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
+    "desktop:build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/build-desktop.ps1",
+    "desktop:install": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/install-shortcuts.ps1",
+    "desktop:start": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/launch-readwell.ps1",
+    "desktop:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/stop-readwell.ps1"
   },
   "private": true,
   "dependencies": {
