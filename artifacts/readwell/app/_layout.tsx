@@ -12,6 +12,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import { CoachProvider } from '@/context/CoachContext';
 import { EntitlementProvider } from '@/context/EntitlementContext';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { loadLocalAiConfig } from '@/utils/localAi';
 import { useColors } from '@/hooks/useColors';
 import {
   Inter_400Regular,
@@ -102,6 +103,10 @@ export default function RootLayout() {
 
   const fontsLoaded = interLoaded && newsreaderLoaded;
   const fontError = interError || newsreaderError;
+
+  useEffect(() => {
+    loadLocalAiConfig().catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {

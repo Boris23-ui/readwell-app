@@ -60,6 +60,8 @@ function getQuizErrorMessage(code?: string): string {
       return 'The quiz service is temporarily unavailable. Please try again.';
     case 'QUIZ_GENERATION_FAILED':
       return "We couldn't build a good check for this section.";
+    case 'LOCAL_AI_UNAVAILABLE':
+      return 'Local AI is offline on this device. Turn on Cloud Fallback in Profile → On-Device & Local AI, or start your local model.';
     default:
       return 'Could not generate quiz. Please try again.';
   }
@@ -86,6 +88,7 @@ export default function QuizScreen() {
   const book = getBookById(bookId ?? '');
 
   const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const [quizAiSource, setQuizAiSource] = useState<'local' | 'cloud' | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadErrorCode, setLoadErrorCode] = useState<string>();
@@ -108,6 +111,7 @@ export default function QuizScreen() {
     // Check if quiz is already cached
     if (segment.quiz) {
       setQuiz(segment.quiz);
+      setQuizAiSource(null);
       setAnswers(new Array(segment.quiz.questions.length).fill(null));
       setLoading(false);
       return;
@@ -140,6 +144,7 @@ export default function QuizScreen() {
           complexityIndex: data.complexityIndex,
         };
         setQuiz(q);
+        setQuizAiSource(data.aiSource ?? 'cloud');
         setAnswers(new Array(data.questions.length).fill(null));
         setLoading(false);
         refreshEntitlements().catch(() => {});
@@ -236,16 +241,36 @@ export default function QuizScreen() {
         <Text style={[styles.errorTxt, { color: colors.foreground }]}>
           {loadError || 'Failed to load quiz'}
         </Text>
-        {loadErrorCode === 'UPGRADE_REQUIRED' && (
+        {loadErrorCode === 'LOCAL_AI_UNAVAILABLE' && (
           <TouchableOpacity
-            testID="quiz-upgrade-btn"
-            onPress={() => openUpgradeModal({ feature: 'dailyQuizzes' })}
-            style={[styles.retryBtn, { backgroundColor: colors.honey }]}
+            testID="quiz-configure-local-ai-btn"
+            onPress={() => router.push('/(tabs)/profile?openLocalAi=1' as any)}
+            style={[styles.retryBtn, { backgroundColor: colors.sageDeep }]}
           >
-            <Text style={[styles.retryBtnText, { color: '#1F1C18' }]}>
-              Upgrade to ReadWell Pro
-            </Text>
+            <Text style={styles.retryBtnText}>Configure Local AI</Text>
           </TouchableOpacity>
+        )}
+        {loadErrorCode === 'UPGRADE_REQUIRED' && (
+          <>
+            <TouchableOpacity
+              testID="quiz-upgrade-btn"
+              onPress={() => openUpgradeModal({ feature: 'dailyQuizzes' })}
+              style={[styles.retryBtn, { backgroundColor: colors.honey }]}
+            >
+              <Text style={[styles.retryBtnText, { color: '#1F1C18' }]}>
+                Upgrade to ReadWell Pro
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="quiz-try-local-ai-btn"
+              onPress={() => router.push('/(tabs)/profile?openLocalAi=1' as any)}
+              style={[styles.retryBtn, { backgroundColor: `${colors.sageDeep}22`, borderWidth: 1, borderColor: colors.sageDeep }]}
+            >
+              <Text style={[styles.retryBtnText, { color: colors.sageDeep }]}>
+                Try Local AI First (Free)
+              </Text>
+            </TouchableOpacity>
+          </>
         )}
         {isRetryableError && (
           <TouchableOpacity
@@ -438,6 +463,17 @@ export default function QuizScreen() {
           <Text style={[styles.headerSubMono, { color: colors.mutedForeground }]} numberOfLines={1}>
             Section {segmentIndex + 1} · {book.title}
           </Text>
+          {quizAiSource === 'local' && (
+            <View
+              testID="quiz-local-ai-badge"
+              style={[styles.localAiPill, { backgroundColor: `${colors.sageDeep}18`, borderColor: `${colors.sageDeep}55` }]}
+            >
+              <Feather name="cpu" size={10} color={colors.sageDeep} />
+              <Text style={[styles.localAiPillText, { color: colors.sageDeep }]}>
+                Local AI · 0 credits
+              </Text>
+            </View>
+          )}
         </View>
         <Text style={[styles.qNum, { color: colors.mutedForeground }]}>
           {currentQ + 1}/{totalQ}
@@ -681,6 +717,21 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 16, fontFamily: 'Newsreader_700Bold', letterSpacing: -0.2 },
   headerSubMono: { fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.9, marginTop: 2 },
+  localAiPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  localAiPillText: {
+    fontSize: 10,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.4,
+  },
   qNum: { fontSize: 14, fontFamily: 'Inter_500Medium' },
   dots: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, marginBottom: 24 },
   dot: { flex: 1, height: 5, borderRadius: 2.5 },

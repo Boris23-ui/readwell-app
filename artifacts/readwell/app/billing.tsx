@@ -462,6 +462,36 @@ export default function BillingScreen() {
           </View>
         </View>
 
+        {!isPro && (
+          <View
+            testID="billing-try-local-ai-card"
+            style={[
+              styles.localAiBannerCard,
+              { backgroundColor: `${colors.sageDeep}12`, borderColor: `${colors.sageDeep}45` },
+            ]}
+          >
+            <View style={[styles.localAiBannerIcon, { backgroundColor: `${colors.sageDeep}20` }]}>
+              <Feather name="cpu" size={18} color={colors.sageDeep} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.localAiBannerTitle, { color: colors.foreground }]}>
+                Newer PC, iPhone, or Android? Try Local AI Free
+              </Text>
+              <Text style={[styles.localAiBannerSub, { color: colors.mutedForeground }]}>
+                Run quizzes, simplify & Socratic Coach locally on your device before paying for cloud Pro.
+              </Text>
+            </View>
+            <TouchableOpacity
+              testID="billing-try-local-ai-btn"
+              onPress={() => router.push('/(tabs)/profile?openLocalAi=1' as any)}
+              style={[styles.localAiBannerBtn, { backgroundColor: colors.sageDeep }]}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.localAiBannerBtnText}>Set Up Local AI</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Billing Cycle Toggle */}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
@@ -760,6 +790,41 @@ const styles = StyleSheet.create({
   usageLabel: {
     fontSize: 11.5,
     fontFamily: 'Inter_500Medium',
+  },
+  localAiBannerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 12,
+    borderWidth: 1.5,
+    borderRadius: 18,
+    padding: 14,
+  },
+  localAiBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  localAiBannerTitle: {
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  localAiBannerSub: {
+    fontSize: 12.5,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 17,
+  },
+  localAiBannerBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  localAiBannerBtnText: {
+    color: '#FFFDF8',
+    fontSize: 12.5,
+    fontFamily: 'Inter_700Bold',
   },
   sectionHeader: {
     gap: 4,

@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, ZoomIn, Layout } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
@@ -20,15 +20,33 @@ import { useEntitlements } from '@/context/EntitlementContext';
 import { useThemeMode, type ThemePreference } from '@/context/ThemeContext';
 import { confirmAction, showAlert, showToast } from '@/utils/alert';
 import { exportReaderNotes } from '@/utils/exportNotes';
+import {
+  detectLocalAiCapabilities,
+  getLocalAiConfig,
+  isAllowedLocalEndpoint,
+  loadLocalAiConfig,
+  saveLocalAiConfig,
+  testLocalAiConnection,
+  type LocalAiCapabilities,
+  type LocalAiConfig,
+  type LocalAiProvider,
+} from '@/utils/localAi';
 import { getXpProgressInLevel } from '@/utils/xp';
 
 const GOAL_OPTIONS = [10, 15, 20, 30, 45, 60];
 const LEVEL_OPTIONS: Array<'beginner' | 'intermediate' | 'advanced'> = ['beginner', 'intermediate', 'advanced'];
 const INTEREST_OPTIONS = ['Fiction', 'Non-fiction', 'Science', 'History', 'Biography', 'Self-help', 'Fantasy', 'Mystery'];
+const LOCAL_PROVIDER_OPTIONS: Array<{ id: LocalAiProvider; label: string }> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'browser-nano', label: 'Browser AI' },
+  { id: 'local-server', label: 'Local Server' },
+  { id: 'native-device', label: 'Device AI' },
+];
 
 export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { openLocalAi } = useLocalSearchParams<{ openLocalAi?: string }>();
   const { profile, books, updateProfile } = useApp();
   const { user, isGuest, signOut } = useAuth();
   const { flashcards } = useCoach();
@@ -38,10 +56,94 @@ export default function ProfileScreen() {
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [showIdentityEditor, setShowIdentityEditor] = useState(false);
   const [draftName, setDraftName] = useState(profile?.name || '');
+  const [showLocalAiPanel, setShowLocalAiPanel] = useState(openLocalAi === '1');
+  const [localAiConfig, setLocalAiConfig] = useState<LocalAiConfig>(() => getLocalAiConfig());
+  const [draftEndpointUrl, setDraftEndpointUrl] = useState(localAiConfig.endpointUrl);
+  const [draftModelName, setDraftModelName] = useState(localAiConfig.modelName);
+  const [localAiCaps, setLocalAiCaps] = useState<LocalAiCapabilities | null>(null);
+  const [testingLocalAi, setTestingLocalAi] = useState(false);
+  const [localAiStatusMsg, setLocalAiStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setDraftName(profile?.name || '');
   }, [profile?.name]);
+
+  useEffect(() => {
+    if (openLocalAi === '1') {
+      setShowLocalAiPanel(true);
+    }
+  }, [openLocalAi]);
+
+  useEffect(() => {
+    loadLocalAiConfig()
+      .then((cfg) => {
+        setLocalAiConfig(cfg);
+        setDraftEndpointUrl(cfg.endpointUrl);
+        setDraftModelName(cfg.modelName);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!showLocalAiPanel) return;
+    detectLocalAiCapabilities(localAiConfig)
+      .then(setLocalAiCaps)
+      .catch(() => {});
+  }, [showLocalAiPanel, localAiConfig.endpointUrl]);
+
+  const updateLocalAiSettings = async (patch: Partial<LocalAiConfig>) => {
+    const next = await saveLocalAiConfig(patch);
+    setLocalAiConfig(next);
+    setDraftEndpointUrl(next.endpointUrl);
+    setDraftModelName(next.modelName);
+    return next;
+  };
+
+  const handleSaveLocalEndpoint = async () => {
+    const trimmedUrl = draftEndpointUrl.trim();
+    if (!isAllowedLocalEndpoint(trimmedUrl)) {
+      showToast('Use a localhost or private LAN URL (e.g. http://localhost:11434/v1)', 'info');
+      return;
+    }
+    const next = await updateLocalAiSettings({
+      endpointUrl: trimmedUrl,
+      modelName: draftModelName.trim(),
+    });
+    const caps = await detectLocalAiCapabilities(next).catch(() => null);
+    if (caps) setLocalAiCaps(caps);
+    showToast('Local AI server settings saved', 'success');
+  };
+
+  const handleTestLocalAi = async () => {
+    const candidateUrl = draftEndpointUrl.trim() || localAiConfig.endpointUrl;
+    if (!isAllowedLocalEndpoint(candidateUrl)) {
+      const msg = 'Only localhost or private LAN endpoints are allowed for Local AI.';
+      setLocalAiStatusMsg(msg);
+      showToast(msg, 'info');
+      return;
+    }
+    setTestingLocalAi(true);
+    setLocalAiStatusMsg('Checking device AI & local server...');
+    try {
+      const caps = await detectLocalAiCapabilities({
+        ...localAiConfig,
+        endpointUrl: candidateUrl,
+        modelName: draftModelName.trim(),
+      });
+      setLocalAiCaps(caps);
+      const res = await testLocalAiConnection({
+        ...localAiConfig,
+        endpointUrl: candidateUrl,
+        modelName: draftModelName.trim(),
+      });
+      setLocalAiStatusMsg(res.message);
+      showToast(res.ok ? 'Local AI connected!' : 'Local AI not detected yet', res.ok ? 'success' : 'info');
+    } catch {
+      setLocalAiStatusMsg('Unable to reach local AI on this device.');
+    } finally {
+      setTestingLocalAi(false);
+    }
+  };
 
   const userInterests = Array.isArray(profile?.interests) ? profile.interests : [];
   const handleToggleInterest = (interest: string) => {
@@ -484,6 +586,237 @@ export default function ProfileScreen() {
 
         <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
+        {/* On-Device & Local AI First */}
+        <TouchableOpacity
+          testID="profile-local-ai-expand"
+          style={styles.settingRow}
+          onPress={() => setShowLocalAiPanel((v) => !v)}
+          activeOpacity={0.7}
+        >
+          <View style={[styles.settingIcon, { backgroundColor: `${colors.sageDeep}18` }]}>
+            <Feather name="cpu" size={18} color={colors.sageDeep} />
+          </View>
+          <View style={styles.settingLabel}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }]}>On-Device & Local AI</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {localAiConfig.enabled
+                ? `Local first (${localAiConfig.provider}) · Zero credits`
+                : 'Cloud Flash-Lite (tap to enable device AI)'}
+            </Text>
+          </View>
+          <Feather name={showLocalAiPanel ? 'chevron-up' : 'chevron-right'} size={16} color={colors.mutedForeground} />
+        </TouchableOpacity>
+
+        {showLocalAiPanel && (
+          <View style={styles.identityEditorWrap}>
+            <View style={[styles.separator, { backgroundColor: colors.border }]} />
+            <View style={styles.identityEditorInner}>
+              {/* Primary Local-First Toggle */}
+              <View style={styles.localToggleRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[styles.settingTitle, { color: colors.foreground }]}>Try Local AI First</Text>
+                  <Text style={[styles.localSubText, { color: colors.mutedForeground }]}>
+                    Run AI locally on newer PCs, iPhones & Androids before using cloud/paid AI
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  testID="profile-local-ai-toggle"
+                  onPress={async () => {
+                    const next = await updateLocalAiSettings({ enabled: !localAiConfig.enabled });
+                    showToast(
+                      next.enabled
+                        ? 'Local-first AI enabled (falls back to cloud if needed)'
+                        : 'Switched to Cloud Flash-Lite AI',
+                      'success',
+                    );
+                  }}
+                  style={[
+                    styles.localTogglePill,
+                    {
+                      backgroundColor: localAiConfig.enabled ? colors.sageDeep : colors.muted,
+                      borderColor: localAiConfig.enabled ? colors.sageDeep : colors.border,
+                    },
+                  ]}
+                  activeOpacity={0.85}
+                >
+                  <Text
+                    style={[
+                      styles.localToggleText,
+                      { color: localAiConfig.enabled ? '#FFFDF8' : colors.foreground },
+                    ]}
+                  >
+                    {localAiConfig.enabled ? 'ON' : 'OFF'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Live Device Capability Banner */}
+              <View style={[styles.localCapsBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                <Text style={[styles.identityFieldLabel, { color: colors.sageDeep }]}>
+                  DETECTED CAPABILITIES ({localAiCaps?.platform?.toUpperCase() || 'CHECKING'})
+                </Text>
+                <Text style={[styles.localCapsSummary, { color: colors.foreground }]}>
+                  {localAiCaps?.summary || 'Scanning browser Gemini Nano, device bridge, and local servers...'}
+                </Text>
+                <Text style={[styles.localCapsMeta, { color: colors.mutedForeground }]}>
+                  Browser AI: {localAiCaps?.browserNanoStatus ?? '...'} · Device Bridge:{' '}
+                  {localAiCaps?.nativeBridgeAvailable ? 'ready' : 'not installed'} · Local Server:{' '}
+                  {localAiCaps?.localServerReachable
+                    ? `connected (${localAiCaps.localServerModels.slice(0, 2).join(', ') || 'ready'})`
+                    : 'offline'}
+                </Text>
+              </View>
+
+              {/* Provider Mode Selector */}
+              <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground, marginTop: 4 }]}>
+                PREFERRED LOCAL ENGINE
+              </Text>
+              <View style={styles.interestsWrap}>
+                {LOCAL_PROVIDER_OPTIONS.map((opt) => {
+                  const active = localAiConfig.provider === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      testID={`profile-local-provider-${opt.id}`}
+                      onPress={() => updateLocalAiSettings({ provider: opt.id })}
+                      style={[
+                        styles.interestChip,
+                        {
+                          backgroundColor: active ? `${colors.primary}18` : colors.muted,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}
+                      activeOpacity={0.85}
+                    >
+                      <Text
+                        style={[
+                          styles.interestChipText,
+                          { color: active ? colors.primary : colors.foreground },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Quick Local Server Presets */}
+              <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground, marginTop: 4 }]}>
+                LOCAL SERVER (OLLAMA / LM STUDIO / POCKETPAL)
+              </Text>
+              <View style={styles.interestsWrap}>
+                <TouchableOpacity
+                  onPress={() => setDraftEndpointUrl('http://localhost:11434/v1')}
+                  style={[styles.interestChip, { backgroundColor: colors.muted, borderColor: colors.border }]}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[styles.interestChipText, { color: colors.foreground }]}>Ollama :11434</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setDraftEndpointUrl('http://localhost:1234/v1')}
+                  style={[styles.interestChip, { backgroundColor: colors.muted, borderColor: colors.border }]}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[styles.interestChipText, { color: colors.foreground }]}>LM Studio :1234</Text>
+                </TouchableOpacity>
+              </View>
+
+              <TextInput
+                testID="profile-local-url-input"
+                value={draftEndpointUrl}
+                onChangeText={setDraftEndpointUrl}
+                placeholder="http://localhost:11434/v1"
+                placeholderTextColor={colors.mutedForeground}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[
+                  styles.nameInput,
+                  { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                ]}
+              />
+
+              <View style={styles.nameRow}>
+                <TextInput
+                  testID="profile-local-model-input"
+                  value={draftModelName}
+                  onChangeText={setDraftModelName}
+                  placeholder="Model name (optional, auto-detected)"
+                  placeholderTextColor={colors.mutedForeground}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={[
+                    styles.nameInput,
+                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                />
+                <TouchableOpacity
+                  testID="profile-local-save-btn"
+                  onPress={handleSaveLocalEndpoint}
+                  style={[styles.nameSaveBtn, { backgroundColor: colors.primary }]}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.nameSaveBtnText}>Save</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Cloud Fallback Toggle + Test Action */}
+              <View style={[styles.localToggleRow, { marginTop: 4 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.settingTitle, { fontSize: 13.5, color: colors.foreground }]}>
+                    Fallback to Cloud AI
+                  </Text>
+                  <Text style={[styles.localSubText, { color: colors.mutedForeground }]}>
+                    Use lowest-cost Cloud Flash-Lite if local AI is unavailable
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  testID="profile-local-fallback-toggle"
+                  onPress={() => updateLocalAiSettings({ fallbackToCloud: !localAiConfig.fallbackToCloud })}
+                  style={[
+                    styles.localTogglePill,
+                    {
+                      backgroundColor: localAiConfig.fallbackToCloud ? colors.primary : colors.muted,
+                      borderColor: localAiConfig.fallbackToCloud ? colors.primary : colors.border,
+                    },
+                  ]}
+                  activeOpacity={0.85}
+                >
+                  <Text
+                    style={[
+                      styles.localToggleText,
+                      { color: localAiConfig.fallbackToCloud ? '#FFFDF8' : colors.foreground },
+                    ]}
+                  >
+                    {localAiConfig.fallbackToCloud ? 'ON' : 'OFF'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                testID="profile-local-ai-test"
+                onPress={handleTestLocalAi}
+                disabled={testingLocalAi}
+                style={[styles.localTestBtn, { backgroundColor: `${colors.sageDeep}18`, borderColor: `${colors.sageDeep}55` }]}
+                activeOpacity={0.85}
+              >
+                <Feather name="activity" size={15} color={colors.sageDeep} />
+                <Text style={[styles.localTestBtnText, { color: colors.sageDeep }]}>
+                  {testingLocalAi ? 'Testing Local AI...' : 'Test Local AI'}
+                </Text>
+              </TouchableOpacity>
+
+              {localAiStatusMsg && (
+                <Text style={[styles.localCapsMeta, { color: colors.foreground }]}>
+                  {localAiStatusMsg}
+                </Text>
+              )}
+            </View>
+          </View>
+        )}
+
+        <View style={[styles.separator, { backgroundColor: colors.border }]} />
+
         {/* Export Notes & Flashcards */}
         <View style={styles.settingRow}>
           <View style={[styles.settingIcon, { backgroundColor: `${colors.terracotta}15` }]}>
@@ -729,6 +1062,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   themePillText: { fontSize: 12.5, fontFamily: 'Inter_600SemiBold' },
+  localToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  localSubText: {
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 16,
+  },
+  localTogglePill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    minWidth: 56,
+    alignItems: 'center',
+  },
+  localToggleText: {
+    fontSize: 12,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.6,
+  },
+  localCapsBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 4,
+    marginTop: 2,
+  },
+  localCapsSummary: {
+    fontSize: 12.5,
+    fontFamily: 'Inter_500Medium',
+    lineHeight: 17,
+  },
+  localCapsMeta: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 16,
+  },
+  localTestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 2,
+  },
+  localTestBtnText: {
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
+  },
   footerSection: { paddingHorizontal: 20, marginTop: 8, gap: 8 },
   memberText: { fontSize: 13, fontFamily: 'Inter_400Regular', textAlign: 'center' },
   footerMantra: {

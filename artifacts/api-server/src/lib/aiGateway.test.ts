@@ -88,14 +88,18 @@ describe('AIGateway', () => {
       GEMINI_LITE_MODEL: 'gemini-3.5-flash-lite',
     });
 
-    it('routes quiz, coach, simplify, reflection, and comprehension to free-tier text models', () => {
+    it('routes quiz, coach, simplify, reflection, and comprehension strictly to lowest-cost Flash-Lite models', () => {
       const quizCandidates = getCandidateModelsForRequest({ purpose: 'quiz' }, cfg);
       expect(quizCandidates[0]).toBe('gemini-flash-lite-latest');
-      expect(quizCandidates).toContain('gemini-3-flash-preview');
+      expect(quizCandidates).toContain('gemini-3.5-flash-lite');
+      expect(quizCandidates).toContain('gemini-3.1-flash-lite');
+      expect(quizCandidates).not.toContain('gemini-3-flash-preview');
 
       const coachCandidates = getCandidateModelsForRequest({ purpose: 'coach' }, cfg);
       expect(coachCandidates[0]).toBe('gemini-flash-lite-latest');
-      expect(coachCandidates).toContain('gemini-3-flash-preview');
+      expect(coachCandidates).toContain('gemini-3.5-flash-lite');
+      expect(coachCandidates).toContain('gemini-3.1-flash-lite');
+      expect(coachCandidates).not.toContain('gemini-3-flash-preview');
 
       const simplifyCandidates = getCandidateModelsForRequest({ purpose: 'simplify' }, cfg);
       expect(simplifyCandidates[0]).toBe('gemini-3.5-flash-lite');
@@ -115,8 +119,9 @@ describe('AIGateway', () => {
       expect(new Set(candidates).size).toBe(candidates.length);
     });
 
-    it('excludes paid Pro, image/TTS, and dead/503 models from default chains', () => {
+    it('excludes paid Pro, non-lite Flash, image/TTS, and dead/503 models from default chains', () => {
       const excludedModels = [
+        'gemini-3-flash-preview',
         'gemini-3.1-pro-preview',
         'gemini-pro-latest',
         'gemini-2.5-pro',

@@ -1,4 +1,11 @@
 import { supabase } from './supabase';
+import {
+  getLocalAiConfig,
+  tryLocalCoachChat,
+  tryLocalQuiz,
+  tryLocalReflection,
+  tryLocalSimplify,
+} from './localAi';
 import type {
   BillingCycle,
   BillingPlansResponse,
@@ -395,6 +402,26 @@ export async function deletePdfPages(bookId: string): Promise<void> {
   }
 }
 
+async function runWithLocalAiFirst<T>(
+  tryLocal: () => Promise<T | null>,
+  runCloud: () => Promise<T>,
+): Promise<T> {
+  const localCfg = getLocalAiConfig();
+  if (localCfg.enabled) {
+    const localResult = await tryLocal().catch(() => null);
+    if (localResult !== null) {
+      return localResult;
+    }
+    if (!localCfg.fallbackToCloud) {
+      throw new ApiRequestError(
+        'Local AI is unavailable on this device. Enable Cloud fallback or verify your local AI setup in Profile.',
+        { status: 503, code: 'LOCAL_AI_UNAVAILABLE' },
+      );
+    }
+  }
+  return runCloud();
+}
+
 export async function generateQuiz(
   segmentText: string,
   readingLevel: string,
@@ -402,52 +429,67 @@ export async function generateQuiz(
   secondsRead?: number,
   wordCount?: number,
   complexity?: number
-): Promise<{ questions: Question[]; complexityIndex?: number }> {
-  let response: Response;
-  try {
-    response = await fetch(`${getBaseUrl()}/api/quiz/generate`, {
-      method: 'POST',
-      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ segmentText, readingLevel, comprehensionScore, secondsRead, wordCount, complexity }),
-    });
-  } catch {
-    throw new ApiRequestError('Network request failed', { status: 0, code: 'NETWORK_ERROR' });
-  }
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to generate quiz');
-  }
-  return response.json();
+): Promise<{ questions: Question[]; complexityIndex?: number; aiSource?: 'local' | 'cloud'; localBackend?: string }> {
+  return runWithLocalAiFirst(
+    () => tryLocalQuiz(segmentText, readingLevel),
+    async () => {
+      let response: Response;
+      try {
+        response = await fetch(`${getBaseUrl()}/api/quiz/generate`, {
+          method: 'POST',
+          headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ segmentText, readingLevel, comprehensionScore, secondsRead, wordCount, complexity }),
+        });
+      } catch {
+        throw new ApiRequestError('Network request failed', { status: 0, code: 'NETWORK_ERROR' });
+      }
+      if (!response.ok) {
+        throw await buildApiError(response, 'Failed to generate quiz');
+      }
+      return response.json();
+    },
+  );
 }
 
 export async function evaluateReflection(
   answer: string,
   questionPrompt: string,
   segmentText: string
-): Promise<{ score: number; feedback: string }> {
-  const response = await fetch(`${getBaseUrl()}/api/quiz/reflection`, {
-    method: 'POST',
-    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ answer, questionPrompt, segmentText }),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to evaluate reflection');
-  }
-  return response.json();
+): Promise<{ score: number; feedback: string; aiSource?: 'local' | 'cloud'; localBackend?: string }> {
+  return runWithLocalAiFirst(
+    () => tryLocalReflection(answer, questionPrompt, segmentText),
+    async () => {
+      const response = await fetch(`${getBaseUrl()}/api/quiz/reflection`, {
+        method: 'POST',
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ answer, questionPrompt, segmentText }),
+      });
+      if (!response.ok) {
+        throw await buildApiError(response, 'Failed to evaluate reflection');
+      }
+      return response.json();
+    },
+  );
 }
 
 export async function simplifyText(
   segmentText: string,
   targetLevel: string,
-): Promise<{ text: string }> {
-  const response = await fetch(`${getBaseUrl()}/api/simplify`, {
-    method: 'POST',
-    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ segmentText, targetLevel }),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to simplify text');
-  }
-  return response.json();
+): Promise<{ text: string; aiSource?: 'local' | 'cloud'; localBackend?: string }> {
+  return runWithLocalAiFirst(
+    () => tryLocalSimplify(segmentText, targetLevel),
+    async () => {
+      const response = await fetch(`${getBaseUrl()}/api/simplify`, {
+        method: 'POST',
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ segmentText, targetLevel }),
+      });
+      if (!response.ok) {
+        throw await buildApiError(response, 'Failed to simplify text');
+      }
+      return response.json();
+    },
+  );
 }
 
 
@@ -473,18 +515,25 @@ export interface CoachChatResult {
   intent: string;
   detectedSignal?: string;
   evolved?: boolean;
+  aiSource?: 'local' | 'cloud';
+  localBackend?: string;
 }
 
 export async function chatWithCoach(payload: CoachChatPayload): Promise<CoachChatResult> {
-  const response = await fetch(`${getBaseUrl()}/api/coach/chat`, {
-    method: 'POST',
-    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }, payload.userId),
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to reach ReadWell Coach');
-  }
-  return response.json();
+  return runWithLocalAiFirst(
+    () => tryLocalCoachChat(payload),
+    async () => {
+      const response = await fetch(`${getBaseUrl()}/api/coach/chat`, {
+        method: 'POST',
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }, payload.userId),
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        throw await buildApiError(response, 'Failed to reach ReadWell Coach');
+      }
+      return response.json();
+    },
+  );
 }
 
 export async function fetchCoachProfile(userId: string) {

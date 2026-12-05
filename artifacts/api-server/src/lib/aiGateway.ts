@@ -134,7 +134,6 @@ export const DEFAULT_GEMINI_MODELS = {
   lite: 'gemini-flash-lite-latest',
   fallbackChain: [
     'gemini-flash-lite-latest',
-    'gemini-3-flash-preview',
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
   ] as const,
@@ -171,11 +170,11 @@ export function getCandidateModelsForRequest(
   if (req.model?.trim()) {
     primaryCandidates = [req.model.trim()];
   } else if (req.purpose === 'simplify' || req.purpose === 'reflection') {
-    primaryCandidates = [config.lite, 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', config.quiz];
+    primaryCandidates = [config.lite, 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
   } else if (req.purpose === 'coach') {
-    primaryCandidates = [config.coach, 'gemini-flash-lite-latest', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+    primaryCandidates = [config.coach, 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
   } else {
-    primaryCandidates = [config.quiz, 'gemini-flash-lite-latest', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+    primaryCandidates = [config.quiz, 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
   }
 
   return Array.from(

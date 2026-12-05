@@ -178,6 +178,20 @@ export function UpgradeModal() {
             <Feather name="arrow-right" size={16} color="#1F1C18" />
           </TouchableOpacity>
 
+          <TouchableOpacity
+            testID="upgrade-modal-local-ai-cta"
+            onPress={() => {
+              closeUpgradeModal();
+              router.push('/(tabs)/profile?openLocalAi=1' as any);
+            }}
+            style={styles.laterBtn}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.laterText, { color: colors.sageDeep }]}>
+              Try Local On-Device AI First (Free)
+            </Text>
+          </TouchableOpacity>
+
           <TouchableOpacity onPress={closeUpgradeModal} style={styles.laterBtn}>
             <Text style={[styles.laterText, { color: colors.mutedForeground }]}>
               Continue on Free plan
