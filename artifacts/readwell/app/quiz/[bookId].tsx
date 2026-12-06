@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -99,36 +99,44 @@ export default function QuizScreen() {
   const [freeText, setFreeText] = useState('');
   const [reflectionFeedback, setReflectionFeedback] = useState('');
   const [slideAnim] = useState(new Animated.Value(0));
+  const loadedQuizKeyRef = useRef<string | null>(null);
 
   const segment = book?.segments[segmentIndex];
   const segmentText = segment?.paragraphs.join('\n\n') ?? '';
 
   useEffect(() => {
     if (!book) return;
-    const segment = book.segments[segmentIndex];
-    if (!segment) return;
+    const targetSegment = book.segments[segmentIndex];
+    if (!targetSegment) return;
+
+    const loadKey = `${book.id}:${segmentIndex}:${retryNonce}`;
+    if (loadedQuizKeyRef.current === loadKey) return;
 
     // Check if quiz is already cached
-    if (segment.quiz) {
-      setQuiz(segment.quiz);
+    if (
+      targetSegment.quiz &&
+      Array.isArray(targetSegment.quiz.questions) &&
+      targetSegment.quiz.questions.length > 0
+    ) {
+      loadedQuizKeyRef.current = loadKey;
+      setQuiz(targetSegment.quiz);
       setQuizAiSource(null);
-      setAnswers(new Array(segment.quiz.questions.length).fill(null));
+      setAnswers(new Array(targetSegment.quiz.questions.length).fill(null));
       setLoading(false);
       return;
     }
 
     // Generate quiz
-    const segmentText = segment.paragraphs.join('\n\n');
+    const text = targetSegment.paragraphs.join('\n\n');
 
     // Guard against garbled OCR text before hitting the API
-    if (isTextQualityTooLow(segmentText)) {
+    if (isTextQualityTooLow(text)) {
+      loadedQuizKeyRef.current = loadKey;
       setLoadError('Text quality too low to generate a useful quiz for this section. The scanned text may be too garbled or short.');
       setLoadErrorCode('TEXT_TOO_SHORT');
       setLoading(false);
       return;
     }
-
-
 
     let cancelled = false;
 
@@ -136,13 +144,14 @@ export default function QuizScreen() {
     const comprehensionScore = profile.comprehensionScore ?? 0;
     const complexity = book.complexityIndex || 1.0;
 
-    generateQuiz(segmentText, profile.readingLevel ?? 'intermediate', comprehensionScore, secondsRead, wordCount, complexity)
+    generateQuiz(text, profile.readingLevel ?? 'intermediate', comprehensionScore, secondsRead, wordCount, complexity)
       .then(data => {
         if (cancelled) return;
         const q: Quiz = {
           questions: data.questions,
           complexityIndex: data.complexityIndex,
         };
+        loadedQuizKeyRef.current = loadKey;
         setQuiz(q);
         setQuizAiSource(data.aiSource ?? 'cloud');
         setAnswers(new Array(data.questions.length).fill(null));
@@ -170,6 +179,153 @@ export default function QuizScreen() {
       cancelled = true;
     };
   }, [book, segmentIndex, bookId, profile.readingLevel, retryNonce]);
+
+  const questions = Array.isArray(quiz?.questions) ? quiz.questions : [];
+  const totalQ = questions.length;
+  const safeCurrentQ = totalQ > 0 ? Math.min(currentQ, totalQ - 1) : 0;
+  const question = totalQ > 0 ? questions[safeCurrentQ] : undefined;
+  const currentAnswer = answers[safeCurrentQ] ?? null;
+  const isLast = totalQ > 0 && safeCurrentQ === totalQ - 1;
+  const isCorrect = Boolean(question && !question.isOpenEnded && currentAnswer === question.correctIndex);
+  const canReveal = Boolean(
+    question && (question.isOpenEnded ? freeText.trim().length > 0 : currentAnswer !== null),
+  );
+
+  const handleSelectOption = (idx: number) => {
+    if (revealed || !question) return;
+    const newAnswers = [...answers];
+    newAnswers[safeCurrentQ] = idx;
+    setAnswers(newAnswers);
+  };
+
+  const handleReveal = () => {
+    if (!question) return;
+    if (question.isOpenEnded) {
+      if (!freeText.trim()) return;
+      const newAnswers = [...answers];
+      newAnswers[safeCurrentQ] = freeText;
+      setAnswers(newAnswers);
+
+      setReflectionFeedback('Evaluating your reflection...');
+      evaluateReflection(freeText, question.prompt, segmentText)
+        .then(res => setReflectionFeedback(res.feedback))
+        .catch(() => setReflectionFeedback('Reflection recorded. There\'s no wrong answer here — it\'s about engaging with the text.'));
+    }
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+    setRevealed(true);
+  };
+
+  const handleNext = () => {
+    if (!book || !quiz || !question) return;
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+
+    if (isLast) {
+      // Calculate score
+      let score = 0;
+      questions.forEach((q, i) => {
+        if (!q.isOpenEnded) {
+          if (answers[i] === q.correctIndex) {
+            score++;
+          } else if (typeof answers[i] === 'number') {
+            // Queue missed questions for spaced repetition review
+            addMissedQuestion(book.id, book.title, q, answers[i] as number, currentUserId).catch(console.warn);
+          }
+        }
+      });
+
+      const minutesRead = calculateReadingMinutes(secondsRead);
+      const todayMinutes = getTodayActivity()?.minutesRead ?? 0;
+      const willMeetGoal =
+        todayMinutes < profile.dailyGoalMinutes &&
+        todayMinutes + minutesRead >= profile.dailyGoalMinutes;
+      const isBookFinished = segmentIndex + 1 >= book.segments.length;
+      const mcqCount = questions.filter((q) => !q.isOpenEnded).length;
+      const xpEarned = calculateSessionXp(
+        minutesRead,
+        score,
+        mcqCount,
+        willMeetGoal,
+        isBookFinished,
+      );
+
+      const breakdown = questions
+        .map((q, i) => `${q.type}:${q.isOpenEnded ? 1 : answers[i] === q.correctIndex ? 1 : 0}`)
+        .join(',');
+
+      router.replace({
+        pathname: '/session-summary/[bookId]',
+        params: {
+          bookId: book.id,
+          segmentIndex: String(segmentIndex),
+          score: String(score),
+          total: String(totalQ),
+          xpEarned: String(xpEarned),
+          secondsRead: String(secondsRead),
+          complexityIndex: String(quiz.complexityIndex || 1.0),
+          breakdown,
+        },
+      });
+      return;
+    }
+
+    // Animate to next question
+    const useNative = Platform.OS !== 'web';
+    Animated.sequence([
+      Animated.timing(slideAnim, { toValue: -1, duration: 150, useNativeDriver: useNative }),
+      Animated.timing(slideAnim, { toValue: 1, duration: 0, useNativeDriver: useNative }),
+      Animated.timing(slideAnim, { toValue: 0, duration: 200, useNativeDriver: useNative }),
+    ]).start();
+
+    setCurrentQ(q => q + 1);
+    setRevealed(false);
+    setFreeText('');
+    setReflectionFeedback('');
+  };
+
+  // Must stay above all early returns so React hook order never changes between loading and loaded renders.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (!book || !quiz || !question || loading || Boolean(loadError)) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase() || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+
+      if (!revealed && !question.isOpenEnded && Array.isArray(question.options)) {
+        const key = e.key.toLowerCase();
+        const optionMap: Record<string, number> = {
+          '1': 0, '2': 1, '3': 2, '4': 3,
+          a: 0, b: 1, c: 2, d: 3,
+        };
+        if (key in optionMap && optionMap[key] < question.options.length) {
+          e.preventDefault();
+          handleSelectOption(optionMap[key]);
+          return;
+        }
+      }
+
+      if (e.key === 'Enter') {
+        if (!revealed && canReveal) {
+          e.preventDefault();
+          handleReveal();
+        } else if (revealed) {
+          e.preventDefault();
+          handleNext();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   if (!book) {
     return (
@@ -226,7 +382,7 @@ export default function QuizScreen() {
     });
   };
 
-  if (loadError || !quiz) {
+  if (loadError || !quiz || !question) {
     const isQualityError = loadError.startsWith('Text quality too low');
     const isRetryableError =
       !isQualityError &&
@@ -275,6 +431,7 @@ export default function QuizScreen() {
         {isRetryableError && (
           <TouchableOpacity
             onPress={() => {
+              loadedQuizKeyRef.current = null;
               setQuiz(null);
               setLoadError('');
               setLoadErrorCode(undefined);
@@ -309,143 +466,6 @@ export default function QuizScreen() {
     );
   }
 
-  const question = quiz.questions[currentQ];
-  const totalQ = quiz.questions.length;
-  const currentAnswer = answers[currentQ];
-  const isLast = currentQ === totalQ - 1;
-
-  const handleSelectOption = (idx: number) => {
-    if (revealed) return;
-    const newAnswers = [...answers];
-    newAnswers[currentQ] = idx;
-    setAnswers(newAnswers);
-  };
-
-  const handleReveal = () => {
-    if (question.isOpenEnded) {
-      if (!freeText.trim()) return;
-      const newAnswers = [...answers];
-      newAnswers[currentQ] = freeText;
-      setAnswers(newAnswers);
-
-      setReflectionFeedback('Evaluating your reflection...');
-      evaluateReflection(freeText, question.prompt, segmentText)
-        .then(res => setReflectionFeedback(res.feedback))
-        .catch(() => setReflectionFeedback('Reflection recorded. There\'s no wrong answer here — it\'s about engaging with the text.'));
-    }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setRevealed(true);
-  };
-
-  const handleNext = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-
-    if (isLast) {
-      // Calculate score
-      let score = 0;
-      quiz.questions.forEach((q, i) => {
-        if (!q.isOpenEnded) {
-          if (answers[i] === q.correctIndex) {
-            score++;
-          } else if (typeof answers[i] === 'number') {
-            // Queue missed questions for spaced repetition review
-            addMissedQuestion(book.id, book.title, q, answers[i] as number, currentUserId).catch(console.warn);
-          }
-        }
-      });
-
-      const minutesRead = calculateReadingMinutes(secondsRead);
-      const todayMinutes = getTodayActivity()?.minutesRead ?? 0;
-      const willMeetGoal =
-        todayMinutes < profile.dailyGoalMinutes &&
-        todayMinutes + minutesRead >= profile.dailyGoalMinutes;
-      const isBookFinished = segmentIndex + 1 >= book.segments.length;
-      const mcqCount = quiz.questions.filter((q) => !q.isOpenEnded).length;
-      const xpEarned = calculateSessionXp(
-        minutesRead,
-        score,
-        mcqCount,
-        willMeetGoal,
-        isBookFinished,
-      );
-
-      const breakdown = quiz.questions
-        .map((q, i) => `${q.type}:${q.isOpenEnded ? 1 : answers[i] === q.correctIndex ? 1 : 0}`)
-        .join(',');
-
-      router.replace({
-        pathname: '/session-summary/[bookId]',
-        params: {
-          bookId: book.id,
-          segmentIndex: String(segmentIndex),
-          score: String(score),
-          total: String(totalQ),
-          xpEarned: String(xpEarned),
-          secondsRead: String(secondsRead),
-          complexityIndex: String(quiz.complexityIndex || 1.0),
-          breakdown,
-        },
-      });
-      return;
-    }
-
-    // Animate to next question
-    const useNative = Platform.OS !== 'web';
-    Animated.sequence([
-      Animated.timing(slideAnim, { toValue: -1, duration: 150, useNativeDriver: useNative }),
-      Animated.timing(slideAnim, { toValue: 1, duration: 0, useNativeDriver: useNative }),
-      Animated.timing(slideAnim, { toValue: 0, duration: 200, useNativeDriver: useNative }),
-    ]).start();
-
-    setCurrentQ(q => q + 1);
-    setRevealed(false);
-    setFreeText('');
-    setReflectionFeedback('');
-  };
-
-  const isCorrect = !question.isOpenEnded && currentAnswer === question.correctIndex;
-  const canReveal = question.isOpenEnded ? freeText.trim().length > 0 : currentAnswer !== null;
-
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    if (!quiz || loading || Boolean(loadError)) return;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName?.toUpperCase() || '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
-        return;
-      }
-
-      if (!revealed && !question.isOpenEnded && Array.isArray(question.options)) {
-        const key = e.key.toLowerCase();
-        const optionMap: Record<string, number> = {
-          '1': 0, '2': 1, '3': 2, '4': 3,
-          a: 0, b: 1, c: 2, d: 3,
-        };
-        if (key in optionMap && optionMap[key] < question.options.length) {
-          e.preventDefault();
-          handleSelectOption(optionMap[key]);
-          return;
-        }
-      }
-
-      if (e.key === 'Enter') {
-        if (!revealed && canReveal) {
-          e.preventDefault();
-          handleReveal();
-        } else if (revealed) {
-          e.preventDefault();
-          handleNext();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
-
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 8;
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom + 12;
 
@@ -476,22 +496,22 @@ export default function QuizScreen() {
           )}
         </View>
         <Text style={[styles.qNum, { color: colors.mutedForeground }]}>
-          {currentQ + 1}/{totalQ}
+          {safeCurrentQ + 1}/{totalQ}
         </Text>
       </View>
 
       {/* Progress dots */}
       <View style={styles.dots}>
-        {quiz.questions.map((_, i) => (
+        {questions.map((_, i) => (
           <View
             key={i}
             style={[
               styles.dot,
               {
                 backgroundColor:
-                  i < currentQ
+                  i < safeCurrentQ
                     ? colors.sageDeep
-                    : i === currentQ
+                    : i === safeCurrentQ
                       ? book.coverColor
                       : colors.muted,
               },
