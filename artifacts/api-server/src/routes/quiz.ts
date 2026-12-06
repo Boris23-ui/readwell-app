@@ -312,7 +312,7 @@ ${truncated}`;
         prompt: extraNote ? `${prompt}\n\n${extraNote}` : prompt,
         systemInstruction,
         responseMimeType: "application/json",
-        maxOutputTokens: 2500,
+        maxOutputTokens: 4096,
       });
 
     let result = await callModel();
@@ -414,7 +414,7 @@ USER'S ANSWER: ${answer}`;
       prompt,
       systemInstruction,
       responseMimeType: "application/json",
-      maxOutputTokens: 400,
+      maxOutputTokens: 1024,
       fallbackFn: () =>
         JSON.stringify({
           score: 2,

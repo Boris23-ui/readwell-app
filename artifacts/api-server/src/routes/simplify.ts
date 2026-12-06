@@ -71,7 +71,7 @@ router.post("/simplify", optionalAuth, async (req: AuthenticatedRequest, res) =>
       prompt,
       systemInstruction,
       responseMimeType: 'application/json',
-      maxOutputTokens: 2500,
+      maxOutputTokens: 4096,
       fallbackFn: () => JSON.stringify({
         text: "This section has been marked for simplification. The AI simplification service is temporarily unavailable — please try again in a few minutes, or continue reading the original text.",
       }),

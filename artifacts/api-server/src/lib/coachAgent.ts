@@ -523,7 +523,7 @@ Coach:`;
       cacheTtlMs: 0, // Never cache chat responses
       prompt,
       systemInstruction,
-      maxOutputTokens: 800, // Leaves room for reasoning/thinking tokens while still producing concise <120 word replies
+      maxOutputTokens: 1500, // Leaves ample room for Pro reasoning/thinking tokens while still producing concise <120 word replies
       temperature: 0.85,
       fallbackFn: () => {
         if (bookContext?.segmentText) {

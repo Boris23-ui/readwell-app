@@ -82,32 +82,16 @@ describe('AIGateway', () => {
   });
 
   describe('getCandidateModelsForRequest', () => {
-    const cfg = resolveModelConfig({
-      GEMINI_MODEL: 'gemini-flash-lite-latest',
-      GEMINI_AGENT_MODEL: 'gemini-flash-lite-latest',
-      GEMINI_LITE_MODEL: 'gemini-3.5-flash-lite',
-    });
+    const cfg = resolveModelConfig({});
 
-    it('routes quiz, coach, simplify, reflection, and comprehension strictly to lowest-cost Flash-Lite models', () => {
-      const quizCandidates = getCandidateModelsForRequest({ purpose: 'quiz' }, cfg);
-      expect(quizCandidates[0]).toBe('gemini-flash-lite-latest');
-      expect(quizCandidates).toContain('gemini-3.5-flash-lite');
-      expect(quizCandidates).toContain('gemini-3.1-flash-lite');
-      expect(quizCandidates).not.toContain('gemini-3-flash-preview');
-
-      const coachCandidates = getCandidateModelsForRequest({ purpose: 'coach' }, cfg);
-      expect(coachCandidates[0]).toBe('gemini-flash-lite-latest');
-      expect(coachCandidates).toContain('gemini-3.5-flash-lite');
-      expect(coachCandidates).toContain('gemini-3.1-flash-lite');
-      expect(coachCandidates).not.toContain('gemini-3-flash-preview');
-
-      const simplifyCandidates = getCandidateModelsForRequest({ purpose: 'simplify' }, cfg);
-      expect(simplifyCandidates[0]).toBe('gemini-3.5-flash-lite');
-      expect(simplifyCandidates[1]).toBe('gemini-flash-lite-latest');
-
-      const reflectionCandidates = getCandidateModelsForRequest({ purpose: 'reflection' }, cfg);
-      expect(reflectionCandidates[0]).toBe('gemini-3.5-flash-lite');
-      expect(reflectionCandidates[1]).toBe('gemini-flash-lite-latest');
+    it('routes quiz, coach, simplify, reflection, and comprehension to gemini-3.1-pro-preview primary with Flash-Lite failover', () => {
+      for (const purpose of ['quiz', 'coach', 'simplify', 'reflection', 'comprehension'] as const) {
+        const list = getCandidateModelsForRequest({ purpose }, cfg);
+        expect(list[0]).toBe('gemini-3.1-pro-preview');
+        expect(list[1]).toBe('gemini-flash-lite-latest');
+        expect(list).toContain('gemini-3.5-flash-lite');
+        expect(list).toContain('gemini-3.1-flash-lite');
+      }
     });
 
     it('puts explicit req.model override first and deduplicates fallbacks', () => {
@@ -119,10 +103,9 @@ describe('AIGateway', () => {
       expect(new Set(candidates).size).toBe(candidates.length);
     });
 
-    it('excludes paid Pro, non-lite Flash, image/TTS, and dead/503 models from default chains', () => {
+    it('excludes image/TTS and deprecated/503 models from default chains', () => {
       const excludedModels = [
         'gemini-3-flash-preview',
-        'gemini-3.1-pro-preview',
         'gemini-pro-latest',
         'gemini-2.5-pro',
         'gemini-3.5-flash',

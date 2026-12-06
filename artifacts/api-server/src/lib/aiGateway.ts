@@ -116,7 +116,7 @@ const DEFAULT_TTL: Record<AIPurpose, number> = {
   coach: 0,                        // never cache chat responses
 };
 
-const GEMINI_TIMEOUT_MS = 20_000;
+const GEMINI_TIMEOUT_MS = 35_000;
 const MODEL_COOLDOWN_MS = 5 * 60 * 1000;
 
 export interface AIModelConfig {
@@ -129,9 +129,9 @@ export interface AIModelConfig {
 
 export const DEFAULT_GEMINI_MODELS = {
   textOnly: true,
-  quiz: 'gemini-flash-lite-latest',
-  coach: 'gemini-flash-lite-latest',
-  lite: 'gemini-flash-lite-latest',
+  quiz: 'gemini-3.1-pro-preview',
+  coach: 'gemini-3.1-pro-preview',
+  lite: 'gemini-3.1-pro-preview',
   fallbackChain: [
     'gemini-flash-lite-latest',
     'gemini-3.5-flash-lite',
