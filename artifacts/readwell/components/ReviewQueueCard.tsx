@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, LayoutAnimation } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, LayoutAnimation, Image } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -9,6 +9,7 @@ import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { getDueReviews, ReviewItem, processReviewResult } from '@/utils/reviewQueue';
 import { FlashcardDeckModal } from './FlashcardDeckModal';
+import { APP_ART } from '@/constants/appArt';
 
 export function ReviewQueueCard() {
   const colors = useColors();
@@ -84,8 +85,10 @@ export function ReviewQueueCard() {
       ]}
     >
       <View style={styles.header}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Feather name="refresh-cw" size={16} color={colors.honeyDeep} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ width: 28, height: 28, borderRadius: 8, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, backgroundColor: '#FFFDF8' }}>
+            <Image source={APP_ART.flashcards} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          </View>
           <Text style={[styles.title, { color: colors.foreground }]}>
             {items.length > 0 ? 'Spaced Repetition Review' : 'Concept Flashcards'}
           </Text>

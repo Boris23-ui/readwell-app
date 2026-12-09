@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, Layout, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,6 +44,7 @@ import {
   type UploadProgress,
 } from '@/utils/api';
 import { showAlert } from '@/utils/alert';
+import { APP_ART } from '@/constants/appArt';
 
 // Mobile-only import — resolved at runtime so web bundle is not affected
 let DocumentPicker: typeof import('expo-document-picker') | null = null;
@@ -187,17 +189,20 @@ function WebDropZone({
           {/* @ts-ignore */}
           <div
             style={{
-              width: 64,
-              height: 64,
-              borderRadius: 32,
-              backgroundColor: colors.muted,
+              width: 72,
+              height: 72,
+              borderRadius: 20,
+              backgroundColor: '#FFFDF8',
+              border: `1px solid ${colors.border}`,
+              overflow: 'hidden',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: 4,
+              boxShadow: '0 8px 20px rgba(90, 70, 40, 0.10)',
             }}
           >
-            <Feather name="upload" size={26} color={colors.mutedForeground} />
+            <Image source={APP_ART.importDoc} style={{ width: 72, height: 72 }} resizeMode="cover" />
           </div>
           {/* @ts-ignore */}
           <span

@@ -8,6 +8,7 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -15,6 +16,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { APP_ART } from '@/constants/appArt';
 import { useAuth } from '@/context/AuthContext';
 import { UserProfile } from '@/types';
 
@@ -114,10 +116,10 @@ export default function Onboarding() {
               <View
                 style={[
                   styles.logoCircle,
-                  { backgroundColor: `${colors.primary}18`, borderColor: `${colors.primary}66` },
+                  { backgroundColor: '#FFFDF8', borderColor: `${colors.primary}55`, overflow: 'hidden' },
                 ]}
               >
-                <Feather name="book-open" size={38} color={colors.primary} />
+                <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               </View>
               <Text style={[styles.heroTitle, { color: colors.foreground }]}>
                 Read<Text style={{ color: colors.primary }}>Well</Text>

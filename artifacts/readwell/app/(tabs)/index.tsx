@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Platform,
   useWindowDimensions,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -22,6 +23,7 @@ import { BookCard } from '@/components/BookCard';
 import { OwlMascot } from '@/components/OwlMascot';
 import { WhileYouWereAwayCard } from '@/components/WhileYouWereAwayCard';
 import { ReviewQueueCard } from '@/components/ReviewQueueCard';
+import { APP_ART } from '@/constants/appArt';
 import { getXpProgressInLevel } from '@/utils/xp';
 import {
   createStarterBook,
@@ -276,11 +278,25 @@ export default function HomeScreen() {
             },
           ]}
         >
-          <Feather
-            name="zap"
-            size={20}
-            color={(profile?.streakCurrent ?? 0) > 0 ? colors.terracotta : colors.mutedForeground}
-          />
+          <View
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 11,
+              overflow: 'hidden',
+              backgroundColor: '#FFFDF8',
+              borderWidth: 1,
+              borderColor:
+                (profile?.streakCurrent ?? 0) > 0 ? `${colors.terracotta}55` : colors.border,
+              opacity: (profile?.streakCurrent ?? 0) > 0 ? 1 : 0.72,
+            }}
+          >
+            <Image
+              source={APP_ART.streak}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+            />
+          </View>
           <Text style={[styles.statBigNum, { color: colors.foreground }]}>
             {profile?.streakCurrent ?? 0}
           </Text>

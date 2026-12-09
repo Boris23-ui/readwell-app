@@ -9,6 +9,7 @@ import {
   Platform,
   ActivityIndicator,
   ScrollView,
+  Image,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
@@ -17,6 +18,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { showAlert } from '@/utils/alert';
 import { supabase } from '@/utils/supabase';
+import { APP_ART } from '@/constants/appArt';
 
 function GoogleIcon({ size = 20 }: { size?: number }) {
   return (
@@ -211,8 +213,8 @@ export default function LoginScreen() {
 
           {/* Header */}
           <View style={styles.header}>
-            <View style={[styles.logoBadge, { backgroundColor: `${colors.terracotta}18` }]}>
-              <Feather name="book-open" size={26} color={colors.terracotta} />
+            <View style={[styles.logoBadge, { backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }]}>
+              <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
             </View>
             <Text style={[styles.title, { color: colors.foreground }]}>
               Read<Text style={{ color: colors.terracotta }}>Well</Text>
