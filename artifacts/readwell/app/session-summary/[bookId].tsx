@@ -71,19 +71,18 @@ export default function SessionSummaryScreen() {
     xpEarned > 0 ? xpEarned : wasSkipped ? fallbackSkippedXp : 0;
 
   const [newBadges, setNewBadges] = useState<BadgeKey[]>([]);
-  const [sessionSaved, setSessionSaved] = useState(false);
+  const sessionSavedRef = useRef(false);
   const [showStreak, setShowStreak] = useState(false);
-
 
   const xpAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!book || sessionSaved) return;
+    if (!book || sessionSavedRef.current) return;
+    sessionSavedRef.current = true;
 
     const save = async () => {
-      setSessionSaved(true);
 
       const nextIndex = segmentIndex + 1;
       const isLastSegment = nextIndex >= (book.segments.length ?? 0);
@@ -148,8 +147,10 @@ export default function SessionSummaryScreen() {
       useNativeDriver: false,
     }).start();
 
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-  }, [book, sessionSaved]);
+    if (Platform.OS !== 'web') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+  }, [book]);
 
   if (!book) {
     return (

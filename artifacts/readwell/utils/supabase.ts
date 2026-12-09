@@ -2,17 +2,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl =
-  process.env.EXPO_PUBLIC_SUPABASE_URL ||
-  process.env.SUPABASE_URL ||
-  '';
+function cleanEnv(value?: string): string {
+  return (value || '').trim().replace(/^["'<]+|["'>]+$/g, '');
+}
 
-const supabaseAnonKey =
+const supabaseUrl = cleanEnv(
+  process.env.EXPO_PUBLIC_SUPABASE_URL ||
+  process.env.SUPABASE_URL,
+);
+
+const supabaseAnonKey = cleanEnv(
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
   process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   process.env.SUPABASE_PUBLISHABLE_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  '';
+  process.env.SUPABASE_ANON_KEY,
+);
 
 export const isSupabaseConfigured = () => {
   return Boolean(supabaseUrl && supabaseAnonKey && !supabaseUrl.includes('placeholder'));

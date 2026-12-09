@@ -66,8 +66,14 @@ export default function HomeScreen() {
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 10;
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom;
 
+  const triggerHaptic = (style: Haptics.ImpactFeedbackStyle = Haptics.ImpactFeedbackStyle.Medium) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(style).catch(() => {});
+    }
+  };
+
   const handleStartStarterBook = async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    triggerHaptic();
     const existing = books.find((b) => b.id === STARTER_BOOK_ID);
     if (existing) {
       router.push(`/reader/${existing.id}`);
@@ -79,7 +85,7 @@ export default function HomeScreen() {
   };
 
   const handleOpenStarterPick = async (starterBook: Book) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    triggerHaptic();
     const existing = books.find((b) => b.id === starterBook.id);
     if (existing) {
       router.push(`/reader/${existing.id}`);
@@ -123,7 +129,7 @@ export default function HomeScreen() {
             <View style={[styles.emptyCtaRow, isCompact && styles.emptyCtaColumn]}>
               <TouchableOpacity
                 onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  triggerHaptic();
                   router.push('/import');
                 }}
                 style={[styles.primaryCta, isCompact && styles.ctaFullWidth, { backgroundColor: colors.honey }]}

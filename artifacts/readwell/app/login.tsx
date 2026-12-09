@@ -16,6 +16,7 @@ import { Feather } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { showAlert } from '@/utils/alert';
+import { supabase } from '@/utils/supabase';
 
 function GoogleIcon({ size = 20 }: { size?: number }) {
   return (
@@ -65,11 +66,13 @@ export default function LoginScreen() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [isLogin, setIsLogin] = useState(!initialIsSignup);
   const [showEmailForm, setShowEmailForm] = useState(initialIsSignup);
   const [isAppleLoading, setIsAppleLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [isGuestLoading, setIsGuestLoading] = useState(false);
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
   const router = useRouter();
@@ -91,7 +94,11 @@ export default function LoginScreen() {
       router.replace(safeRedirect as any);
     } catch (error: any) {
       console.error('Apple Auth Error:', error);
-      await showAlert('Apple Sign-In Error', error.message || 'Unable to sign in with Apple. Please try again.');
+      const raw = String(error?.message || '');
+      const friendly = /provider|not enabled|unsupported/i.test(raw)
+        ? "Apple Sign-In isn't enabled on this server yet. Use Email & Password or Guest Reader below."
+        : raw || 'Unable to sign in with Apple. Please try again.';
+      await showAlert('Apple Sign-In', friendly);
     } finally {
       setIsAppleLoading(false);
     }
@@ -104,15 +111,45 @@ export default function LoginScreen() {
       router.replace(safeRedirect as any);
     } catch (error: any) {
       console.error('Google Auth Error:', error);
-      await showAlert('Google Sign-In Error', error.message || 'Unable to sign in with Google. Please try again.');
+      const raw = String(error?.message || '');
+      const friendly = /provider|not enabled|unsupported/i.test(raw)
+        ? "Google Sign-In isn't enabled on this server yet. Use Email & Password or Guest Reader below."
+        : raw || 'Unable to sign in with Google. Please try again.';
+      await showAlert('Google Sign-In', friendly);
     } finally {
       setIsGoogleLoading(false);
     }
   };
 
+  const handleForgotPassword = async () => {
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      await showAlert('Enter Your Email', 'Type your account email address above first, then tap Forgot Password.');
+      return;
+    }
+    setIsResettingPassword(true);
+    try {
+      const redirectTo =
+        Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
+          ? `${window.location.origin}/login`
+          : undefined;
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmed, redirectTo ? { redirectTo } : undefined);
+      if (error) throw error;
+      setConfirmationMessage(`Password reset link sent to ${trimmed}. Check your inbox to set a new password.`);
+    } catch (error: any) {
+      await showAlert('Password Reset', error?.message || 'Unable to send a reset email right now.');
+    } finally {
+      setIsResettingPassword(false);
+    }
+  };
+
   const handleEmailAuth = async () => {
-    if (!email || !password) {
-      await showAlert('Missing Fields', 'Please enter both email and password');
+    if (!email.trim() || !password) {
+      await showAlert('Missing Fields', 'Please enter both email and password.');
+      return;
+    }
+    if (!isLogin && password.length < 6) {
+      await showAlert('Password Too Short', 'Please choose a password with at least 6 characters.');
       return;
     }
 
@@ -276,20 +313,45 @@ export default function LoginScreen() {
                 keyboardType="email-address"
               />
 
-              <TextInput
-                testID="login-password-input"
-                style={[
-                  styles.input,
-                  { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
-                ]}
-                placeholder="Password"
-                placeholderTextColor={colors.mutedForeground}
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                returnKeyType="go"
-                onSubmitEditing={handleEmailAuth}
-              />
+              <View style={styles.passwordWrap}>
+                <TextInput
+                  testID="login-password-input"
+                  style={[
+                    styles.input,
+                    styles.passwordInput,
+                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                  placeholder={isLogin ? 'Password' : 'Password (min. 6 characters)'}
+                  placeholderTextColor={colors.mutedForeground}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  returnKeyType="go"
+                  onSubmitEditing={handleEmailAuth}
+                />
+                <TouchableOpacity
+                  testID="login-toggle-password"
+                  onPress={() => setShowPassword((v) => !v)}
+                  style={styles.eyeButton}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <Feather name={showPassword ? 'eye-off' : 'eye'} size={17} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              </View>
+
+              {isLogin && (
+                <TouchableOpacity
+                  testID="login-forgot-password-btn"
+                  onPress={handleForgotPassword}
+                  disabled={isResettingPassword}
+                  style={styles.forgotBtn}
+                >
+                  <Text style={[styles.forgotText, { color: colors.mutedForeground }]}>
+                    {isResettingPassword ? 'Sending reset link...' : 'Forgot password?'}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 testID="login-submit-btn"
@@ -502,6 +564,30 @@ const styles = StyleSheet.create({
   },
   emailForm: {
     marginTop: 4,
+  },
+  passwordWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  passwordInput: {
+    marginBottom: 0,
+    paddingRight: 44,
+  },
+  eyeButton: {
+    position: 'absolute',
+    right: 12,
+    padding: 4,
+  },
+  forgotBtn: {
+    alignSelf: 'flex-end',
+    marginTop: -4,
+    marginBottom: 8,
+    paddingVertical: 2,
+  },
+  forgotText: {
+    fontSize: 12.5,
+    fontFamily: 'Inter_500Medium',
   },
   input: {
     borderWidth: 1,
