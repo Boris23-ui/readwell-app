@@ -593,8 +593,8 @@ a {
 }
 
 .feature-icon {
-  width: 60px;
-  height: 60px;
+  width: 64px;
+  height: 64px;
   border-radius: 16px;
   display: flex;
   align-items: center;
@@ -602,7 +602,8 @@ a {
   margin-bottom: var(--space-4);
   position: relative;
   transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-  padding: 3px;
+  padding: 2px;
+  overflow: hidden;
   background: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
 }
@@ -1443,7 +1444,7 @@ a {
     0 0 0 1px rgba(234, 222, 199, 0.2),
     inset 0 0 0 2px rgba(255, 253, 248, 0.08);
   margin: 0 auto;
-  transform: perspective(1000px) rotateY(-4deg) rotateX(2deg);
+  transform: translateZ(0px) rotateY(-4deg) rotateX(2deg);
   transition: transform 0.25s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.3s ease;
   user-select: none;
   cursor: pointer;
@@ -3229,11 +3230,265 @@ a {
   }
 }
 
+/* ========================================================================
+   Spatial 3D Tactile Depth System (Warm Felt & Paper)
+   ======================================================================== */
+
+.hero-visual,
+.features-grid,
+.illustration-break,
+.steps,
+.testimonials-grid,
+.pricing-grid {
+  perspective: 1400px;
+}
+
+/* Tactile 3D Navbar Logo */
+.nav-logo-img {
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease;
+  transform-style: preserve-3d;
+}
+
+.nav-logo:hover .nav-logo-img {
+  transform: perspective(400px) rotateY(-14deg) rotateX(10deg) translateY(-1px) scale(1.08);
+  box-shadow: 4px 6px 14px rgba(90, 70, 40, 0.22);
+}
+
+/* Tactile 3D Button Bevel */
+.btn-primary {
+  box-shadow:
+    0 3px 0 #0C0A08,
+    0 8px 20px rgba(26, 23, 20, 0.16);
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 5px 0 #0C0A08,
+    0 14px 28px rgba(26, 23, 20, 0.22);
+}
+
+.btn-primary:active {
+  transform: translateY(1px);
+  box-shadow:
+    0 1px 0 #0C0A08,
+    0 4px 10px rgba(26, 23, 20, 0.14);
+}
+
+/* Book-Page 3D Scroll Unfold */
+.reveal {
+  opacity: 0;
+  transform: translateY(28px) rotateX(6deg) scale(0.985);
+  transform-origin: 50% 0%;
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal.visible {
+  opacity: 1;
+  transform: translateY(0) rotateX(0deg) scale(1);
+}
+
+/* Hero 3D Spatial Phone Stage */
+.hero-phone-wrapper {
+  transform-style: preserve-3d;
+  perspective: 1300px;
+}
+
+.phone-device {
+  transform-style: preserve-3d;
+  box-shadow:
+    var(--phone-shadow-x, -8px) var(--phone-shadow-y, 28px) 64px -12px rgba(26, 23, 20, 0.44),
+    var(--phone-edge-x, -4px) 6px 0 -1px #2D2722,
+    0 0 0 1px rgba(234, 222, 199, 0.24),
+    inset 0 1px 0 rgba(255, 253, 248, 0.16),
+    inset 0 0 0 2px rgba(255, 253, 248, 0.08);
+  will-change: transform;
+}
+
+.hero-floating-badge {
+  transform-style: preserve-3d;
+  will-change: transform, translate;
+  z-index: 20;
+  translate: 0px 0px 95px;
+  box-shadow:
+    0 18px 36px -8px rgba(45, 36, 24, 0.22),
+    0 4px 10px rgba(45, 36, 24, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: translate 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
+}
+
+.badge-quiz {
+  translate: 0px 0px 110px;
+}
+
+.hero-glow {
+  transform: translateX(-50%) translateZ(-40px);
+}
+
+/* 3D Interactive Feature Cards + Pop-Out Tactile Icons */
+@media (min-width: 1025px) and (hover: hover) {
+  .feature-card {
+    overflow: visible;
+    transform-style: preserve-3d;
+    will-change: transform;
+    transition:
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.3s ease,
+      border-color 0.25s ease,
+      background 0.25s ease;
+  }
+
+  .feature-card::before {
+    border-radius: inherit;
+    transform: translateZ(1px);
+  }
+
+  .feature-card.is-tilting {
+    transition:
+      box-shadow 0.25s ease,
+      border-color 0.25s ease,
+      background 0.25s ease;
+    box-shadow:
+      0 24px 44px -14px rgba(90, 70, 40, 0.18),
+      0 8px 18px -6px rgba(90, 70, 40, 0.10),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  .feature-card .feature-icon {
+    transform-style: preserve-3d;
+    transform: translateZ(20px);
+    transition:
+      transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.35s ease;
+  }
+
+  .feature-card:hover .feature-icon {
+    animation-play-state: paused;
+    transform: translate3d(0, -6px, 46px) scale(1.08);
+    box-shadow:
+      0 18px 28px -8px rgba(90, 70, 40, 0.28),
+      0 6px 12px -4px rgba(207, 109, 77, 0.18);
+  }
+
+  .feature-card .feature-title {
+    transform: translateZ(16px);
+    transition: transform 0.3s ease;
+  }
+
+  .feature-card:hover .feature-title {
+    transform: translateZ(24px);
+  }
+
+  .feature-card .feature-desc {
+    transform: translateZ(8px);
+    transition: transform 0.3s ease;
+  }
+
+  .feature-card:hover .feature-desc {
+    transform: translateZ(14px);
+  }
+
+  /* 3D Editorial Reading Diorama */
+  .illustration-wrapper {
+    transform-style: preserve-3d;
+    will-change: transform;
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .illustration-wrapper.is-tilting {
+    transition: none;
+  }
+
+  .illustration-img {
+    transform: translateZ(0px);
+    transition: box-shadow 0.35s ease;
+  }
+
+  .illustration-wrapper.is-tilting .illustration-img {
+    box-shadow:
+      0 28px 60px -16px rgba(90, 70, 40, 0.22),
+      0 10px 24px -8px rgba(90, 70, 40, 0.12);
+  }
+
+  .overlay-card {
+    transform-style: preserve-3d;
+    box-shadow:
+      0 20px 40px -12px rgba(72, 54, 30, 0.20),
+      0 6px 14px -4px rgba(72, 54, 30, 0.10),
+      inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  }
+
+  .card-comp { --card-z: 48px; }
+  .card-streak { --card-z: 64px; }
+  .card-xp { --card-z: 56px; }
+  .card-progress { --card-z: 40px; }
+
+  @keyframes float-card {
+    0% { transform: translate3d(0, 0, var(--card-z, 40px)); }
+    100% { transform: translate3d(0, -6px, var(--card-z, 40px)); }
+  }
+
+  .overlay-card:hover {
+    transform: translate3d(0, -10px, calc(var(--card-z, 40px) + 18px)) scale(1.03);
+    box-shadow:
+      0 28px 54px -12px rgba(72, 54, 30, 0.28),
+      0 10px 20px -6px rgba(72, 54, 30, 0.14);
+  }
+
+  .overlay-card.is-dragging {
+    transform: translate3d(0, 0, 80px) scale(1.04);
+  }
+
+  /* 3D Pricing, Testimonial & Step Visual Cards */
+  .pricing-card,
+  .testimonial-card,
+  .step-visual {
+    transform-style: preserve-3d;
+    will-change: transform;
+    transition:
+      transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.3s ease,
+      border-color 0.25s ease;
+  }
+
+  .pricing-card.is-tilting,
+  .testimonial-card.is-tilting,
+  .step-visual.is-tilting {
+    transition: box-shadow 0.25s ease, border-color 0.25s ease;
+    box-shadow:
+      0 26px 52px -16px rgba(90, 70, 40, 0.20),
+      0 8px 20px -6px rgba(90, 70, 40, 0.10);
+  }
+
+  .pricing-badge {
+    transform: translateZ(34px);
+  }
+
+  .pricing-price {
+    transform: translateZ(20px);
+  }
+
+  .pricing-card .btn {
+    transform: translateZ(22px);
+  }
+
+  .testimonial-author {
+    transform: translateZ(18px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .reveal,
+  .reveal.visible {
+    transform: none !important;
   }
 }

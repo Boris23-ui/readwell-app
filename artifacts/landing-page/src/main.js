@@ -199,47 +199,153 @@ if (scrollProgressBar) {
   );
 }
 
-// ─── 2. Hero Phone 3D Tilt with Glare (Desktop hover devices only) ───
+// ─── 2. Hero Phone 3D Spatial Stage with Spring Lerp, Glare & Floating Badge Depth ───
 const heroPhoneWrapper = document.getElementById('hero-phone-card');
 const phoneDevice = document.getElementById('phone-device');
 const heroPhoneGlare = document.getElementById('hero-phone-glare');
+const badgeStreak = document.getElementById('badge-streak');
+const badgeQuiz = document.getElementById('badge-quiz');
 const desktopHoverQuery = window.matchMedia('(min-width: 1025px) and (hover: hover)');
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function canUse3D() {
+  return desktopHoverQuery.matches && !reducedMotionQuery.matches;
+}
 
 if (heroPhoneWrapper && phoneDevice) {
+  let targetRotX = 2;
+  let targetRotY = -4;
+  let targetScale = 1;
+  let curRotX = 2;
+  let curRotY = -4;
+  let curScale = 1;
+  let rafId = null;
+
+  const renderHero3D = () => {
+    curRotX += (targetRotX - curRotX) * 0.12;
+    curRotY += (targetRotY - curRotY) * 0.12;
+    curScale += (targetScale - curScale) * 0.12;
+
+    phoneDevice.style.transform = `translateZ(0px) rotateX(${curRotX.toFixed(2)}deg) rotateY(${curRotY.toFixed(2)}deg) scale3d(${curScale.toFixed(3)}, ${curScale.toFixed(3)}, ${curScale.toFixed(3)})`;
+    phoneDevice.style.setProperty('--phone-shadow-x', `${(-curRotY * 2.2).toFixed(1)}px`);
+    phoneDevice.style.setProperty('--phone-shadow-y', `${(26 + curRotX * 1.8).toFixed(1)}px`);
+    phoneDevice.style.setProperty('--phone-edge-x', `${(-curRotY * 0.85).toFixed(1)}px`);
+
+    if (badgeStreak) {
+      badgeStreak.style.translate = `${(curRotY * 2.0).toFixed(1)}px ${(-curRotX * 1.5).toFixed(1)}px 95px`;
+    }
+    if (badgeQuiz) {
+      badgeQuiz.style.translate = `${(curRotY * 2.4).toFixed(1)}px ${(-curRotX * 1.8).toFixed(1)}px 110px`;
+    }
+
+    const settled =
+      Math.abs(targetRotX - curRotX) < 0.03 &&
+      Math.abs(targetRotY - curRotY) < 0.03 &&
+      Math.abs(targetScale - curScale) < 0.002;
+
+    if (!settled) {
+      rafId = requestAnimationFrame(renderHero3D);
+    } else {
+      rafId = null;
+    }
+  };
+
+  const kickHero3D = () => {
+    if (!rafId && canUse3D()) {
+      rafId = requestAnimationFrame(renderHero3D);
+    }
+  };
+
   heroPhoneWrapper.addEventListener('mousemove', (e) => {
-    if (!desktopHoverQuery.matches) return;
+    if (!canUse3D()) return;
     const rect = heroPhoneWrapper.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
+    const normX = (x / rect.width - 0.5) * 2;
+    const normY = (y / rect.height - 0.5) * 2;
 
-    const rotateX = ((y - centerY) / centerY) * -8;
-    const rotateY = ((x - centerX) / centerX) * 8;
-
-    phoneDevice.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`;
+    targetRotX = -normY * 7.5;
+    targetRotY = normX * 8;
+    targetScale = 1.02;
+    kickHero3D();
 
     if (heroPhoneGlare) {
       const glareX = (x / rect.width) * 100;
       const glareY = (y / rect.height) * 100;
-      heroPhoneGlare.style.background = `radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255, 253, 248, 0.35), transparent 60%)`;
+      heroPhoneGlare.style.background = `radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255, 253, 248, 0.38), transparent 58%)`;
     }
   });
 
   heroPhoneWrapper.addEventListener('mouseleave', () => {
-    if (!desktopHoverQuery.matches) {
+    if (!canUse3D()) {
       phoneDevice.style.transform = '';
+      if (badgeStreak) badgeStreak.style.translate = '';
+      if (badgeQuiz) badgeQuiz.style.translate = '';
       return;
     }
-    phoneDevice.style.transform = 'perspective(1000px) rotateY(-4deg) rotateX(2deg) scale3d(1, 1, 1)';
+    targetRotX = 2;
+    targetRotY = -4;
+    targetScale = 1;
+    kickHero3D();
   });
 
   window.addEventListener('resize', () => {
-    if (!desktopHoverQuery.matches) {
+    if (!canUse3D()) {
       phoneDevice.style.transform = '';
+      if (badgeStreak) badgeStreak.style.translate = '';
+      if (badgeQuiz) badgeQuiz.style.translate = '';
     }
   });
 }
+
+// ─── 2.05 Reusable Tactile 3D Card & Diorama Tilt Engine ───
+function attach3DTilt(selector, { maxTilt = 7, scale = 1.02, perspective = 1000, pauseWhen = null } = {}) {
+  const elements = document.querySelectorAll(selector);
+  elements.forEach((el) => {
+    let raf = null;
+    let nextTransform = '';
+
+    el.addEventListener('mousemove', (e) => {
+      if (!canUse3D()) return;
+      if (pauseWhen && pauseWhen(el)) return;
+      const rect = el.getBoundingClientRect();
+      const normX = (e.clientX - rect.left) / rect.width - 0.5;
+      const normY = (e.clientY - rect.top) / rect.height - 0.5;
+      const rotX = (-normY * 2 * maxTilt).toFixed(2);
+      const rotY = (normX * 2 * maxTilt).toFixed(2);
+
+      el.classList.add('is-tilting');
+      nextTransform = `perspective(${perspective}px) rotateX(${rotX}deg) rotateY(${rotY}deg) scale3d(${scale}, ${scale}, ${scale})`;
+
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          el.style.transform = nextTransform;
+          raf = null;
+        });
+      }
+    });
+
+    el.addEventListener('mouseleave', () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = null;
+      }
+      el.classList.remove('is-tilting');
+      el.style.transform = '';
+    });
+  });
+}
+
+attach3DTilt('.feature-card', { maxTilt: 7, scale: 1.02, perspective: 950 });
+attach3DTilt('.pricing-card', { maxTilt: 5.5, scale: 1.016, perspective: 1100 });
+attach3DTilt('.testimonial-card', { maxTilt: 5, scale: 1.015, perspective: 1000 });
+attach3DTilt('.step-visual', { maxTilt: 5.5, scale: 1.015, perspective: 1050 });
+attach3DTilt('.illustration-wrapper', {
+  maxTilt: 4,
+  scale: 1.008,
+  perspective: 1400,
+  pauseWhen: (el) => Boolean(el.querySelector('.overlay-card.is-dragging')),
+});
 
 // ─── 2.1 Live App Screen Navigation Simulation ───
 const phoneQuizSheet = document.getElementById('phone-quiz-sheet');
@@ -674,6 +780,8 @@ if (illustrationWrapper && overlayCards.length > 0) {
   const dragStart = (e, card) => {
     if (window.getComputedStyle(card).position !== 'absolute') return;
     e.preventDefault();
+    illustrationWrapper.classList.remove('is-tilting');
+    illustrationWrapper.style.transform = '';
     activeCard = card;
     activeCard.classList.add('is-dragging');
 
