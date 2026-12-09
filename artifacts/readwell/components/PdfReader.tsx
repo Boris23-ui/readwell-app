@@ -52,6 +52,7 @@ import {
   PAPER_PALETTES,
   PaperTheme,
 } from './BookPageView';
+import { PdfOriginalPageViewer } from './PdfOriginalPageViewer';
 
 const DEFAULT_ASPECT = 0.7727; // A4 portrait width/height fallback
 const READER_PREFS_KEY = '@readwell/reader-prefs';
@@ -334,8 +335,12 @@ export default function PdfReader({ book }: { book: Book }) {
     [displayedParagraphs],
   );
 
-  const [viewMode, setViewMode] = useState<'book' | 'scan'>('book');
-  const activeViewMode = hasReadableSectionText ? viewMode : 'scan';
+  const [viewMode, setViewMode] = useState<'original' | 'study'>('original');
+  const activeViewMode: 'original' | 'study' = simplifiedText
+    ? 'study'
+    : hasReadableSectionText
+    ? viewMode
+    : 'original';
 
   // Reset the visible-page indicator & timer whenever the reader advances to a new section.
   useEffect(() => {
@@ -389,7 +394,9 @@ export default function PdfReader({ book }: { book: Book }) {
   // Warm the disk cache for the current section so a reader can continue
   // through a brief offline period after the pages have loaded once.
   useEffect(() => {
-    const sectionUris = sectionPages.map(page => resolveStorageUrl(page.imageUrl));
+    const sectionUris = sectionPages
+      .map(page => resolveStorageUrl(page.imageUrl))
+      .filter((uri): uri is string => Boolean(uri));
     if (sectionUris.length === 0) return;
 
     let cancelled = false;
@@ -683,13 +690,13 @@ export default function PdfReader({ book }: { book: Book }) {
   const imgWidth = Math.min(clampedWidth - 24, 760);
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (activeViewMode === 'book') return;
+    if (activeViewMode === 'study') return;
     // Estimate which page is at the top of the viewport within this section
     const y = e.nativeEvent.contentOffset.y;
     let acc = 0;
     for (const p of sectionPages) {
       const aspect = p.width && p.height ? p.width / p.height : DEFAULT_ASPECT;
-      const h = imgWidth / aspect + 12; // + gap
+      const h = imgWidth / aspect + 24; // + folio & gap
       if (y < acc + h / 2) {
         setVisiblePage(p.pageNumber);
         return;
@@ -722,7 +729,7 @@ export default function PdfReader({ book }: { book: Book }) {
     <View
       style={[
         styles.container,
-        { backgroundColor: activeViewMode === 'book' ? activePalette.canvasBg : colors.background },
+        { backgroundColor: activeViewMode === 'study' ? activePalette.canvasBg : colors.background },
       ]}
     >
       {/* Header */}
@@ -731,7 +738,7 @@ export default function PdfReader({ book }: { book: Book }) {
           styles.header,
           {
             paddingTop: topPad + 8,
-            backgroundColor: activeViewMode === 'book' ? activePalette.pageBg : colors.background,
+            backgroundColor: activeViewMode === 'study' ? activePalette.pageBg : colors.background,
           },
         ]}
       >
@@ -739,14 +746,14 @@ export default function PdfReader({ book }: { book: Book }) {
           <Feather
             name="arrow-left"
             size={20}
-            color={activeViewMode === 'book' ? activePalette.ink : colors.foreground}
+            color={activeViewMode === 'study' ? activePalette.ink : colors.foreground}
           />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text
             style={[
               styles.bookTitle,
-              { color: activeViewMode === 'book' ? activePalette.ink : colors.foreground },
+              { color: activeViewMode === 'study' ? activePalette.ink : colors.foreground },
             ]}
             numberOfLines={1}
             ellipsizeMode="tail"
@@ -756,7 +763,7 @@ export default function PdfReader({ book }: { book: Book }) {
           <Text
             style={[
               styles.segmentInfo,
-              { color: activeViewMode === 'book' ? activePalette.mutedInk : colors.mutedForeground },
+              { color: activeViewMode === 'study' ? activePalette.mutedInk : colors.mutedForeground },
             ]}
           >
             Page {visiblePage} of {totalPages}
@@ -771,12 +778,12 @@ export default function PdfReader({ book }: { book: Book }) {
             style={[
               styles.iconPillBtn,
               {
-                backgroundColor: activeViewMode === 'book' ? activePalette.calloutBg : colors.card,
-                borderColor: activeViewMode === 'book' ? activePalette.border : colors.border,
+                backgroundColor: activeViewMode === 'study' ? activePalette.calloutBg : colors.card,
+                borderColor: activeViewMode === 'study' ? activePalette.border : colors.border,
               },
             ]}
           >
-            <Feather name="list" size={14} color={activeViewMode === 'book' ? activePalette.ink : colors.foreground} />
+            <Feather name="list" size={14} color={activeViewMode === 'study' ? activePalette.ink : colors.foreground} />
           </TouchableOpacity>
           <TouchableOpacity
             testID="reader-bookmark-btn"
@@ -787,12 +794,12 @@ export default function PdfReader({ book }: { book: Book }) {
               {
                 backgroundColor: isBookmarked
                   ? `${colors.honey}33`
-                  : activeViewMode === 'book'
+                  : activeViewMode === 'study'
                   ? activePalette.calloutBg
                   : colors.card,
                 borderColor: isBookmarked
                   ? colors.honeyDeep
-                  : activeViewMode === 'book'
+                  : activeViewMode === 'study'
                   ? activePalette.border
                   : colors.border,
               },
@@ -801,10 +808,10 @@ export default function PdfReader({ book }: { book: Book }) {
             <Feather
               name="bookmark"
               size={14}
-              color={isBookmarked ? colors.honeyDeep : activeViewMode === 'book' ? activePalette.ink : colors.foreground}
+              color={isBookmarked ? colors.honeyDeep : activeViewMode === 'study' ? activePalette.ink : colors.foreground}
             />
           </TouchableOpacity>
-          {activeViewMode === 'book' && (
+          {hasReadableSectionText && (
             <TouchableOpacity
               testID="reader-tts-btn"
               onPress={handleToggleTts}
@@ -812,23 +819,31 @@ export default function PdfReader({ book }: { book: Book }) {
               style={[
                 styles.iconPillBtn,
                 {
-                  backgroundColor: showTtsBar ? `${colors.primary}20` : activePalette.calloutBg,
-                  borderColor: showTtsBar ? colors.primary : activePalette.border,
+                  backgroundColor: showTtsBar
+                    ? `${colors.primary}20`
+                    : activeViewMode === 'study'
+                    ? activePalette.calloutBg
+                    : colors.card,
+                  borderColor: showTtsBar
+                    ? colors.primary
+                    : activeViewMode === 'study'
+                    ? activePalette.border
+                    : colors.border,
                 },
               ]}
             >
               <Feather
                 name="headphones"
                 size={14}
-                color={showTtsBar ? colors.primary : activePalette.ink}
+                color={showTtsBar ? colors.primary : activeViewMode === 'study' ? activePalette.ink : colors.foreground}
               />
             </TouchableOpacity>
           )}
-          {activeViewMode === 'book' && (
+          {activeViewMode === 'study' && (
             <TouchableOpacity
               testID="reader-typography-btn"
               onPress={() => {
-                Haptics.selectionAsync();
+                if (Platform.OS !== 'web') Haptics.selectionAsync();
                 setShowTypographyBar((v) => !v);
               }}
               accessibilityLabel="Reader typography settings"
@@ -853,7 +868,7 @@ export default function PdfReader({ book }: { book: Book }) {
           <TouchableOpacity
             testID="reader-coach-btn"
             onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               setCoachExcerpt(null);
               setShowCoachModal(true);
             }}
@@ -873,7 +888,7 @@ export default function PdfReader({ book }: { book: Book }) {
             <Text
               style={[
                 styles.timer,
-                { color: activeViewMode === 'book' ? activePalette.mutedInk : colors.mutedForeground },
+                { color: activeViewMode === 'study' ? activePalette.mutedInk : colors.mutedForeground },
               ]}
             >
               {timeStr}
@@ -882,13 +897,16 @@ export default function PdfReader({ book }: { book: Book }) {
         </View>
       </View>
 
-      {/* Audio Listen Mode Bar */}
-      {activeViewMode === 'book' && showTtsBar && (
+      {/* Audio Listen Mode Bar (reads background text while viewing Original PDF or Study View) */}
+      {showTtsBar && (
         <View
           testID="reader-tts-bar"
           style={[
             styles.ttsBar,
-            { backgroundColor: activePalette.pageBg, borderBottomColor: activePalette.border },
+            {
+              backgroundColor: activeViewMode === 'study' ? activePalette.pageBg : colors.card,
+              borderBottomColor: activeViewMode === 'study' ? activePalette.border : colors.border,
+            },
           ]}
         >
           <TouchableOpacity
@@ -900,13 +918,30 @@ export default function PdfReader({ book }: { book: Book }) {
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => setTtsRateIdx(i => (i + 1) % TTS_RATES.length)}
-            style={[styles.ttsSpeedBtn, { borderColor: activePalette.border, backgroundColor: activePalette.calloutBg }]}
+            style={[
+              styles.ttsSpeedBtn,
+              {
+                borderColor: activeViewMode === 'study' ? activePalette.border : colors.border,
+                backgroundColor: activeViewMode === 'study' ? activePalette.calloutBg : colors.muted,
+              },
+            ]}
           >
-            <Text style={[styles.ttsSpeedText, { color: activePalette.ink }]}>
+            <Text
+              style={[
+                styles.ttsSpeedText,
+                { color: activeViewMode === 'study' ? activePalette.ink : colors.foreground },
+              ]}
+            >
               {TTS_RATES[ttsRateIdx]}x
             </Text>
           </TouchableOpacity>
-          <Text style={[styles.ttsProgressText, { color: activePalette.mutedInk }]} numberOfLines={1}>
+          <Text
+            style={[
+              styles.ttsProgressText,
+              { color: activeViewMode === 'study' ? activePalette.mutedInk : colors.mutedForeground },
+            ]}
+            numberOfLines={1}
+          >
             Paragraph {Math.min(ttsBlockIdx + 1, Math.max(1, ttsBlocks.length))} of {Math.max(1, ttsBlocks.length)}
           </Text>
           <TouchableOpacity
@@ -917,13 +952,17 @@ export default function PdfReader({ book }: { book: Book }) {
             }}
             style={{ padding: 4 }}
           >
-            <Feather name="x" size={16} color={activePalette.mutedInk} />
+            <Feather
+              name="x"
+              size={16}
+              color={activeViewMode === 'study' ? activePalette.mutedInk : colors.mutedForeground}
+            />
           </TouchableOpacity>
         </View>
       )}
 
       {/* Typography & Book Page Controls Drawer */}
-      {activeViewMode === 'book' && showTypographyBar && (
+      {activeViewMode === 'study' && showTypographyBar && (
         <View
           style={[
             styles.typographyDrawer,
@@ -1099,53 +1138,77 @@ export default function PdfReader({ book }: { book: Book }) {
           </View>
 
           {hasReadableSectionText && (
-            <View style={[styles.modeSwitcher, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+            <View
+              style={[
+                styles.modeSwitcher,
+                {
+                  backgroundColor: activeViewMode === 'study' ? activePalette.calloutBg : colors.muted,
+                  borderColor: activeViewMode === 'study' ? activePalette.border : colors.border,
+                },
+              ]}
+            >
               <TouchableOpacity
+                testID="reader-mode-original"
                 onPress={() => {
-                  Haptics.selectionAsync();
-                  setViewMode('book');
+                  if (Platform.OS !== 'web') Haptics.selectionAsync();
+                  setSimplifiedText(null);
+                  setViewMode('original');
                 }}
                 style={[
                   styles.modePill,
-                  activeViewMode === 'book' && { backgroundColor: colors.card },
-                ]}
-              >
-                <Feather
-                  name="book-open"
-                  size={12}
-                  color={activeViewMode === 'book' ? colors.primary : colors.mutedForeground}
-                />
-                <Text
-                  style={[
-                    styles.modePillText,
-                    { color: activeViewMode === 'book' ? colors.primary : colors.mutedForeground },
-                  ]}
-                >
-                  Book View
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setViewMode('scan');
-                }}
-                style={[
-                  styles.modePill,
-                  activeViewMode === 'scan' && { backgroundColor: colors.card },
+                  activeViewMode === 'original' && { backgroundColor: colors.card },
                 ]}
               >
                 <Feather
                   name="file-text"
                   size={12}
-                  color={activeViewMode === 'scan' ? colors.primary : colors.mutedForeground}
+                  color={
+                    activeViewMode === 'original'
+                      ? colors.primary
+                      : activeViewMode === 'study'
+                      ? activePalette.mutedInk
+                      : colors.mutedForeground
+                  }
                 />
                 <Text
                   style={[
                     styles.modePillText,
-                    { color: activeViewMode === 'scan' ? colors.primary : colors.mutedForeground },
+                    {
+                      color:
+                        activeViewMode === 'original'
+                          ? colors.primary
+                          : activeViewMode === 'study'
+                          ? activePalette.mutedInk
+                          : colors.mutedForeground,
+                    },
                   ]}
                 >
-                  PDF Pages
+                  Original PDF
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                testID="reader-mode-study"
+                onPress={() => {
+                  if (Platform.OS !== 'web') Haptics.selectionAsync();
+                  setViewMode('study');
+                }}
+                style={[
+                  styles.modePill,
+                  activeViewMode === 'study' && { backgroundColor: activePalette.pageBg },
+                ]}
+              >
+                <Feather
+                  name="book-open"
+                  size={12}
+                  color={activeViewMode === 'study' ? colors.primary : colors.mutedForeground}
+                />
+                <Text
+                  style={[
+                    styles.modePillText,
+                    { color: activeViewMode === 'study' ? colors.primary : colors.mutedForeground },
+                  ]}
+                >
+                  Study View
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1161,7 +1224,7 @@ export default function PdfReader({ book }: { book: Book }) {
           </View>
         )}
 
-        {activeViewMode === 'book' ? (
+        {activeViewMode === 'study' ? (
           <BookPageView
             bookTitle={book.title}
             bookAuthor={book.author}
@@ -1176,7 +1239,10 @@ export default function PdfReader({ book }: { book: Book }) {
             paperTheme={paperTheme}
             layoutMode={layoutMode}
             isSimplified={Boolean(simplifiedText)}
-            onExitSimplified={() => setSimplifiedText(null)}
+            onExitSimplified={() => {
+              setSimplifiedText(null);
+              setViewMode('original');
+            }}
             highlights={highlights}
             activeTtsBlockId={activeTtsBlockId}
             onToggleHighlight={handleToggleHighlight}
@@ -1188,52 +1254,17 @@ export default function PdfReader({ book }: { book: Book }) {
             }}
           />
         ) : (
-          sectionPages.map((page, index) => {
-            const aspect = page.width && page.height ? page.width / page.height : DEFAULT_ASPECT;
-            const uri = resolveStorageUrl(page.imageUrl);
-            return (
-              <Reanimated.View 
-                key={page.pageNumber} 
-                entering={FadeInUp.delay(50 + index * 100).springify()}
-                layout={Layout.springify()}
-                style={{ alignItems: 'center' }}
-              >
-                <TouchableOpacity
-                  activeOpacity={0.9}
-                  onPress={() => setZoomPage({ uri, aspect })}
-                  style={styles.pageWrap}
-                >
-                  <Image
-                    source={{ uri }}
-                    style={{ width: imgWidth, height: imgWidth / aspect, borderRadius: 6, backgroundColor: colors.muted }}
-                    contentFit="contain"
-                    cachePolicy="disk"
-                    transition={150}
-                    onError={(e) => onImageError(page.pageNumber, e)}
-                  />
-                  {failedPages.has(page.pageNumber) && (
-                    <View style={styles.imageErrorOverlay} pointerEvents="none">
-                      <Feather name="image" size={20} color={colors.destructive} />
-                      <Text style={[styles.imageErrorText, { color: colors.destructive }]}>Could not load page</Text>
-                    </View>
-                  )}
-                  {page.lowConfidence && (
-                    <View
-                      style={[styles.lowConfidenceBadge, { backgroundColor: `${colors.honey}30`, borderColor: colors.honeyDeep }]}
-                      pointerEvents="none"
-                      accessibilityRole="alert"
-                      accessibilityLabel="Blurry scan: quiz questions may be limited"
-                    >
-                      <Feather name="alert-triangle" size={12} color={colors.honeyDeep} />
-                      <Text style={[styles.lowConfidenceBadgeText, { color: colors.honeyDeep }]}>
-                        Blurry scan — quiz questions may be limited
-                      </Text>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              </Reanimated.View>
-            );
-          })
+          <PdfOriginalPageViewer
+            originalFileUrl={book.originalFileUrl}
+            originalFileName={book.originalFileName || `${book.title}.pdf`}
+            sectionPages={sectionPages}
+            totalPages={totalPages}
+            containerWidth={clampedWidth}
+            failedPages={failedPages}
+            onImageError={onImageError}
+            onPressZoomImage={(payload) => setZoomPage(payload)}
+            onSwitchToStudyView={hasReadableSectionText ? () => setViewMode('study') : undefined}
+          />
         )}
 
         {!showFinishCard && (
@@ -1244,8 +1275,8 @@ export default function PdfReader({ book }: { book: Book }) {
                 style={[
                   styles.prevPageBtn,
                   {
-                    backgroundColor: activeViewMode === 'book' ? activePalette.pageBg : colors.card,
-                    borderColor: activeViewMode === 'book' ? activePalette.border : colors.border,
+                    backgroundColor: activeViewMode === 'study' ? activePalette.pageBg : colors.card,
+                    borderColor: activeViewMode === 'study' ? activePalette.border : colors.border,
                   },
                 ]}
                 activeOpacity={0.75}
@@ -1253,12 +1284,12 @@ export default function PdfReader({ book }: { book: Book }) {
                 <Feather
                   name="chevron-left"
                   size={16}
-                  color={activeViewMode === 'book' ? activePalette.ink : colors.foreground}
+                  color={activeViewMode === 'study' ? activePalette.ink : colors.foreground}
                 />
                 <Text
                   style={[
                     styles.prevPageBtnText,
-                    { color: activeViewMode === 'book' ? activePalette.ink : colors.foreground },
+                    { color: activeViewMode === 'study' ? activePalette.ink : colors.foreground },
                   ]}
                 >
                   Previous Section
@@ -1266,7 +1297,7 @@ export default function PdfReader({ book }: { book: Book }) {
               </TouchableOpacity>
             )}
 
-            {activeViewMode === 'book' && !simplifiedText && (
+            {hasReadableSectionText && !simplifiedText && (
               <TouchableOpacity
                 testID="reader-simplify-btn"
                 onPress={handleSimplify}
@@ -1275,7 +1306,7 @@ export default function PdfReader({ book }: { book: Book }) {
                   styles.coachDiscussBtn,
                   {
                     borderColor: book.coverColor,
-                    backgroundColor: activePalette.pageBg,
+                    backgroundColor: activeViewMode === 'study' ? activePalette.pageBg : colors.card,
                   },
                 ]}
                 activeOpacity={0.75}

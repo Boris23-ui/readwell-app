@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
-import { rm } from "node:fs/promises";
+import { cp, mkdir, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
@@ -100,6 +101,8 @@ async function buildAll() {
       "puppeteer",
       "puppeteer-core",
       "electron",
+      "pdfjs-dist",
+      "pdfjs-dist/*",
     ],
     sourcemap: "linked",
     plugins: [
@@ -118,6 +121,37 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
     `,
     },
   });
+
+  // Copy local PDF.js browser assets into dist/pdfjs so original PDF rendering
+  // works 100% offline in the compiled desktop server bundle.
+  try {
+    const pdfjsPkgJson = globalThis.require.resolve("pdfjs-dist/package.json");
+    const pdfjsRoot = path.dirname(pdfjsPkgJson);
+    const pdfjsOut = path.join(distDir, "pdfjs");
+    await mkdir(pdfjsOut, { recursive: true });
+    for (const fileName of ["pdf.min.mjs", "pdf.worker.min.mjs"]) {
+      const src = path.join(pdfjsRoot, "build", fileName);
+      if (existsSync(src)) {
+        await cp(src, path.join(pdfjsOut, fileName));
+      }
+    }
+    const legacyOut = path.join(pdfjsOut, "legacy");
+    await mkdir(legacyOut, { recursive: true });
+    for (const fileName of ["pdf.mjs", "pdf.worker.mjs"]) {
+      const src = path.join(pdfjsRoot, "legacy", "build", fileName);
+      if (existsSync(src)) {
+        await cp(src, path.join(legacyOut, fileName));
+      }
+    }
+    for (const dirName of ["cmaps", "standard_fonts"]) {
+      const src = path.join(pdfjsRoot, dirName);
+      if (existsSync(src)) {
+        await cp(src, path.join(pdfjsOut, dirName), { recursive: true });
+      }
+    }
+  } catch (err) {
+    console.warn("[build] Skipping pdfjs-dist asset copy:", err?.message || err);
+  }
 }
 
 buildAll().catch((err) => {

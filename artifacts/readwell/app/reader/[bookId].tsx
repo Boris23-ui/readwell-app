@@ -32,6 +32,7 @@ import {
   PAPER_PALETTES,
   PaperTheme,
 } from '@/components/BookPageView';
+import { OriginalDocumentView } from '@/components/OriginalDocumentView';
 import { generateQuiz, isUpgradeRequiredError, simplifyText } from '@/utils/api';
 import {
   type BookBlock,
@@ -78,6 +79,7 @@ export default function ReaderScreen() {
   const [useSerif, setUseSerif] = useState(true); // default Newsreader serif for deep reading
   const [paperTheme, setPaperTheme] = useState<PaperTheme>('paper');
   const [layoutMode, setLayoutMode] = useState<BookLayoutMode>('classic');
+  const [readerViewMode, setReaderViewMode] = useState<'original' | 'study'>('original');
   const [isSimplifying, setIsSimplifying] = useState(false);
   const [simplifiedText, setSimplifiedText] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -108,6 +110,14 @@ export default function ReaderScreen() {
   const totalSegments = segments.length;
   const progressFraction =
     totalSegments > 0 ? Math.min(1, (segmentIndex + scrollFraction) / totalSegments) : 0;
+
+  const hasOriginalFile = Boolean(
+    (book?.originalFormat === 'html' && book?.originalContent) ||
+    (book?.originalFormat === 'image' && book?.originalFileUrl) ||
+    ((book?.originalFormat === 'markdown' || book?.originalFormat === 'text') &&
+      Boolean(segment?.rawContent)),
+  );
+  const showingOriginalView = hasOriginalFile && !simplifiedText && readerViewMode === 'original';
 
   const displayedParagraphs = useMemo(() => {
     if (simplifiedText) {
@@ -997,7 +1007,7 @@ export default function ReaderScreen() {
         />
       </View>
 
-      {/* Reading content: Typeset Book Page View */}
+      {/* Reading content: Original File Foreground (default for imported files) or Study View */}
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
@@ -1011,30 +1021,112 @@ export default function ReaderScreen() {
           setScrollFraction(ratio);
         }}
       >
-        <BookPageView
-          bookTitle={book.title}
-          bookAuthor={book.author}
-          coverColor={book.coverColor}
-          segmentIndex={segmentIndex}
-          totalSegments={totalSegments}
-          paragraphs={displayedParagraphs}
-          fontSize={fontSize}
-          lineHeight={lineHeight}
-          useSerif={useSerif}
-          paperTheme={paperTheme}
-          layoutMode={layoutMode}
-          isSimplified={Boolean(simplifiedText)}
-          onExitSimplified={() => setSimplifiedText(null)}
-          highlights={highlights}
-          activeTtsBlockId={activeTtsBlockId}
-          onToggleHighlight={handleToggleHighlight}
-          onDefineWord={(word, passage) => setWordInsight(lookupWordInsight(word, passage))}
-          onSendToFlashcard={handleSendToFlashcard}
-          onAskCoachBlock={(block) => {
-            setCoachExcerpt(block.text);
-            setShowCoachModal(true);
-          }}
-        />
+        {hasOriginalFile && (
+          <View style={styles.originalSwitcherRow}>
+            <View
+              style={[
+                styles.originalModePillGroup,
+                { backgroundColor: activePalette.calloutBg, borderColor: activePalette.border },
+              ]}
+            >
+              <TouchableOpacity
+                testID="reader-mode-original"
+                onPress={() => {
+                  if (Platform.OS !== 'web') Haptics.selectionAsync();
+                  setSimplifiedText(null);
+                  setReaderViewMode('original');
+                }}
+                style={[
+                  styles.originalModePill,
+                  showingOriginalView && { backgroundColor: activePalette.pageBg },
+                ]}
+              >
+                <Feather
+                  name="file-text"
+                  size={12}
+                  color={showingOriginalView ? colors.primary : activePalette.mutedInk}
+                />
+                <Text
+                  style={[
+                    styles.originalModePillText,
+                    { color: showingOriginalView ? colors.primary : activePalette.mutedInk },
+                  ]}
+                >
+                  Original File
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                testID="reader-mode-study"
+                onPress={() => {
+                  if (Platform.OS !== 'web') Haptics.selectionAsync();
+                  setReaderViewMode('study');
+                }}
+                style={[
+                  styles.originalModePill,
+                  !showingOriginalView && { backgroundColor: activePalette.pageBg },
+                ]}
+              >
+                <Feather
+                  name="book-open"
+                  size={12}
+                  color={!showingOriginalView ? colors.primary : activePalette.mutedInk}
+                />
+                <Text
+                  style={[
+                    styles.originalModePillText,
+                    { color: !showingOriginalView ? colors.primary : activePalette.mutedInk },
+                  ]}
+                >
+                  Study View
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {showingOriginalView && book.originalFormat ? (
+          <OriginalDocumentView
+            format={book.originalFormat}
+            fileName={book.originalFileName || book.title}
+            rawContent={segment.rawContent || displayedParagraphs.join('\n\n')}
+            originalHtml={book.originalContent}
+            originalFileUrl={book.originalFileUrl}
+            segmentIndex={segmentIndex}
+            totalSegments={totalSegments}
+            fontSize={fontSize}
+            lineHeight={lineHeight}
+            paperTheme={paperTheme}
+            coverColor={book.coverColor}
+          />
+        ) : (
+          <BookPageView
+            bookTitle={book.title}
+            bookAuthor={book.author}
+            coverColor={book.coverColor}
+            segmentIndex={segmentIndex}
+            totalSegments={totalSegments}
+            paragraphs={displayedParagraphs}
+            fontSize={fontSize}
+            lineHeight={lineHeight}
+            useSerif={useSerif}
+            paperTheme={paperTheme}
+            layoutMode={layoutMode}
+            isSimplified={Boolean(simplifiedText)}
+            onExitSimplified={() => {
+              setSimplifiedText(null);
+              if (hasOriginalFile) setReaderViewMode('original');
+            }}
+            highlights={highlights}
+            activeTtsBlockId={activeTtsBlockId}
+            onToggleHighlight={handleToggleHighlight}
+            onDefineWord={(word, passage) => setWordInsight(lookupWordInsight(word, passage))}
+            onSendToFlashcard={handleSendToFlashcard}
+            onAskCoachBlock={(block) => {
+              setCoachExcerpt(block.text);
+              setShowCoachModal(true);
+            }}
+          />
+        )}
 
         {/* End-of-section actions with balanced vertical rhythm */}
         {!showFinishCard && (
@@ -1282,6 +1374,34 @@ const styles = StyleSheet.create({
   progressTrack: { height: 4, width: '100%' },
   progressFill: { height: 4, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
   content: { paddingHorizontal: 14, paddingTop: 18, gap: 0 },
+  originalSwitcherRow: {
+    width: '100%',
+    maxWidth: 780,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 12,
+  },
+  originalModePillGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 3,
+    gap: 3,
+  },
+  originalModePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
+  originalModePillText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+  },
   readerActions: {
     width: '100%',
     maxWidth: 680,

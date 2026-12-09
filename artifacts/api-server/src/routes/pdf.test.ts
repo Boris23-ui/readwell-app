@@ -501,5 +501,22 @@ describe("PDF ownership & Free/Pro page-limit enforcement", () => {
       .expect(200);
 
     expect(proRes.body.pageCount).toBe(26);
+    expect(typeof proRes.body.originalFileUrl).toBe("string");
+  });
+
+  it("serves local PDF.js browser assets and blocks path traversal", async () => {
+    const jsRes = await request(app)
+      .get("/api/pdf/pdfjs/pdf.min.mjs")
+      .expect(200);
+    expect(jsRes.headers["content-type"]).toContain("text/javascript");
+
+    const workerRes = await request(app)
+      .get("/api/pdf/pdfjs/pdf.worker.min.mjs")
+      .expect(200);
+    expect(workerRes.headers["content-type"]).toContain("text/javascript");
+
+    await request(app)
+      .get("/api/pdf/pdfjs/package.json")
+      .expect(404);
   });
 });

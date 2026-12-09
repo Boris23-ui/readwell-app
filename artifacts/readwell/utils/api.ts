@@ -320,7 +320,7 @@ export function getBaseUrl(): string {
 export async function extractTextFromFile(
   file: UploadFile,
   options: MultipartRequestOptions = {},
-): Promise<{ text: string; suggestedTitle: string }> {
+): Promise<{ text: string; suggestedTitle: string; originalHtml?: string }> {
   return requestMultipartJson(`${getBaseUrl()}/api/extract-text`, file, options);
 }
 
@@ -369,6 +369,8 @@ export interface RenderPdfResult {
   pageCount: number;
   pages: RenderedPdfPage[];
   ocrUsed?: boolean;
+  /** Opaque "/objects/..." path to the preserved original PDF file. */
+  originalFileUrl?: string;
   /** ISO timestamp after which the server may clean up orphaned page images. */
   expiresAt?: string;
 }
@@ -382,6 +384,7 @@ export async function renderPdf(
 
 // Resolves a stored object path ("/objects/...") to a fully-qualified URL.
 export function resolveStorageUrl(objectPath: string): string {
+  if (!objectPath) return '';
   if (/^https?:\/\//i.test(objectPath)) return objectPath;
   return `${getBaseUrl()}/api/storage${objectPath}`;
 }

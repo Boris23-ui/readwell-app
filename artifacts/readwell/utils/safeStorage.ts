@@ -3,7 +3,7 @@
  * Pure (no AsyncStorage access) so it can be thoroughly unit tested.
  */
 
-import { Book, Bookmark, Highlight, UserProfile, ReadingSession, DailyActivity } from '@/types';
+import { Book, Bookmark, Highlight, OriginalFileFormat, UserProfile, ReadingSession, DailyActivity } from '@/types';
 
 export interface ParsedStored<T> {
   value: T;
@@ -187,6 +187,9 @@ export function sanitizeBook(raw: unknown): Book | null {
           paragraphs: Array.isArray(s.paragraphs)
             ? s.paragraphs.filter((p): p is string => typeof p === 'string')
             : [],
+          ...(typeof s.rawContent === 'string' && s.rawContent.length > 0
+            ? { rawContent: s.rawContent }
+            : {}),
           quiz: s.quiz && typeof s.quiz === 'object' ? (s.quiz as any) : undefined,
           pageStart: typeof s.pageStart === 'number' ? s.pageStart : undefined,
           pageEnd: typeof s.pageEnd === 'number' ? s.pageEnd : undefined,
@@ -227,6 +230,12 @@ export function sanitizeBook(raw: unknown): Book | null {
 
   const bookmarks = sanitizeBookmarks(b.bookmarks);
   const highlights = sanitizeHighlights(b.highlights);
+  const validOriginalFormats: OriginalFileFormat[] = ['pdf', 'html', 'markdown', 'text', 'image'];
+  const originalFormat =
+    typeof b.originalFormat === 'string' &&
+    validOriginalFormats.includes(b.originalFormat as OriginalFileFormat)
+      ? (b.originalFormat as OriginalFileFormat)
+      : undefined;
 
   return {
     id,
@@ -243,6 +252,19 @@ export function sanitizeBook(raw: unknown): Book | null {
     sourceType,
     pages,
     ocrUsed: typeof b.ocrUsed === 'boolean' || b.ocrUsed === null ? b.ocrUsed : undefined,
+    ...(typeof b.originalFileUrl === 'string' && b.originalFileUrl.trim()
+      ? { originalFileUrl: b.originalFileUrl.trim() }
+      : {}),
+    ...(typeof b.originalFileName === 'string' && b.originalFileName.trim()
+      ? { originalFileName: b.originalFileName.trim() }
+      : {}),
+    ...(typeof b.originalMimeType === 'string' && b.originalMimeType.trim()
+      ? { originalMimeType: b.originalMimeType.trim() }
+      : {}),
+    ...(originalFormat ? { originalFormat } : {}),
+    ...(typeof b.originalContent === 'string' && b.originalContent.length > 0
+      ? { originalContent: b.originalContent }
+      : {}),
     ...(bookmarks !== undefined ? { bookmarks } : {}),
     ...(highlights !== undefined ? { highlights } : {}),
   };

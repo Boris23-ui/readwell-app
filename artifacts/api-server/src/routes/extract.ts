@@ -33,6 +33,17 @@ export function renderPageWithParagraphs(pageData: any): Promise<string> {
         items.push({ str, x, y, w, h });
       }
 
+      // Estimate median body glyph height on the page so larger-font titles/headings
+      // get clean paragraph breaks instead of being glued to adjacent body lines.
+      const sortedHeights = items
+        .filter((it) => it.str.trim().length > 0 && it.h > 0)
+        .map((it) => it.h)
+        .sort((a, b) => a - b);
+      const medianHeight =
+        sortedHeights.length > 0
+          ? sortedHeights[Math.floor(sortedHeights.length / 2)]
+          : 12;
+
       let pageText = "";
       for (const item of items) {
         if (lastY === null) {
@@ -60,9 +71,13 @@ export function renderPageWithParagraphs(pageData: any): Promise<string> {
               item.x - prevLineStartX >= 10 &&
               item.x - prevLineStartX <= 60 &&
               /[.!?:"”’)]$/.test(pageText.trimEnd());
+            const isHeadingFontTransition =
+              sortedHeights.length >= 4 &&
+              Math.abs(item.h - lastHeight) >= 1.5 &&
+              (item.h >= medianHeight * 1.16 || lastHeight >= medianHeight * 1.16);
 
-            if (dy > refHeight * 1.48 || isIndentedNewParagraph) {
-              // Paragraph break (larger vertical gap or indented line after sentence end)
+            if (dy > refHeight * 1.48 || isIndentedNewParagraph || isHeadingFontTransition) {
+              // Paragraph or heading break (larger vertical gap, font-size transition, or indented line)
               pageText += "\n\n" + item.str;
             } else {
               // Normal line wrap within a paragraph
@@ -76,6 +91,24 @@ export function renderPageWithParagraphs(pageData: any): Promise<string> {
       }
       return pageText + "\n\n";
     });
+}
+
+export function sanitizeOriginalHtml(rawHtml: string): string {
+  return rawHtml
+    // Strip executable or frame-embedding elements
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<script\b[^>]*\/?>/gi, "")
+    .replace(/<(iframe|object|embed|applet|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(iframe|object|embed|applet|base)\b[^>]*\/?>/gi, "")
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, "")
+    // Strip inline event handlers (onclick=, onload=, onerror=, etc.)
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    // Neutralize javascript:/vbscript:/data:text/html URIs
+    .replace(
+      /(\b(?:href|src|action|formaction)\s*=\s*["'])\s*(?:javascript:|vbscript:|data\s*:\s*text\/html)[^"']*/gi,
+      "$1#",
+    )
+    .trim();
 }
 
 // Keep files in memory (no disk I/O needed)
@@ -122,20 +155,41 @@ router.post(
 
   try {
     let text = "";
+    let originalHtml: string | undefined;
 
     if (mimetype === "application/pdf" || originalname.toLowerCase().endsWith(".pdf")) {
-      // Dynamically import pdf-parse (CJS module, avoids ESM issues)
-      const pdfParse = (await import("pdf-parse")).default;
-
       try {
-        const data = await pdfParse(buffer, { pagerender: renderPageWithParagraphs });
-        text = data.text;
+        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+        const doc = await pdfjs.getDocument({
+          data: new Uint8Array(buffer),
+          useSystemFonts: true,
+          isEvalSupported: false,
+          verbosity: 0,
+        }).promise;
+        try {
+          const parts: string[] = [];
+          for (let p = 1; p <= doc.numPages; p++) {
+            const pageData = await doc.getPage(p);
+            parts.push(await renderPageWithParagraphs(pageData));
+          }
+          text = parts.join("\n\n");
+        } finally {
+          await doc.destroy().catch(() => {});
+        }
       } catch {
-        const fallbackData = await pdfParse(buffer);
-        text = fallbackData.text;
+        // Fallback to pdf-parse if pdfjs-dist is unavailable
+        const pdfParse = (await import("pdf-parse")).default;
+        try {
+          const data = await pdfParse(buffer, { pagerender: renderPageWithParagraphs });
+          text = data.text;
+        } catch {
+          const fallbackData = await pdfParse(buffer);
+          text = fallbackData.text;
+        }
       }
     } else if (mimetype === "text/html" || /\.(html|htm)$/i.test(originalname)) {
       const rawHtml = buffer.toString("utf-8");
+      originalHtml = sanitizeOriginalHtml(rawHtml).slice(0, 500_000);
       // Strip script and style blocks
       const withoutScripts = rawHtml
         .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
@@ -207,7 +261,12 @@ router.post(
 
     await consumeUsage(userId, "extracts", 1);
 
-    res.json({ text, suggestedTitle, chars: text.length });
+    res.json({
+      text,
+      suggestedTitle,
+      chars: text.length,
+      ...(originalHtml ? { originalHtml } : {}),
+    });
   } catch (err) {
     logger.error({ err, filename: originalname }, "Text extraction failed");
     res.status(500).json({ error: "Failed to extract text from file." });

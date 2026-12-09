@@ -12,6 +12,8 @@ import {
   extractBookToc,
   getRecommendedStarterBooks,
   sortLibraryBooks,
+  buildRawTextSegments,
+  sanitizeHtmlForPreview,
 } from './content';
 
 describe('getPdfQualityWarning', () => {
@@ -133,7 +135,7 @@ describe('formatSegmentForBookReader', () => {
   it('decomposes a flattened PDF textbook page into headings, paragraphs, callouts, and list items', () => {
     const flattenedPdfPage =
       'CHAPTER 1 The Foundations: Logic and Proofs 1.1 Propositional Logic ' +
-      'The rules of logic give precise meaning to mathematical statements. These rules are used to distinguish between valid and invalid mathematical arguments. Because a major goal of this book is to teach the reader how to understand and how to construct correct mathematical arguments, we begin our study of discrete mathematics with an introduction to logic. ' +
+      'The rules of logic give precise meaning to mathematical statements. These rules are used to distinguish between valid and invalid mathematical arguments. Because a major goal of this book is to teach the reader how to understand and how to construct correct mathematical arguments, we begin our study of discrete mathematics with an introduction to logic.\n\n' +
       'Besides the importance of logic in understanding mathematical reasoning, logic has numerous applications to computer science. These rules are used in the design of computer circuits, the construction of computer programs, the verification of the correctness of programs, and in many other ways. ' +
       'DEFINITION 1 A proposition is a declarative sentence that is either true or false, but not both. ' +
       'EXAMPLE 1 All the following declarative sentences are propositions. ' +
@@ -164,17 +166,33 @@ describe('formatSegmentForBookReader', () => {
     expect(listItems[1].marker).toBe('2.');
   });
 
-  it('inserts an ornamental section divider in a 5-paragraph narrative segment and marks opening drop cap', () => {
+  it('preserves original paragraphs without injecting synthetic dividers and heals running-header page splits', () => {
     const book = createStarterBook();
-    const blocks = formatSegmentForBookReader(book.segments[0].paragraphs);
+    const starterBlocks = formatSegmentForBookReader(book.segments[0].paragraphs);
+    expect(starterBlocks.filter(b => b.type === 'paragraph')).toHaveLength(5);
+    expect(starterBlocks.filter(b => b.type === 'divider')).toHaveLength(0);
 
-    const proseBlocks = blocks.filter(b => b.type === 'paragraph');
-    expect(proseBlocks).toHaveLength(5);
-    expect(proseBlocks[0].isOpeningParagraph).toBe(true);
-    expect(proseBlocks[1].isOpeningParagraph).toBe(false);
+    // Real academic textbook passage split mid-sentence by a PDF running header ("... vii")
+    const brokenAcademicSegment = [
+      'Introduction—Big Data and Artificial Intelligence: A Systemic View',
+      'form a systemic vision of decision-making in the smart economy in the context of Industry 4.0 using big data and AI. The book’s contribution to the development of scientific literature on big data and AI lies in uncovering the “black box” of decision-making automation in the smart economy using these technologies.',
+      'The theoretical significance of the research results presented in the book is explained by their clarification of the role and importance of big data and AI in decision-making in the smart economy. The book’s practical significance is expressed in its extensive coverage of international experiences in decision-making automation',
+      'Introduction—Big Data and Artificial Intelligence: A Systemic View ... vii',
+      'in the smart economy, using examples from Armenia, Kyrgyzstan, and other Central Asian countries, as well as from countries in various economic categories, classified by income levels.',
+    ];
 
-    const dividers = blocks.filter(b => b.type === 'divider');
-    expect(dividers.length).toBeGreaterThanOrEqual(1);
+    const healed = formatSegmentForBookReader(brokenAcademicSegment);
+    expect(healed[0].type).toBe('heading');
+    expect(healed[0].text).toBe(
+      'Introduction—Big Data and Artificial Intelligence: A Systemic View',
+    );
+    expect(healed.some(b => b.text.includes('... vii'))).toBe(false);
+    expect(healed.filter(b => b.type === 'divider')).toHaveLength(0);
+    const prose = healed.filter(b => b.type === 'paragraph');
+    expect(prose).toHaveLength(2);
+    expect(prose[1].text).toContain(
+      'decision-making automation in the smart economy, using examples from Armenia, Kyrgyzstan',
+    );
   });
 
   it('handles quotes, explicit scene breaks, and empty inputs cleanly', () => {
@@ -343,5 +361,46 @@ describe('sortLibraryBooks', () => {
       'b-finished',
       'b-quarter',
     ]);
+  });
+
+  it('losslessly slices original Markdown/TXT across segments without dropping short lines or code blocks', () => {
+    const md = [
+      '# Title',
+      '',
+      'Short line.',
+      '',
+      '```ts',
+      'const x = 1;',
+      '',
+      'const y = 2;',
+      '```',
+      '',
+      '## Table',
+      '| A | B |',
+      '| - | - |',
+      '| 1 | 2 |',
+      '',
+      'Final note.',
+    ].join('\n');
+
+    const slices = buildRawTextSegments(md, 2);
+    expect(slices).toHaveLength(2);
+    const joined = slices.join('\n\n');
+    expect(joined).toContain('# Title');
+    expect(joined).toContain('Short line.');
+    expect(joined).toContain('const x = 1;\n\nconst y = 2;');
+    expect(joined).toContain('| 1 | 2 |');
+    expect(joined).toContain('Final note.');
+  });
+
+  it('sanitizes executable HTML constructs while preserving original styling and tables', () => {
+    const dirty =
+      '<html><head><style>h1{color:#c45}</style></head><body><h1 onclick="alert(1)">Report</h1><script>evil()</script><table><tr><td>42</td></tr></table><a href="javascript:alert(2)">Bad</a></body></html>';
+    const clean = sanitizeHtmlForPreview(dirty);
+    expect(clean).toContain('<style>h1{color:#c45}</style>');
+    expect(clean).toContain('<table><tr><td>42</td></tr></table>');
+    expect(clean).not.toContain('<script');
+    expect(clean).not.toContain('onclick');
+    expect(clean).not.toContain('javascript:');
   });
 });

@@ -32,20 +32,186 @@ const ABBREVIATIONS_REGEX = /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Fig|Figs|Eq|Eqs|Ch|
 
 const SCENE_BREAK_REGEX = /^\s*(?:\*\s*\*\s*\*+|-{3,}|—{2,}|•\s*•\s*•+|❖+|❦+|✦(?:\s*✦)*)\s*$/;
 
+const MARKDOWN_HEADING_REGEX = /^(#{1,6})\s+(.+?)\s*#*$/;
+
 const MAJOR_HEADING_REGEX =
-  /^(?:(?:CHAPTER|PART|UNIT|MODULE|APPENDIX|BOOK)\s+(?:[IVXLCDM]+|\d+)(?:\s*[:.—–-]\s*|\s+).{0,80}|(?:CHAPTER|PART|PROLOGUE|EPILOGUE|INTRODUCTION|PREFACE|FOREWORD|AFTERWORD)(?:\s+[IVXLCDM\d]+)?)$/i;
+  /^(?:(?:CHAPTER|PART|UNIT|MODULE|APPENDIX|BOOK|SECTION)\s+(?:[IVXLCDM]+|\d+|[A-Z])(?:\s*[:.—–-]\s*|\s+).{0,95}|(?:CHAPTER|PART|PROLOGUE|EPILOGUE|INTRODUCTION|PREFACE|FOREWORD|AFTERWORD|ABSTRACT|EXECUTIVE\s+SUMMARY|SUMMARY|CONCLUSION|CONCLUSIONS|RECOMMENDATIONS|REFERENCES|BIBLIOGRAPHY|ACKNOWLEDGEMENTS|ACKNOWLEDGMENTS|GLOSSARY|INDEX|CONTENTS|TABLE\s+OF\s+CONTENTS)(?:\s+[IVXLCDM\d]+)?(?:\s*[:—–-]\s*[A-Z0-9][^.!?]{1,95})?)$/i;
+
+const ALL_CAPS_HEADING_REGEX =
+  /^[A-Z0-9][A-Z0-9\s:&/,'’—–()-]{4,95}$/;
 
 const NUMBERED_SUBHEADING_REGEX =
-  /^(\d{1,2}(?:\.\d{1,2}){1,3})\s+([A-Z][A-Za-z0-9\s,&/():'’-]{2,65})$/;
+  /^(\d{1,2}(?:\.\d{1,2}){1,3}|\d{1,2}\.)\s+([A-Z][A-Za-z0-9\s,&/():'’—–-]{2,88})$/;
 
 const CALLOUT_PREFIX_REGEX =
-  /^((?:DEFINITION|THEOREM|LEMMA|COROLLARY|PROPOSITION|AXIOM|EXAMPLE|EXERCISE|PROOF|REMARK|NOTE|KEY\s+CONCEPT|KEY\s+TAKEAWAY|PRINCIPLE)(?:(?:\s+\d+(?:\.\d+)*(?:\s*\([^)]{1,45}\))?\s*(?:[:.—–-]\s*|\s+))|(?:\s*\([^)]{1,45}\))?\s*[:.—–-]\s*))(.+)$/i;
+  /^((?:DEFINITION|THEOREM|LEMMA|COROLLARY|PROPOSITION|AXIOM|EXAMPLE|EXERCISE|PROOF|REMARK|NOTE|KEY\s+CONCEPT|KEY\s+TAKEAWAY|KEY\s+FINDING|PRINCIPLE)(?:(?:\s+\d+(?:\.\d+)*(?:\s*\([^)]{1,45}\))?\s*(?:[:.—–-]\s*|\s+))|(?:\s*\([^)]{1,45}\))?\s*[:.—–-]\s*))(.+)$/i;
 
 const LIST_ITEM_PREFIX_REGEX =
   /^(?:([•●▪▸*-]|\d{1,2}\.|[a-z]\)|\([a-z0-9]{1,3}\)|[ivx]{1,4}\.)\s+)(.+)$/i;
 
+const VALID_LOWER_ROMAN_FOLIO_REGEX =
+  /^(?:x{0,3}(?:ix|iv|v?i{1,3})|x{1,3}(?:v|ix|iv)?)$/;
+
 const STANDALONE_PAGE_NUMBER_REGEX =
   /^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|[-–—]?\s*\d{1,4}\s*[-–—]?)\s*$/i;
+
+const RUNNING_HEADER_TRAILING_FOLIO_REGEX =
+  /^.{5,120}?(?:\s*(?:\.\s*){2,}|\s*…+\s*|\s{3,})(\d{1,4}|[ivxlcdm]{1,8})\s*$/i;
+
+const RUNNING_HEADER_LEADING_FOLIO_REGEX =
+  /^(\d{1,4}|[ivxlc]{1,7})(?:\s{2,}|\s+[|•—–]\s+)[A-Z][^.!?]{4,100}$/;
+
+function isStandalonePageFolio(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (STANDALONE_PAGE_NUMBER_REGEX.test(trimmed)) return true;
+  // Lowercase Roman numeral page folios (i, ii, iii, iv, v, vi, vii, viii, ix, x, xii...)
+  if (/^[ivxlc]{1,7}$/.test(trimmed) && VALID_LOWER_ROMAN_FOLIO_REGEX.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+function isRunningHeaderCandidate(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 130) return false;
+  const trailing = trimmed.match(RUNNING_HEADER_TRAILING_FOLIO_REGEX);
+  if (trailing) {
+    const folio = trailing[1];
+    if (/^\d+$/.test(folio) || VALID_LOWER_ROMAN_FOLIO_REGEX.test(folio.toLowerCase())) {
+      return true;
+    }
+  }
+  const leading = trimmed.match(RUNNING_HEADER_LEADING_FOLIO_REGEX);
+  if (leading) {
+    const folio = leading[1];
+    if (/^\d+$/.test(folio) || VALID_LOWER_ROMAN_FOLIO_REGEX.test(folio.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isAllCapsHeading(line: string): boolean {
+  const trimmed = line.trim();
+  if (!ALL_CAPS_HEADING_REGEX.test(trimmed)) return false;
+  if (/[a-z]/.test(trimmed) || /[.!?]$/.test(trimmed)) return false;
+  const letters = trimmed.match(/[A-Z]/g);
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  return Boolean(letters && letters.length >= 4 && words.length >= 1 && words.length <= 14);
+}
+
+function isNumberedSubheading(line: string): boolean {
+  const trimmed = line.trim();
+  if (/[.!?]$/.test(trimmed)) return false;
+  const match = trimmed.match(NUMBERED_SUBHEADING_REGEX);
+  if (!match) return false;
+  const marker = match[1];
+  const rest = match[2].trim();
+  // Multi-level numbering (1.1, 2.3.1) is always a section subheading when lacking a trailing period
+  if (marker.includes('.') && !marker.endsWith('.')) return true;
+  // Single-level "1. Heading Title": treat as heading when concise (<= 10 words) and lacking finite verb clause punctuation
+  const words = rest.split(/\s+/).filter(Boolean);
+  return words.length >= 1 && words.length <= 10 && !/[,;]$/.test(rest);
+}
+
+function isStandaloneTitleHeading(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 88) return false;
+  if (/[.!?,;:)”"’'\]]$/.test(trimmed) || /[.!?]/.test(trimmed) || /["“”]/.test(trimmed)) {
+    return false;
+  }
+  if (!/^[A-Z0-9]/.test(trimmed)) return false;
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 12) return false;
+  const contentWords = words.filter(w => w.length > 3);
+  const capitalizedContent = contentWords.filter(w => /^[A-Z0-9]/.test(w));
+  if (words.length <= 6) {
+    // Avoid treating a short lowercase sentence fragment ("form a systemic vision of") as a title
+    return contentWords.length === 0 || capitalizedContent.length >= Math.ceil(contentWords.length * 0.5);
+  }
+  return contentWords.length > 0 && capitalizedContent.length >= Math.ceil(contentWords.length * 0.6);
+}
+
+function isStructuralHeadingOrBreak(line: string): boolean {
+  const trimmed = line.trim();
+  return (
+    SCENE_BREAK_REGEX.test(trimmed) ||
+    MARKDOWN_HEADING_REGEX.test(trimmed) ||
+    MAJOR_HEADING_REGEX.test(trimmed) ||
+    isAllCapsHeading(trimmed) ||
+    isNumberedSubheading(trimmed) ||
+    isStandaloneTitleHeading(trimmed) ||
+    CALLOUT_PREFIX_REGEX.test(trimmed) ||
+    LIST_ITEM_PREFIX_REGEX.test(trimmed)
+  );
+}
+
+/**
+ * Removes isolated PDF running headers/footers (e.g. "Introduction—Big Data... vii")
+ * while keeping actual Table of Contents sections intact (where 3+ lines carry leader folios).
+ */
+export function stripIsolatedRunningHeaders(units: string[]): string[] {
+  const candidateIndices: number[] = [];
+  for (let i = 0; i < units.length; i++) {
+    if (isRunningHeaderCandidate(units[i])) {
+      candidateIndices.push(i);
+    }
+  }
+  if (candidateIndices.length === 0 || candidateIndices.length >= 3) {
+    return units;
+  }
+  const dropSet = new Set(candidateIndices);
+  return units.filter((_, idx) => !dropSet.has(idx));
+}
+
+/**
+ * Rejoins sentences and paragraphs that were split across PDF page boundaries
+ * (e.g. "...in decision-making automation" + "in the smart economy, using examples...").
+ */
+export function stitchBrokenParagraphs(units: string[]): string[] {
+  if (units.length <= 1) return units;
+  const stitched: string[] = [];
+
+  for (const rawUnit of units) {
+    const unit = rawUnit.trim();
+    if (!unit) continue;
+
+    if (stitched.length === 0) {
+      stitched.push(unit);
+      continue;
+    }
+
+    const prev = stitched[stitched.length - 1];
+    const prevIsStructural = isStructuralHeadingOrBreak(prev) || prev.startsWith('>');
+    const currIsStructural = isStructuralHeadingOrBreak(unit) || unit.startsWith('>');
+
+    if (!prevIsStructural && !currIsStructural) {
+      const prevEndsWithHyphen = /[a-zA-Z]-$/.test(prev);
+      const prevLacksTerminalPunct =
+        !/[.!?:;”"’')\]]$/.test(prev) || ABBREVIATIONS_REGEX.test(prev);
+      const currStartsLower = /^[a-z]/.test(unit);
+      const prevLooksLikeProseSentence =
+        prev.split(/\s+/).length >= 10 || /[.!?]/.test(prev);
+
+      if (prevEndsWithHyphen && currStartsLower) {
+        stitched[stitched.length - 1] = `${prev.slice(0, -1)}${unit}`;
+        continue;
+      }
+      if (
+        prevLacksTerminalPunct &&
+        (currStartsLower || /[,—–-]$/.test(prev) || prevLooksLikeProseSentence)
+      ) {
+        stitched[stitched.length - 1] = `${prev} ${unit}`;
+        continue;
+      }
+    }
+
+    stitched.push(unit);
+  }
+
+  return stitched;
+}
 
 /**
  * Cleans raw PDF/OCR text artifacts: normalizes newlines, heals hyphenated line wraps,
@@ -59,7 +225,7 @@ export function cleanRawBookText(text: string): string {
     // Heal word hyphenation across line wraps (e.g. "compre-\nhension" -> "comprehension")
     .replace(/([a-zA-Z]{2,})-[ \t]*\n[ \t]*([a-z]{2,})/g, '$1$2')
     .split('\n')
-    .filter(line => !STANDALONE_PAGE_NUMBER_REGEX.test(line))
+    .filter(line => !isStandalonePageFolio(line))
     .join('\n')
     .trim();
 }
@@ -144,8 +310,10 @@ export function expandFlattenedBlock(rawBlock: string): string[] {
     // Keep headings, scene breaks, and list items intact as their own units
     if (
       SCENE_BREAK_REGEX.test(line) ||
+      MARKDOWN_HEADING_REGEX.test(line) ||
       MAJOR_HEADING_REGEX.test(line) ||
-      NUMBERED_SUBHEADING_REGEX.test(line) ||
+      isAllCapsHeading(line) ||
+      isNumberedSubheading(line) ||
       LIST_ITEM_PREFIX_REGEX.test(line)
     ) {
       output.push(line);
@@ -173,7 +341,9 @@ export function expandFlattenedBlock(rawBlock: string): string[] {
       continue;
     }
 
-    if (words.length <= 85) {
+    // Preserve real author paragraphs up to 320 words without artificial mid-paragraph chopping.
+    // Only split genuine multi-hundred-word unformatted OCR walls.
+    if (words.length <= 320) {
       output.push(line);
       continue;
     }
@@ -184,14 +354,14 @@ export function expandFlattenedBlock(rawBlock: string): string[] {
       continue;
     }
 
-    const targetPerPara = Math.max(2, Math.min(3, Math.ceil(sentences.length / Math.ceil(words.length / 65))));
+    const targetPerPara = Math.max(3, Math.min(5, Math.ceil(sentences.length / Math.ceil(words.length / 160))));
     let current: string[] = [];
     let currentWords = 0;
 
     for (const sentence of sentences) {
       current.push(sentence);
       currentWords += sentence.split(/\s+/).length;
-      if (current.length >= targetPerPara || currentWords >= 68) {
+      if (current.length >= targetPerPara || currentWords >= 160) {
         output.push(current.join(' '));
         current = [];
         currentWords = 0;
@@ -228,12 +398,7 @@ function extractParagraphsFromChunk(chunk: string): string[] {
 
   // Check if the non-structural lines in the chunk are already distinct full-sentence
   // paragraphs separated by single newlines (even if the chunk starts with a short heading).
-  const isStructuralUnit = (l: string) =>
-    SCENE_BREAK_REGEX.test(l) ||
-    MAJOR_HEADING_REGEX.test(l) ||
-    NUMBERED_SUBHEADING_REGEX.test(l) ||
-    CALLOUT_PREFIX_REGEX.test(l) ||
-    LIST_ITEM_PREFIX_REGEX.test(l);
+  const isStructuralUnit = (l: string) => isStructuralHeadingOrBreak(l);
 
   const proseLines = lines.filter(l => !isStructuralUnit(l));
   const longProseLines = proseLines.filter(l => l.split(/\s+/).length >= 8);
@@ -269,18 +434,15 @@ function extractParagraphsFromChunk(chunk: string): string[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const lineWords = line.split(/\s+/).length;
-    const isStructuralLine =
-      SCENE_BREAK_REGEX.test(line) ||
-      MAJOR_HEADING_REGEX.test(line) ||
-      NUMBERED_SUBHEADING_REGEX.test(line) ||
-      CALLOUT_PREFIX_REGEX.test(line) ||
-      LIST_ITEM_PREFIX_REGEX.test(line);
+    const isStructuralLine = isStructuralHeadingOrBreak(line);
 
     if (isStructuralLine) {
       flushBuffer();
       if (
+        MARKDOWN_HEADING_REGEX.test(line) ||
         MAJOR_HEADING_REGEX.test(line) ||
-        NUMBERED_SUBHEADING_REGEX.test(line) ||
+        isAllCapsHeading(line) ||
+        isNumberedSubheading(line) ||
         SCENE_BREAK_REGEX.test(line)
       ) {
         paragraphs.push(line);
@@ -320,10 +482,16 @@ export function splitIntoParagraphs(text: string): string[] {
   // 1. Split by blank lines first, then intelligently unpack any multi-paragraph PDF page chunks
   const rawChunks = normalized.split(/\n{2,}/).map(c => c.trim()).filter(Boolean);
 
+  const isHeadingCandidate = (p: string) =>
+    MARKDOWN_HEADING_REGEX.test(p) ||
+    MAJOR_HEADING_REGEX.test(p) ||
+    isAllCapsHeading(p) ||
+    isNumberedSubheading(p);
+
   if (rawChunks.length >= 2) {
-    const unpacked = rawChunks
-      .flatMap(chunk => extractParagraphsFromChunk(chunk))
-      .filter(p => p.split(/\s+/).length >= 8 || MAJOR_HEADING_REGEX.test(p) || NUMBERED_SUBHEADING_REGEX.test(p));
+    const unpacked = stitchBrokenParagraphs(
+      stripIsolatedRunningHeaders(rawChunks.flatMap(chunk => extractParagraphsFromChunk(chunk))),
+    ).filter(p => p.split(/\s+/).length >= 4 || isHeadingCandidate(p));
 
     if (unpacked.length >= 2) {
       return unpacked;
@@ -332,9 +500,9 @@ export function splitIntoParagraphs(text: string): string[] {
 
   // 2. Fallback: single-newline separated lines or single multi-line chunk
   if (rawChunks.length === 1) {
-    const fromSingleChunk = extractParagraphsFromChunk(rawChunks[0]).filter(
-      p => p.split(/\s+/).length >= 8 || MAJOR_HEADING_REGEX.test(p) || NUMBERED_SUBHEADING_REGEX.test(p),
-    );
+    const fromSingleChunk = stitchBrokenParagraphs(
+      stripIsolatedRunningHeaders(extractParagraphsFromChunk(rawChunks[0])),
+    ).filter(p => p.split(/\s+/).length >= 4 || isHeadingCandidate(p));
     if (fromSingleChunk.length >= 2) {
       return fromSingleChunk;
     }
@@ -479,32 +647,48 @@ export function formatSegmentForBookReader(rawParagraphs: string[]): BookBlock[]
 
   if (expandedUnits.length === 0) return [];
 
-  // Step 2: Classify each unit into a rich BookBlock
+  // Strip isolated running page headers (e.g. "Introduction—Big Data... vii") and
+  // rejoin sentences broken across PDF page boundaries — even on already-saved books!
+  const normalizedUnits = stitchBrokenParagraphs(stripIsolatedRunningHeaders(expandedUnits));
+  if (normalizedUnits.length === 0) return [];
+
+  // Step 2: Classify each unit faithfully according to the original text's headings & paragraphs
   const preliminaryBlocks: Omit<BookBlock, 'id'>[] = [];
 
-  for (const unit of expandedUnits) {
+  for (const unit of normalizedUnits) {
     const trimmed = unit.trim();
     if (!trimmed) continue;
 
-    // 1. Explicit scene break
+    // 1. Explicit scene break (only when present in the original text)
     if (SCENE_BREAK_REGEX.test(trimmed)) {
-      preliminaryBlocks.push({ type: 'divider', text: '✦   ✦   ✦' });
+      preliminaryBlocks.push({ type: 'divider', text: '*   *   *' });
       continue;
     }
 
-    // 2. Major Chapter / Part heading
-    if (MAJOR_HEADING_REGEX.test(trimmed)) {
+    // 2. Markdown heading (# Heading / ## Subheading)
+    const mdHeading = trimmed.match(MARKDOWN_HEADING_REGEX);
+    if (mdHeading) {
+      const level = mdHeading[1].length;
+      preliminaryBlocks.push({
+        type: level <= 2 ? 'heading' : 'subheading',
+        text: mdHeading[2].trim(),
+      });
+      continue;
+    }
+
+    // 3. Major Chapter / Part / Front-matter / All-Caps Title
+    if (MAJOR_HEADING_REGEX.test(trimmed) || isAllCapsHeading(trimmed)) {
       preliminaryBlocks.push({ type: 'heading', text: trimmed });
       continue;
     }
 
-    // 3. Numbered section subheading (e.g. "1.1 Propositional Logic")
-    if (NUMBERED_SUBHEADING_REGEX.test(trimmed)) {
+    // 4. Numbered section subheading (e.g. "1.1 Propositional Logic", "2. Designing Sustainable Reading Habits")
+    if (isNumberedSubheading(trimmed)) {
       preliminaryBlocks.push({ type: 'subheading', text: trimmed });
       continue;
     }
 
-    // 4. Academic / Non-fiction Callout (Definition, Theorem, Example, Proof, Note, etc.)
+    // 5. Academic / Non-fiction Callout (Definition, Theorem, Example, Proof, Note, etc.)
     const calloutMatch = trimmed.match(CALLOUT_PREFIX_REGEX);
     if (calloutMatch) {
       const rawLabel = calloutMatch[1]
@@ -522,7 +706,7 @@ export function formatSegmentForBookReader(rawParagraphs: string[]): BookBlock[]
       continue;
     }
 
-    // 5. List item (numbered, lettered, or bulleted)
+    // 6. List item (numbered, lettered, or bulleted)
     const listMatch = trimmed.match(LIST_ITEM_PREFIX_REGEX);
     if (listMatch) {
       preliminaryBlocks.push({
@@ -533,7 +717,7 @@ export function formatSegmentForBookReader(rawParagraphs: string[]): BookBlock[]
       continue;
     }
 
-    // 6. Blockquote (starts with ">" or wrapped entirely in quotes with attribution)
+    // 7. Blockquote (starts with ">" or wrapped entirely in quotes with attribution)
     if (trimmed.startsWith('>')) {
       const quoteBody = trimmed.replace(/^>\s*/, '').trim();
       preliminaryBlocks.push({
@@ -552,42 +736,47 @@ export function formatSegmentForBookReader(rawParagraphs: string[]): BookBlock[]
       continue;
     }
 
-    // 7. Short title-like heading without sentence punctuation or dialogue quotes (e.g. "Propositional Equivalences")
-    const wordCount = trimmed.split(/\s+/).length;
+    // 8. Standalone title-like heading without sentence punctuation or dialogue quotes
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    const wordCount = words.length;
     if (
-      wordCount >= 2 &&
-      wordCount <= 8 &&
-      trimmed.length <= 64 &&
+      wordCount >= 1 &&
+      wordCount <= 12 &&
+      trimmed.length <= 88 &&
       !/[.!?,;:)”"’'\]]$/.test(trimmed) &&
       !/[.!?]/.test(trimmed) &&
       !/["“”]/.test(trimmed) &&
       /^[A-Z0-9]/.test(trimmed)
     ) {
-      preliminaryBlocks.push({ type: 'subheading', text: trimmed });
-      continue;
+      // Require either concise length (<= 8 words) or Title-Case capitalization on content words
+      const contentWords = words.filter(w => w.length > 3);
+      const capitalizedContent = contentWords.filter(w => /^[A-Z0-9]/.test(w));
+      if (
+        wordCount <= 8 ||
+        (contentWords.length > 0 && capitalizedContent.length >= Math.ceil(contentWords.length * 0.6))
+      ) {
+        preliminaryBlocks.push({ type: 'subheading', text: trimmed });
+        continue;
+      }
     }
 
-    // 8. Standard book paragraph
+    // 9. Standard book paragraph (verbatim as in original text)
     preliminaryBlocks.push({
       type: 'paragraph',
       text: trimmed,
     });
   }
 
-  // Step 3: Assign paragraph numbers, opening-paragraph drop-cap flags,
-  // and insert subtle ornamental section dividers between long runs of prose paragraphs
+  // Step 3: Assign sequential block IDs and metadata WITHOUT injecting artificial dividers
   const finalBlocks: BookBlock[] = [];
   let proseCount = 0;
-  let consecutiveProseRun = 0;
   let expectOpeningParagraph = true;
-  const totalProseParagraphs = preliminaryBlocks.filter(b => b.type === 'paragraph').length;
 
   for (let i = 0; i < preliminaryBlocks.length; i++) {
     const block = preliminaryBlocks[i];
 
     if (block.type === 'heading' || block.type === 'subheading' || block.type === 'divider') {
-      consecutiveProseRun = 0;
-      if (block.type === 'heading') {
+      if (block.type === 'heading' || block.type === 'subheading') {
         expectOpeningParagraph = true;
       }
       finalBlocks.push({
@@ -598,20 +787,7 @@ export function formatSegmentForBookReader(rawParagraphs: string[]): BookBlock[]
     }
 
     if (block.type === 'paragraph') {
-      // Insert a classic editorial section divider after every 3 consecutive prose paragraphs
-      // when there are still at least 2 prose paragraphs remaining in the section.
-      const remainingProse = totalProseParagraphs - proseCount;
-      if (consecutiveProseRun >= 3 && remainingProse >= 2) {
-        finalBlocks.push({
-          id: `block-${finalBlocks.length}`,
-          type: 'divider',
-          text: '✦   ✦   ✦',
-        });
-        consecutiveProseRun = 0;
-      }
-
       proseCount += 1;
-      consecutiveProseRun += 1;
       const isOpening = expectOpeningParagraph;
       expectOpeningParagraph = false;
 
@@ -622,11 +798,6 @@ export function formatSegmentForBookReader(rawParagraphs: string[]): BookBlock[]
         paragraphNumber: proseCount,
       });
       continue;
-    }
-
-    // Callouts, quotes, and list items reset the consecutive prose counter without forcing a new drop cap
-    if (block.type === 'callout' || block.type === 'quote') {
-      consecutiveProseRun = 0;
     }
 
     finalBlocks.push({
@@ -1047,4 +1218,103 @@ export function sortLibraryBooks(books: Book[], sortMode: LibrarySortMode = 'rec
     });
   }
   return list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+}
+
+// ── Original-File Lossless Slicing & HTML Sanitization ───────────────────────
+
+/**
+ * Losslessly slices a raw TXT or Markdown file into `targetSegmentCount` sections
+ * aligned on blank-line or Markdown heading boundaries, preserving every single
+ * line, indentation, code block, table, and short line verbatim.
+ */
+export function buildRawTextSegments(rawText: string, targetSegmentCount: number): string[] {
+  const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const trimmed = normalized.trim();
+  if (!trimmed) return [];
+  const count = Math.max(1, Math.floor(targetSegmentCount));
+  if (count === 1) return [normalized.trimEnd()];
+
+  // Split into atomic blocks while keeping fenced code blocks intact
+  const lines = normalized.split('\n');
+  const blocks: string[] = [];
+  let currentLines: string[] = [];
+  let inCodeFence = false;
+
+  const flushBlock = () => {
+    if (currentLines.length > 0) {
+      blocks.push(currentLines.join('\n'));
+      currentLines = [];
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inCodeFence = !inCodeFence;
+      currentLines.push(line);
+      continue;
+    }
+    if (!inCodeFence && line.trim() === '') {
+      flushBlock();
+      continue;
+    }
+    if (!inCodeFence && /^#{1,6}\s+/.test(line) && currentLines.length > 0) {
+      flushBlock();
+    }
+    currentLines.push(line);
+  }
+  flushBlock();
+
+  if (blocks.length <= 1) {
+    return [normalized.trimEnd()];
+  }
+
+  // Distribute blocks evenly by character length across `targetSegmentCount`
+  const totalChars = blocks.reduce((acc, b) => acc + b.length, 0);
+  const idealPerSegment = Math.max(1, totalChars / count);
+  const result: string[] = [];
+  let bucket: string[] = [];
+  let bucketChars = 0;
+
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    const remainingBlocks = blocks.length - i;
+    const remainingSlots = count - result.length;
+
+    if (
+      bucket.length > 0 &&
+      remainingSlots > 1 &&
+      (bucketChars >= idealPerSegment || remainingBlocks <= remainingSlots - 1)
+    ) {
+      result.push(bucket.join('\n\n'));
+      bucket = [];
+      bucketChars = 0;
+    }
+    bucket.push(block);
+    bucketChars += block.length;
+  }
+  if (bucket.length > 0) {
+    result.push(bucket.join('\n\n'));
+  }
+
+  return result;
+}
+
+/**
+ * Strips executable scripts, embeds, event handlers, and javascript: URIs from
+ * imported HTML while preserving layout, styles, tables, headings, and colors.
+ */
+export function sanitizeHtmlForPreview(rawHtml: string): string {
+  return rawHtml
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<script\b[^>]*\/?>/gi, '')
+    .replace(/<(iframe|object|embed|applet|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(iframe|object|embed|applet|base)\b[^>]*\/?>/gi, '')
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(
+      /(\b(?:href|src|action|formaction)\s*=\s*["'])\s*(?:javascript:|vbscript:|data\s*:\s*text\/html)[^"']*/gi,
+      '$1#',
+    )
+    .trim();
 }

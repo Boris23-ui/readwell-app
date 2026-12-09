@@ -5,15 +5,17 @@ import { logger } from "../lib/logger";
 const router = Router();
 const objectStorage = new ObjectStorageService();
 
-// Serve stored objects (PDF page images) publicly. These are non-sensitive
-// rendered page images referenced by stable URLs, so no auth/ACL gate is applied.
+// Serve stored objects (original PDFs, rendered page images, uploaded source files)
+// via opaque /objects/... URLs with HTTP Range support for smooth PDF streaming.
 router.get("/storage/objects/*splat", async (req, res) => {
   const splat = (req.params as any).splat;
   const rest = Array.isArray(splat) ? splat.join("/") : splat;
   const objectPath = `/objects/${rest}`;
   try {
-    const file = await objectStorage.getObjectEntityFile(objectPath);
-    const response = await objectStorage.downloadObject(file, 31536000);
+    const response = await objectStorage.downloadObjectByPath(objectPath, {
+      cacheTtlSec: 31536000,
+      rangeHeader: typeof req.headers.range === "string" ? req.headers.range : undefined,
+    });
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
     if (response.body) {

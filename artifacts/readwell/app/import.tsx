@@ -19,11 +19,13 @@ import * as ImagePicker from 'expo-image-picker';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useEntitlements } from '@/context/EntitlementContext';
-import { Book, Segment } from '@/types';
+import { Book, OriginalFileFormat, Segment } from '@/types';
 import {
   splitIntoParagraphs,
   groupIntoSegments,
   buildPdfSegments,
+  buildRawTextSegments,
+  sanitizeHtmlForPreview,
   countWords,
   getPdfQualityWarning,
   randomCoverColor,
@@ -446,6 +448,13 @@ export default function ImportScreen() {
   const [error, setError] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [sourceFile, setSourceFile] = useState<{ name: string; chars: number } | null>(null);
+  const [originalMeta, setOriginalMeta] = useState<{
+    format: OriginalFileFormat;
+    fileName?: string;
+    mimeType?: string;
+    content?: string;
+    fileUrl?: string;
+  } | null>(null);
 
   const maxBooksLimit = entitlement.limits.maxBooks;
   const maxPdfPagesLimit = entitlement.limits.maxPdfPages ?? (isPro ? 150 : 25);
@@ -531,14 +540,37 @@ export default function ImportScreen() {
 
   // ── Shared handler: receives extracted text from any source ──────────────
 
-  const applyExtractedText = (text: string, suggestedTitle: string, filename: string) => {
+  const applyExtractedText = (
+    text: string,
+    suggestedTitle: string,
+    filename: string,
+    original?: {
+      format: OriginalFileFormat;
+      mimeType?: string;
+      content?: string;
+      fileUrl?: string;
+    } | null,
+  ) => {
     setPdfData(null);
     setPdfQualityWarning(null);
     setContent(text);
     if (!title.trim() && suggestedTitle) setTitle(suggestedTitle);
     setSourceFile({ name: filename, chars: text.length });
+    setOriginalMeta(
+      original
+        ? {
+            format: original.format,
+            fileName: filename,
+            mimeType: original.mimeType,
+            content: original.content,
+            fileUrl: original.fileUrl,
+          }
+        : null,
+    );
     setError('');
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (Platform.OS !== 'web') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
   };
 
   // ── PDF: render pages on the server, then build a page-based book ──────────
@@ -561,9 +593,17 @@ export default function ImportScreen() {
       setContent(combinedText);
       if (!title.trim() && result.suggestedTitle) setTitle(result.suggestedTitle);
       setSourceFile({ name: filename, chars: combinedText.length });
+      setOriginalMeta({
+        format: 'pdf',
+        fileName: filename,
+        mimeType: 'application/pdf',
+        fileUrl: result.originalFileUrl,
+      });
       setError('');
       refreshEntitlements().catch(() => {});
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
     } catch (e: any) {
       if (isAbortError(e)) throw e;
       if (isUpgradeRequiredError(e)) {
@@ -621,20 +661,39 @@ export default function ImportScreen() {
       if (ext === 'pdf') {
         // PDF → render pages on the server
         await handlePdfFile(file, file.name, controller.signal);
-      } else if (isImage || ext === 'html' || ext === 'htm') {
-        setStatusMsg(isImage ? 'Scanning page image…' : 'Extracting text…');
+      } else if (ext === 'html' || ext === 'htm') {
+        setStatusMsg('Extracting text & preserving original HTML…');
+        const [rawHtml, result] = await Promise.all([
+          file.text(),
+          extractTextFromFile(file, {
+            signal: controller.signal,
+            language,
+          }),
+        ]);
+        applyExtractedText(result.text, result.suggestedTitle, file.name, {
+          format: 'html',
+          mimeType: file.type || 'text/html',
+          content: result.originalHtml || sanitizeHtmlForPreview(rawHtml).slice(0, 500_000),
+        });
+      } else if (isImage) {
+        setStatusMsg('Scanning page image…');
         const result = await extractTextFromFile(file, {
           signal: controller.signal,
           language,
         });
         applyExtractedText(result.text, result.suggestedTitle, file.name);
       } else {
-        // Plain text → read directly in browser
+        // Plain text / Markdown → read verbatim in browser to preserve exact visual formatting
         const text = await file.text();
         if (controller.signal.aborted) throw createImportAbortError();
         const rawName = file.name.replace(/\.[^.]+$/, '');
         const suggestedTitle = rawName.replace(/[-_]/g, ' ').trim();
-        applyExtractedText(text, suggestedTitle, file.name);
+        const isMarkdown = ext === 'md' || ext === 'markdown' || file.type === 'text/markdown';
+        applyExtractedText(text, suggestedTitle, file.name, {
+          format: isMarkdown ? 'markdown' : 'text',
+          mimeType: file.type || (isMarkdown ? 'text/markdown' : 'text/plain'),
+          content: text,
+        });
       }
     } catch (e: any) {
       if (isAbortError(e)) {
@@ -684,7 +743,21 @@ export default function ImportScreen() {
             else setStatusMsg('Extracting text…');
           },
         });
-        applyExtractedText(result.text, result.suggestedTitle, name);
+        const isHtml = mimeType === 'text/html' || ext === 'html' || ext === 'htm';
+        const isMarkdown = mimeType === 'text/markdown' || ext === 'md' || ext === 'markdown';
+        const isTxt = mimeType === 'text/plain' || ext === 'txt';
+        applyExtractedText(
+          result.text,
+          result.suggestedTitle,
+          name,
+          isHtml && result.originalHtml
+            ? { format: 'html', mimeType: 'text/html', content: result.originalHtml }
+            : isMarkdown
+            ? { format: 'markdown', mimeType: 'text/markdown', content: result.text }
+            : isTxt
+            ? { format: 'text', mimeType: 'text/plain', content: result.text }
+            : null,
+        );
       }
     } catch (e: any) {
       if (isAbortError(e)) {
@@ -720,6 +793,7 @@ export default function ImportScreen() {
       const result = await extractUrlArticle(trimmed);
       setPdfData(null);
       setPdfQualityWarning(null);
+      setOriginalMeta(null);
       setContent(result.text);
       if (!title.trim() && result.title) setTitle(result.title);
       if (!author.trim() && result.author) setAuthor(result.author);
@@ -741,7 +815,9 @@ export default function ImportScreen() {
     // Check limit right before processing (e.g. for pasted text where upload didn't happen)
     if (!checkStorageLimit(!!pdfData, pdfData?.pageCount ?? 0)) return;
 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
     setProcessing(true);
     setError('');
 
@@ -774,6 +850,10 @@ export default function ImportScreen() {
           sourceType: 'pdf',
           pages,
           ocrUsed: pdfData.ocrUsed ?? false,
+          ...(pdfData.originalFileUrl ? { originalFileUrl: pdfData.originalFileUrl } : {}),
+          ...(originalMeta?.fileName ? { originalFileName: originalMeta.fileName } : {}),
+          originalMimeType: 'application/pdf',
+          originalFormat: 'pdf',
         };
       } else {
         const paragraphs = splitIntoParagraphs(content.trim());
@@ -784,9 +864,17 @@ export default function ImportScreen() {
         }
 
         const rawSegments = groupIntoSegments(paragraphs, 5);
+        const rawOriginalSlices =
+          originalMeta &&
+          (originalMeta.format === 'markdown' || originalMeta.format === 'text') &&
+          originalMeta.content
+            ? buildRawTextSegments(originalMeta.content, rawSegments.length)
+            : [];
+
         const segments: Segment[] = rawSegments.map((paragraphGroup, i) => ({
           index: i,
           paragraphs: paragraphGroup,
+          ...(rawOriginalSlices[i] ? { rawContent: rawOriginalSlices[i] } : {}),
         }));
 
         book = {
@@ -801,6 +889,13 @@ export default function ImportScreen() {
           currentSegmentIndex: 0,
           coverColor: randomCoverColor(),
           sourceType: 'text',
+          ...(originalMeta?.format ? { originalFormat: originalMeta.format } : {}),
+          ...(originalMeta?.fileName ? { originalFileName: originalMeta.fileName } : {}),
+          ...(originalMeta?.mimeType ? { originalMimeType: originalMeta.mimeType } : {}),
+          ...(originalMeta?.fileUrl ? { originalFileUrl: originalMeta.fileUrl } : {}),
+          ...(originalMeta?.format === 'html' && originalMeta.content
+            ? { originalContent: originalMeta.content }
+            : {}),
         };
       }
 
@@ -809,7 +904,9 @@ export default function ImportScreen() {
       if (pdfData) {
         clearPendingPdfImport(pdfData.bookId).catch(() => {});
       }
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
       router.replace(`/reader/${book.id}`);
     } catch (e) {
       setError('Something went wrong. Please try again.');
@@ -1028,9 +1125,10 @@ export default function ImportScreen() {
                     discardPdfPages(pdfData.bookId);
                   }
                   setSourceFile(null);
+                  setOriginalMeta(null);
                   setContent('');
                   setPdfData(null);
-                   setPdfQualityWarning(null);
+                  setPdfQualityWarning(null);
                 }}
                 colors={colors}
               />

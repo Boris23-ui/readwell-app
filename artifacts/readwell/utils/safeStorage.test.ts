@@ -284,4 +284,29 @@ describe('sanitizeProfile', () => {
     expect(profile.lastStreakFreezeUsedDate).toBe('2026-11-22');
     expect(userStorageKey('@readwell/test', 'u1')).toBe('@readwell/test::u1');
   });
+
+  it('preserves original file metadata and verbatim segment rawContent in sanitizeBook', () => {
+    const book = sanitizeBook({
+      id: 'b-orig',
+      title: 'Original Spec',
+      sourceType: 'pdf',
+      originalFormat: 'pdf',
+      originalFileUrl: '/objects/pdf-pages/11111111-2222-3333-4444-555555555555/source.pdf',
+      originalFileName: 'spec.pdf',
+      originalMimeType: 'application/pdf',
+      segments: [
+        { index: 0, paragraphs: ['Extracted text'], rawContent: '# Heading\n\nVerbatim line' },
+      ],
+      pages: [
+        { pageNumber: 1, imageUrl: '', width: 612, height: 792, text: 'Page 1 text' },
+      ],
+    });
+    expect(book?.originalFormat).toBe('pdf');
+    expect(book?.originalFileUrl).toBe(
+      '/objects/pdf-pages/11111111-2222-3333-4444-555555555555/source.pdf',
+    );
+    expect(book?.originalFileName).toBe('spec.pdf');
+    expect(book?.originalMimeType).toBe('application/pdf');
+    expect(book?.segments[0].rawContent).toBe('# Heading\n\nVerbatim line');
+  });
 });

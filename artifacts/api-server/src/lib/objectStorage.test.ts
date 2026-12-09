@@ -3,7 +3,10 @@
  *
  * The GCS client is fully mocked so these tests run without real credentials.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import os from "os";
+import path from "path";
+import { promises as fsp } from "fs";
 
 // ---------------------------------------------------------------------------
 // vi.hoisted() lets us declare variables that are available when vi.mock()
@@ -42,7 +45,7 @@ vi.mock("./objectAcl", () => ({
 // ---------------------------------------------------------------------------
 // Import the module under test (after mocks are registered)
 // ---------------------------------------------------------------------------
-import { ObjectStorageService } from "./objectStorage";
+import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -291,5 +294,56 @@ describe("ObjectStorageService.deleteOrphanedPdfPageFolders", () => {
 
     expect(mockGetFiles).toHaveBeenCalledOnce();
     expect(mockDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe("ObjectStorageService local disk fallback (when PRIVATE_OBJECT_DIR is unset)", () => {
+  let tmpDir: string;
+
+  beforeEach(async () => {
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "readwell-local-obj-"));
+    vi.stubEnv("PRIVATE_OBJECT_DIR", "");
+    vi.stubEnv("LOCAL_OBJECT_STORAGE_DIR", tmpDir);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await fsp.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it("uploads, serves full and byte-range responses, blocks traversal, and deletes book folders", async () => {
+    const svc = new ObjectStorageService();
+    expect(svc.isLocalFallbackEnabled()).toBe(true);
+
+    const payload = Buffer.from("%PDF-1.4 sample-binary-payload-0123456789");
+    const objectPath = await svc.uploadBuffer(
+      `pdf-pages/${FAKE_BOOK_ID}/source.pdf`,
+      payload,
+      "application/pdf",
+    );
+    expect(objectPath).toBe(`/objects/pdf-pages/${FAKE_BOOK_ID}/source.pdf`);
+
+    const fullResp = await svc.downloadObjectByPath(objectPath, { cacheTtlSec: 60 });
+    expect(fullResp.status).toBe(200);
+    expect(fullResp.headers.get("Content-Type")).toBe("application/pdf");
+    expect(fullResp.headers.get("Accept-Ranges")).toBe("bytes");
+    const fullBytes = Buffer.from(await fullResp.arrayBuffer());
+    expect(fullBytes.equals(payload)).toBe(true);
+
+    const rangeResp = await svc.downloadObjectByPath(objectPath, { rangeHeader: "bytes=0-7" });
+    expect(rangeResp.status).toBe(206);
+    expect(rangeResp.headers.get("Content-Range")).toBe(`bytes 0-7/${payload.length}`);
+    const rangeBytes = Buffer.from(await rangeResp.arrayBuffer());
+    expect(rangeBytes.toString("utf-8")).toBe("%PDF-1.4");
+
+    await expect(svc.downloadObjectByPath("/objects/../secret.txt")).rejects.toThrow(
+      ObjectNotFoundError,
+    );
+    await expect(
+      svc.downloadObjectByPath(`/objects/pdf-pages/${FAKE_BOOK_ID}/source.pdf.meta.json`),
+    ).rejects.toThrow(ObjectNotFoundError);
+
+    await svc.deletePdfPages(FAKE_BOOK_ID);
+    await expect(svc.downloadObjectByPath(objectPath)).rejects.toThrow(ObjectNotFoundError);
   });
 });

@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from "express";
 import multer from "multer";
-import { promises as fs } from "fs";
+import { existsSync, promises as fs } from "fs";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import os from "os";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -10,6 +12,7 @@ import { logger } from "../lib/logger";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { optionalAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { buildUpgradeRequiredPayload, checkQuota } from "../lib/entitlements";
+import { renderPageWithParagraphs } from "./extract";
 import {
   clearPdfOwner,
   getPdfOwner,
@@ -210,6 +213,199 @@ async function getPageCount(pdfPath: string): Promise<number> {
   return match ? parseInt(match[1], 10) : 0;
 }
 
+function isBinaryMissingError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; message?: unknown };
+  if (e.code === "ENOENT") return true;
+  const msg = typeof e.message === "string" ? e.message : "";
+  return /\bENOENT\b|is not recognized as an internal or external command|spawn .* ENOENT/i.test(msg);
+}
+
+async function loadNodePdfJs(): Promise<any> {
+  const roots = resolvePdfJsAssetRoots();
+  for (const root of roots) {
+    for (const rel of ["legacy/pdf.mjs", "legacy/build/pdf.mjs"]) {
+      const candidate = path.resolve(root, rel);
+      if (existsSync(candidate)) {
+        return import(pathToFileURL(candidate).href);
+      }
+    }
+  }
+  return import("pdfjs-dist/legacy/build/pdf.mjs");
+}
+
+async function extractPdfPagesPureJs(buffer: Buffer): Promise<{
+  pageCount: number;
+  pages: Array<{ pageNumber: number; width: number; height: number; text: string }>;
+}> {
+  // Prefer modern pdfjs-dist v4 (handles PDF 1.4–2.0, XRef streams, and modern fonts)
+  try {
+    const pdfjs = await loadNodePdfJs();
+    const loadingTask = pdfjs.getDocument({
+      data: new Uint8Array(buffer),
+      useSystemFonts: true,
+      isEvalSupported: false,
+      verbosity: 0,
+    });
+    const doc = await loadingTask.promise;
+    try {
+      const pageCount = Number(doc.numPages) || 0;
+      const pages: Array<{ pageNumber: number; width: number; height: number; text: string }> = [];
+      for (let p = 1; p <= pageCount; p++) {
+        const pageData = await doc.getPage(p);
+        let width = 612;
+        let height = 792;
+        try {
+          const vp = pageData.getViewport({ scale: 1.0 });
+          if (Number.isFinite(vp?.width) && vp.width > 0) width = Math.round(vp.width);
+          if (Number.isFinite(vp?.height) && vp.height > 0) height = Math.round(vp.height);
+        } catch {
+          // Keep US Letter aspect fallback
+        }
+        let text = "";
+        try {
+          text = (await renderPageWithParagraphs(pageData)).replace(/\r/g, "").trim();
+        } catch {
+          text = "";
+        }
+        pages.push({ pageNumber: p, width, height, text });
+      }
+      return { pageCount, pages };
+    } finally {
+      await doc.destroy().catch(() => {});
+    }
+  } catch (pdfjsErr) {
+    logger.warn({ err: pdfjsErr }, "pdfjs-dist pure-JS extraction failed; falling back to pdf-parse");
+  }
+
+  // Secondary fallback: pdf-parse
+  const pdfParse = (await import("pdf-parse")).default;
+  const collected: Array<{ pageNumber: number; width: number; height: number; text: string }> = [];
+  let pageCursor = 0;
+
+  const data = await pdfParse(buffer, {
+    pagerender: async (pageData: any) => {
+      pageCursor += 1;
+      const pageNumber =
+        typeof pageData?.pageNumber === "number" && pageData.pageNumber > 0
+          ? pageData.pageNumber
+          : pageCursor;
+
+      let width = 612;
+      let height = 792;
+      try {
+        if (typeof pageData?.getViewport === "function") {
+          const vp = pageData.getViewport(1.0);
+          if (vp && Number.isFinite(vp.width) && vp.width > 0) width = Math.round(vp.width);
+          if (vp && Number.isFinite(vp.height) && vp.height > 0) height = Math.round(vp.height);
+        }
+      } catch {
+        // Keep US Letter aspect fallback
+      }
+
+      let text = "";
+      try {
+        text = (await renderPageWithParagraphs(pageData)).replace(/\r/g, "").trim();
+      } catch {
+        text = "";
+      }
+
+      collected.push({ pageNumber, width, height, text });
+      return text;
+    },
+  });
+
+  const pageCount = Math.max(Number(data?.numpages) || 0, collected.length);
+  if (collected.length < pageCount) {
+    const existing = new Set(collected.map((p) => p.pageNumber));
+    for (let p = 1; p <= pageCount; p++) {
+      if (!existing.has(p)) {
+        collected.push({ pageNumber: p, width: 612, height: 792, text: "" });
+      }
+    }
+  }
+  collected.sort((a, b) => a.pageNumber - b.pageNumber);
+
+  return { pageCount, pages: collected };
+}
+
+function resolvePdfJsAssetRoots(): string[] {
+  const candidates: string[] = [];
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  for (const dir of [
+    path.resolve(moduleDir, "pdfjs"),
+    path.resolve(moduleDir, "..", "..", "dist", "pdfjs"),
+    path.resolve(process.cwd(), "dist", "pdfjs"),
+  ]) {
+    if (existsSync(dir)) candidates.push(dir);
+  }
+  try {
+    const localRequire = createRequire(import.meta.url);
+    const pkgJsonPath = localRequire.resolve("pdfjs-dist/package.json");
+    const pkgRoot = path.dirname(pkgJsonPath);
+    if (existsSync(pkgRoot)) candidates.push(pkgRoot);
+  } catch {
+    // ignore
+  }
+  return Array.from(new Set(candidates));
+}
+
+const PDFJS_MIME_TYPES: Record<string, string> = {
+  ".mjs": "text/javascript; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".bcmap": "application/octet-stream",
+  ".pfb": "application/octet-stream",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".wasm": "application/wasm",
+};
+
+router.get("/pdf/pdfjs/*splat", async (req: Request, res: Response) => {
+  const splat = (req.params as any).splat;
+  const rawRel = Array.isArray(splat) ? splat.join("/") : String(splat ?? "");
+  const cleaned = rawRel.replace(/\\/g, "/").replace(/^\/+/, "");
+
+  // Strict allowlist of PDF.js browser runtime files + font/cmap data
+  const isAllowed =
+    cleaned === "pdf.min.mjs" ||
+    cleaned === "pdf.worker.min.mjs" ||
+    cleaned === "pdf.mjs" ||
+    cleaned === "pdf.worker.mjs" ||
+    cleaned.startsWith("cmaps/") ||
+    cleaned.startsWith("standard_fonts/");
+
+  if (!isAllowed || cleaned.includes("..") || cleaned.includes("\0")) {
+    res.status(404).json({ error: "PDF.js asset not found" });
+    return;
+  }
+
+  const roots = resolvePdfJsAssetRoots();
+  for (const root of roots) {
+    const subPaths =
+      cleaned.startsWith("cmaps/") || cleaned.startsWith("standard_fonts/")
+        ? [cleaned]
+        : [cleaned, `build/${cleaned}`];
+    for (const rel of subPaths) {
+      const normalizedRoot = path.resolve(root);
+      const candidate = path.resolve(normalizedRoot, rel);
+      const prefix = normalizedRoot.endsWith(path.sep)
+        ? normalizedRoot
+        : `${normalizedRoot}${path.sep}`;
+      if (!candidate.startsWith(prefix)) continue;
+      if (existsSync(candidate)) {
+        const ext = path.extname(candidate).toLowerCase();
+        res.setHeader("Content-Type", PDFJS_MIME_TYPES[ext] || "application/octet-stream");
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        res.sendFile(candidate, { dotfiles: "allow" });
+        return;
+      }
+    }
+  }
+
+  res.status(404).json({ error: "PDF.js runtime assets are not installed on this server" });
+});
+
 interface RenderedPage {
   pageNumber: number;
   imageUrl: string;
@@ -293,7 +489,24 @@ router.post(
     const pdfPath = path.join(workDir, "input.pdf");
     await fs.writeFile(pdfPath, buffer);
 
-    const pageCount = await getPageCount(pdfPath);
+    let pageCount = 0;
+    let usePureJsFallback = false;
+    let pureJsPages: Array<{ pageNumber: number; width: number; height: number; text: string }> = [];
+
+    try {
+      pageCount = await getPageCount(pdfPath);
+    } catch (err) {
+      if (!isBinaryMissingError(err)) throw err;
+      logger.info(
+        { filename: originalname },
+        "Poppler CLI unavailable — preserving original PDF with pure-JS page extraction",
+      );
+      usePureJsFallback = true;
+      const parsed = await extractPdfPagesPureJs(buffer);
+      pageCount = parsed.pageCount;
+      pureJsPages = parsed.pages;
+    }
+
     if (pageCount === 0) {
       res.status(422).json({ error: "Could not read this PDF." });
       return;
@@ -319,98 +532,138 @@ router.post(
       return;
     }
 
-    // Render all pages to JPEGs: <workDir>/page-1.jpg, page-2.jpg, ...
-    const prefix = path.join(workDir, "page");
-    await execFileAsync(
-      "pdftoppm",
-      [
-        "-jpeg",
-        "-jpegopt",
-        "quality=75",
-        "-r",
-        String(RENDER_DPI),
-        pdfPath,
-        prefix,
-      ],
-      { maxBuffer: 1024 * 1024 * 64 },
+    assertPdfRequestActive(req, clientAborted);
+
+    // Always preserve the original PDF binary so the reader can render exact vector pages
+    // in the foreground while extracted text powers quizzes, coach, and search in the background.
+    const originalFileUrl = await objectStorage.uploadBuffer(
+      `pdf-pages/${bookId}/source.pdf`,
+      buffer,
+      "application/pdf",
     );
     assertPdfRequestActive(req, clientAborted);
 
     const pages: RenderedPage[] = [];
     let anyOcrUsed = false;
 
-    for (let p = 1; p <= pageCount; p++) {
+    if (!usePureJsFallback) {
+      // Render all pages to JPEGs: <workDir>/page-1.jpg, page-2.jpg, ...
+      const prefix = path.join(workDir, "page");
+      try {
+        await execFileAsync(
+          "pdftoppm",
+          [
+            "-jpeg",
+            "-jpegopt",
+            "quality=75",
+            "-r",
+            String(RENDER_DPI),
+            pdfPath,
+            prefix,
+          ],
+          { maxBuffer: 1024 * 1024 * 64 },
+        );
+      } catch (err) {
+        if (!isBinaryMissingError(err)) throw err;
+        logger.info(
+          { filename: originalname },
+          "pdftoppm unavailable — switching to pure-JS PDF extraction with original PDF preserved",
+        );
+        usePureJsFallback = true;
+        const parsed = await extractPdfPagesPureJs(buffer);
+        pureJsPages = parsed.pages;
+      }
       assertPdfRequestActive(req, clientAborted);
-      // pdftoppm zero-pads the page number to the width of the total count
-      const padWidth = String(pageCount).length;
-      const padded = String(p).padStart(padWidth, "0");
-      let imgPath = `${prefix}-${padded}.jpg`;
-      try {
-        await fs.access(imgPath);
-      } catch {
-        // Fallback: some poppler builds do not zero-pad
-        imgPath = `${prefix}-${p}.jpg`;
-      }
 
-      const imgBuffer = await fs.readFile(imgPath);
-      const size = readJpegSize(imgBuffer) ?? { width: 0, height: 0 };
-
-      // Extract text for this page
-      let text = "";
-      try {
-        const { stdout } = await execFileAsync("pdftotext", [
-          "-f",
-          String(p),
-          "-l",
-          String(p),
-          "-enc",
-          "UTF-8",
-          pdfPath,
-          "-",
-        ]);
-        text = stdout.replace(/\r/g, "").trim();
-      } catch (e) {
-        logger.warn({ err: e, page: p }, "Per-page text extraction failed");
-      }
-
-      // If the page has little or no text, it is likely a scanned image —
-      // run Tesseract OCR on the rendered JPEG to recover the text.
-      const MIN_TEXT_CHARS = 100;
-      let pageOcrUsed = false;
-      if (text.length < MIN_TEXT_CHARS) {
-        try {
-          const { stdout: ocrOut } = await execFileAsync(
-            "tesseract",
-            [imgPath, "stdout", "-l", tesseractLang, "--psm", "1"],
-            { maxBuffer: 1024 * 1024 * 8 },
-          );
-          const ocrText = sanitizeOcrText(ocrOut.replace(/\r/g, "").trim());
-          if (ocrText.length > text.length) {
-            logger.info({ page: p, chars: ocrText.length }, "OCR text used for page");
-            text = ocrText;
-            pageOcrUsed = true;
-            anyOcrUsed = true;
+      if (!usePureJsFallback) {
+        for (let p = 1; p <= pageCount; p++) {
+          assertPdfRequestActive(req, clientAborted);
+          // pdftoppm zero-pads the page number to the width of the total count
+          const padWidth = String(pageCount).length;
+          const padded = String(p).padStart(padWidth, "0");
+          let imgPath = `${prefix}-${padded}.jpg`;
+          try {
+            await fs.access(imgPath);
+          } catch {
+            // Fallback: some poppler builds do not zero-pad
+            imgPath = `${prefix}-${p}.jpg`;
           }
-        } catch (e) {
-          logger.warn({ err: e, page: p }, "OCR fallback failed");
+
+          const imgBuffer = await fs.readFile(imgPath);
+          const size = readJpegSize(imgBuffer) ?? { width: 0, height: 0 };
+
+          // Extract text for this page
+          let text = "";
+          try {
+            const { stdout } = await execFileAsync("pdftotext", [
+              "-f",
+              String(p),
+              "-l",
+              String(p),
+              "-enc",
+              "UTF-8",
+              pdfPath,
+              "-",
+            ]);
+            text = stdout.replace(/\r/g, "").trim();
+          } catch (e) {
+            logger.warn({ err: e, page: p }, "Per-page text extraction failed");
+          }
+
+          // If the page has little or no text, it is likely a scanned image —
+          // run Tesseract OCR on the rendered JPEG to recover the text.
+          const MIN_TEXT_CHARS = 100;
+          let pageOcrUsed = false;
+          if (text.length < MIN_TEXT_CHARS) {
+            try {
+              const { stdout: ocrOut } = await execFileAsync(
+                "tesseract",
+                [imgPath, "stdout", "-l", tesseractLang, "--psm", "1"],
+                { maxBuffer: 1024 * 1024 * 8 },
+              );
+              const ocrText = sanitizeOcrText(ocrOut.replace(/\r/g, "").trim());
+              if (ocrText.length > text.length) {
+                logger.info({ page: p, chars: ocrText.length }, "OCR text used for page");
+                text = ocrText;
+                pageOcrUsed = true;
+                anyOcrUsed = true;
+              }
+            } catch (e) {
+              logger.warn({ err: e, page: p }, "OCR fallback failed");
+            }
+          }
+
+          const objectPath = await objectStorage.uploadBuffer(
+            `pdf-pages/${bookId}/${padded}.jpg`,
+            imgBuffer,
+            "image/jpeg",
+          );
+
+          pages.push({
+            pageNumber: p,
+            imageUrl: objectPath,
+            width: size.width,
+            height: size.height,
+            text,
+            ocrUsed: pageOcrUsed,
+            lowConfidence: computePageConfidence(text),
+          });
         }
       }
+    }
 
-      const objectPath = await objectStorage.uploadBuffer(
-        `pdf-pages/${bookId}/${padded}.jpg`,
-        imgBuffer,
-        "image/jpeg",
-      );
-
-      pages.push({
-        pageNumber: p,
-        imageUrl: objectPath,
-        width: size.width,
-        height: size.height,
-        text,
-        ocrUsed: pageOcrUsed,
-        lowConfidence: computePageConfidence(text),
-      });
+    if (usePureJsFallback) {
+      for (const parsedPage of pureJsPages) {
+        pages.push({
+          pageNumber: parsedPage.pageNumber,
+          imageUrl: "",
+          width: parsedPage.width,
+          height: parsedPage.height,
+          text: parsedPage.text,
+          ocrUsed: false,
+          lowConfidence: computePageConfidence(parsedPage.text),
+        });
+      }
     }
     assertPdfRequestActive(req, clientAborted);
 
@@ -421,7 +674,15 @@ router.post(
 
     recordPdfOwner(bookId, userId);
 
-    res.json({ bookId, suggestedTitle, pageCount, pages, ocrUsed: anyOcrUsed, expiresAt });
+    res.json({
+      bookId,
+      suggestedTitle,
+      pageCount,
+      pages,
+      ocrUsed: anyOcrUsed,
+      expiresAt,
+      originalFileUrl,
+    });
   } catch (err) {
     const wasCancelled = err instanceof PdfImportCancelledError || clientAborted || req.aborted;
     if (wasCancelled) {

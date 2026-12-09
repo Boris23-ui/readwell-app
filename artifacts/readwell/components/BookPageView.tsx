@@ -5,15 +5,13 @@ import {
   StyleSheet,
   Pressable,
   TouchableOpacity,
+  Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import {
   BookBlock,
   CalloutKind,
-  countWords,
-  estimateReadMinutes,
-  extractParagraphLeadIn,
   formatSegmentForBookReader,
 } from '@/utils/content';
 import type { Highlight } from '@/types';
@@ -194,23 +192,8 @@ export function BookPageView({
     [paragraphs],
   );
 
-  const proseParagraphCount = useMemo(
-    () => blocks.filter(b => b.type === 'paragraph').length,
-    [blocks],
-  );
-
-  const sectionWordCount = useMemo(
-    () => countWords(paragraphs.join(' ')),
-    [paragraphs],
-  );
-
-  const estimatedMinutes = useMemo(
-    () => estimateReadMinutes(sectionWordCount),
-    [sectionWordCount],
-  );
-
   const bodyFont = useSerif ? 'Newsreader_400Regular' : 'Inter_400Regular';
-  const boldBodyFont = useSerif ? 'Newsreader_700Bold' : 'Inter_600SemiBold';
+  const headingFont = useSerif ? 'Newsreader_700Bold' : 'Inter_700Bold';
   const italicBodyFont = useSerif ? 'Newsreader_400Regular_Italic' : 'Inter_400Regular';
 
   const romanSection = toRomanNumeral(segmentIndex + 1);
@@ -219,7 +202,9 @@ export function BookPageView({
     : `Page ${segmentIndex + 1} of ${totalSegments}`;
 
   const handleToggleFocus = (blockId: string) => {
-    Haptics.selectionAsync();
+    if (Platform.OS !== 'web') {
+      Haptics.selectionAsync();
+    }
     setFocusedBlockId(prev => {
       const next = prev === blockId ? null : blockId;
       if (next !== blockId) {
@@ -420,57 +405,25 @@ export function BookPageView({
             </View>
           )}
 
-          {/* Ornamental Chapter / Section Title Plate */}
-          <View style={styles.chapterPlate}>
-            <View
-              style={[
-                styles.sectionNumeralPill,
-                {
-                  backgroundColor: `${coverColor}14`,
-                  borderColor: `${coverColor}38`,
-                },
-              ]}
-            >
-              <Text style={[styles.sectionNumeralText, { color: coverColor }]}>
-                CHAPTER SECTION {romanSection}
-              </Text>
-            </View>
-
-            <Text style={[styles.chapterMetaText, { color: palette.mutedInk }]}>
-              {proseParagraphCount} paragraph{proseParagraphCount !== 1 ? 's' : ''}  •  {sectionWordCount} words  •  ~{estimatedMinutes} min read
-            </Text>
-
-            {/* Ornamental Rule beneath Chapter Plate */}
-            <View style={styles.ornamentalRuleRow}>
-              <View style={[styles.ornamentalLine, { backgroundColor: palette.rule }]} />
-              <Text style={[styles.ornamentalGlyph, { color: coverColor }]}>❖</Text>
-              <View style={[styles.ornamentalLine, { backgroundColor: palette.rule }]} />
-            </View>
-
-            {/* Interactive Reading Guide / Spotlight Helper */}
-            <View style={styles.focusHintRow}>
-              {focusedBlockId ? (
-                <TouchableOpacity
-                  onPress={() => setFocusedBlockId(null)}
-                  style={[
-                    styles.focusActivePill,
-                    { backgroundColor: `${coverColor}18`, borderColor: `${coverColor}45` },
-                  ]}
-                >
-                  <Feather name="eye" size={12} color={coverColor} />
-                  <Text style={[styles.focusActiveText, { color: coverColor }]}>
-                    Paragraph Spotlight Active  •  Tap to clear
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <Text style={[styles.focusHintText, { color: palette.mutedInk }]}>
-                  Tip: Tap any paragraph to spotlight your current reading position
+          {/* Subtle Spotlight Clear Pill (shown only when user actively tapped a paragraph) */}
+          {focusedBlockId && (
+            <View style={styles.focusActiveRow}>
+              <TouchableOpacity
+                onPress={() => setFocusedBlockId(null)}
+                style={[
+                  styles.focusActivePill,
+                  { backgroundColor: `${coverColor}16`, borderColor: `${coverColor}40` },
+                ]}
+              >
+                <Feather name="eye" size={12} color={coverColor} />
+                <Text style={[styles.focusActiveText, { color: coverColor }]}>
+                  Paragraph Selected  •  Tap to clear
                 </Text>
-              )}
+              </TouchableOpacity>
             </View>
-          </View>
+          )}
 
-          {/* Structured Book Content Blocks */}
+          {/* Original-Fidelity Content Blocks (clean titles & paragraphs without synthetic chrome) */}
           <View style={styles.blocksContainer}>
             {blocks.map((block, idx) => {
               const isFocused = focusedBlockId === block.id;
@@ -482,11 +435,9 @@ export function BookPageView({
                     key={block.id}
                     style={[styles.dividerWrap, isDimmed && styles.dimmedBlock]}
                   >
-                    <View style={[styles.dividerLine, { backgroundColor: palette.rule }]} />
                     <Text style={[styles.dividerOrnament, { color: palette.mutedInk }]}>
                       {block.text}
                     </Text>
-                    <View style={[styles.dividerLine, { backgroundColor: palette.rule }]} />
                   </View>
                 );
               }
@@ -497,17 +448,19 @@ export function BookPageView({
                     key={block.id}
                     style={[
                       styles.headingWrap,
-                      { borderBottomColor: palette.rule },
+                      idx === 0 && { marginTop: 2 },
                       isDimmed && styles.dimmedBlock,
                     ]}
                   >
                     <Text
+                      selectable
                       style={[
                         styles.headingText,
                         {
                           color: palette.ink,
-                          fontSize: Math.round(fontSize * 1.28),
-                          lineHeight: Math.round(fontSize * 1.65),
+                          fontFamily: headingFont,
+                          fontSize: Math.round(fontSize * 1.36),
+                          lineHeight: Math.round(fontSize * 1.72),
                         },
                       ]}
                     >
@@ -523,17 +476,19 @@ export function BookPageView({
                     key={block.id}
                     style={[
                       styles.subheadingWrap,
-                      { borderLeftColor: coverColor },
+                      idx === 0 && { marginTop: 2 },
                       isDimmed && styles.dimmedBlock,
                     ]}
                   >
                     <Text
+                      selectable
                       style={[
                         styles.subheadingText,
                         {
                           color: palette.ink,
-                          fontSize: Math.round(fontSize * 1.12),
-                          lineHeight: Math.round(fontSize * 1.5),
+                          fontFamily: headingFont,
+                          fontSize: Math.round(fontSize * 1.15),
+                          lineHeight: Math.round(fontSize * 1.52),
                         },
                       ]}
                     >
@@ -639,17 +594,21 @@ export function BookPageView({
                       isDimmed && styles.dimmedBlock,
                     ]}
                   >
-                    <View
+                    <Text
                       style={[
-                        styles.listMarkerBadge,
-                        { backgroundColor: `${coverColor}16` },
+                        styles.listMarkerPlain,
+                        {
+                          color: palette.ink,
+                          fontSize,
+                          lineHeight,
+                          fontFamily: headingFont,
+                        },
                       ]}
                     >
-                      <Text style={[styles.listMarkerText, { color: coverColor }]}>
-                        {block.marker || '•'}
-                      </Text>
-                    </View>
+                      {block.marker || '•'}
+                    </Text>
                     <Text
+                      selectable
                       style={[
                         styles.listItemText,
                         {
@@ -666,15 +625,10 @@ export function BookPageView({
                 );
               }
 
-              // Standard Book Paragraph ('paragraph')
+              // Standard Book Paragraph ('paragraph') — clean original formatting
               const paraNum = block.paragraphNumber ?? idx + 1;
-              const isFirstProse = Boolean(block.isOpeningParagraph);
-              const nextBlock = blocks[idx + 1];
-              const showBottomSeparation =
-                nextBlock &&
-                nextBlock.type === 'paragraph';
 
-              // Separated Editorial Card Mode
+              // Separated Editorial Card Mode (optional user choice in Aa drawer)
               if (layoutMode === 'separated') {
                 const highlighted = isBlockHighlighted(block);
                 return (
@@ -705,17 +659,15 @@ export function BookPageView({
                       isDimmed && styles.dimmedBlock,
                     ]}
                   >
-                    <View style={styles.separatedParaHeader}>
-                      <Text style={[styles.separatedParaBadge, { color: coverColor }]}>
-                        PARAGRAPH {String(paraNum).padStart(2, '0')}
-                      </Text>
-                      {isFocused && (
+                    {isFocused && (
+                      <View style={styles.separatedParaHeader}>
                         <Text style={[styles.focusedTag, { color: coverColor }]}>
-                          ● Reading Focus
+                          ● {activeTtsBlockId === block.id ? 'Reading Aloud' : 'Selected'}
                         </Text>
-                      )}
-                    </View>
+                      </View>
+                    )}
                     <Text
+                      selectable
                       style={[
                         styles.paragraphText,
                         {
@@ -733,17 +685,8 @@ export function BookPageView({
                 );
               }
 
-              // Classic Book Mode (with Drop Cap on opening paragraph, book indentation,
-              // paragraph margin numeral ¶, and subtle inter-paragraph separation)
-              const prevBlock = idx > 0 ? blocks[idx - 1] : null;
-              const isAfterHeadingOrBreak =
-                prevBlock !== null &&
-                (prevBlock.type === 'heading' ||
-                  prevBlock.type === 'subheading' ||
-                  prevBlock.type === 'divider');
-              const leadIn = isFirstProse ? extractParagraphLeadIn(block.text) : null;
-              const useDropCap = Boolean(leadIn && leadIn.dropCap);
-              const firstLineIndent = !isFirstProse && !isAfterHeadingOrBreak ? '\u2003\u2003' : '';
+              // Default Book Mode: clean paragraphs & titles as in original text (no ¶ markers,
+              // no underline boxes, no artificial drop caps or dividers)
               const highlighted = isBlockHighlighted(block);
 
               return (
@@ -754,12 +697,6 @@ export function BookPageView({
                   accessibilityLabel={`Paragraph ${paraNum}`}
                   style={[
                     styles.classicParaWrap,
-                    showBottomSeparation && {
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: palette.rule,
-                      paddingBottom: 18,
-                      marginBottom: 18,
-                    },
                     highlighted && {
                       backgroundColor: '#E8C46B24',
                       borderLeftWidth: 3,
@@ -776,73 +713,28 @@ export function BookPageView({
                     isDimmed && styles.dimmedBlock,
                   ]}
                 >
-                  {/* Top paragraph margin marker row */}
-                  <View style={styles.paraMarginRow}>
-                    <Text
-                      style={[
-                        styles.paraMarginMarker,
-                        { color: isFocused ? coverColor : palette.mutedInk },
-                      ]}
-                    >
-                      ¶ {paraNum}
-                    </Text>
-                    {isFocused && (
+                  {activeTtsBlockId === block.id && (
+                    <View style={styles.paraMarginRow}>
                       <Text style={[styles.focusedTag, { color: coverColor }]}>
-                        {activeTtsBlockId === block.id ? 'Reading Aloud' : 'Focused Paragraph'}
+                        Reading Aloud
                       </Text>
-                    )}
-                  </View>
-
-                  {useDropCap && leadIn ? (
-                    <Text
-                      style={[
-                        styles.paragraphText,
-                        {
-                          color: palette.ink,
-                          fontSize,
-                          lineHeight,
-                          fontFamily: bodyFont,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.dropCapLetter,
-                          {
-                            color: coverColor,
-                            fontSize: Math.round(fontSize * 1.65),
-                            lineHeight: Math.round(lineHeight * 1.05),
-                          },
-                        ]}
-                      >
-                        {leadIn.dropCap}
-                      </Text>
-                      <Text
-                        style={{
-                          fontFamily: boldBodyFont,
-                          letterSpacing: 0.35,
-                        }}
-                      >
-                        {leadIn.leadWords}
-                      </Text>
-                      {leadIn.rest}
-                    </Text>
-                  ) : (
-                    <Text
-                      style={[
-                        styles.paragraphText,
-                        {
-                          color: palette.ink,
-                          fontSize,
-                          lineHeight,
-                          fontFamily: bodyFont,
-                        },
-                      ]}
-                    >
-                      {firstLineIndent}
-                      {block.text}
-                    </Text>
+                    </View>
                   )}
+
+                  <Text
+                    selectable
+                    style={[
+                      styles.paragraphText,
+                      {
+                        color: palette.ink,
+                        fontSize,
+                        lineHeight,
+                        fontFamily: bodyFont,
+                      },
+                    ]}
+                  >
+                    {block.text}
+                  </Text>
                   {isFocused && renderFocusedActions(block)}
                 </Pressable>
               );
@@ -973,51 +865,9 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: 'Inter_600SemiBold',
   },
-  chapterPlate: {
-    alignItems: 'center',
-    marginBottom: 22,
-  },
-  sectionNumeralPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 14,
-    borderWidth: 1,
-    marginBottom: 6,
-  },
-  sectionNumeralText: {
-    fontSize: 11,
-    fontFamily: 'Inter_600SemiBold',
-    letterSpacing: 1.5,
-  },
-  chapterMetaText: {
-    fontSize: 12,
-    fontFamily: 'Newsreader_400Regular_Italic',
-    fontStyle: 'italic',
+  focusActiveRow: {
+    alignItems: 'flex-end',
     marginBottom: 12,
-  },
-  ornamentalRuleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '65%',
-    gap: 10,
-    marginBottom: 10,
-  },
-  ornamentalLine: {
-    flex: 1,
-    height: 1,
-  },
-  ornamentalGlyph: {
-    fontSize: 13,
-  },
-  focusHintRow: {
-    alignItems: 'center',
-    marginTop: 2,
-  },
-  focusHintText: {
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-    textAlign: 'center',
-    opacity: 0.85,
   },
   focusActivePill: {
     flexDirection: 'row',
@@ -1033,30 +883,26 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_600SemiBold',
   },
   blocksContainer: {
-    gap: 4,
+    gap: 2,
   },
   dimmedBlock: {
     opacity: 0.52,
   },
   headingWrap: {
-    marginTop: 12,
-    marginBottom: 16,
-    paddingBottom: 10,
-    borderBottomWidth: 1,
+    marginTop: 20,
+    marginBottom: 12,
   },
   headingText: {
     fontFamily: 'Newsreader_700Bold',
-    letterSpacing: 0.3,
+    letterSpacing: 0.15,
   },
   subheadingWrap: {
-    marginTop: 14,
-    marginBottom: 12,
-    paddingLeft: 12,
-    borderLeftWidth: 3,
+    marginTop: 16,
+    marginBottom: 8,
   },
   subheadingText: {
     fontFamily: 'Newsreader_700Bold',
-    letterSpacing: 0.15,
+    letterSpacing: 0.1,
   },
   calloutBox: {
     borderWidth: 1,
@@ -1110,49 +956,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    marginVertical: 2,
-  },
-  listMarkerBadge: {
-    minWidth: 26,
-    height: 26,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
     borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-    marginTop: 2,
+    borderWidth: 1,
+    marginBottom: 6,
   },
-  listMarkerText: {
-    fontSize: 12,
-    fontFamily: 'Inter_600SemiBold',
+  listMarkerPlain: {
+    minWidth: 22,
   },
   listItemText: {
     flex: 1,
     letterSpacing: 0.1,
   },
   dividerWrap: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 16,
-    paddingHorizontal: 28,
-    gap: 12,
-  },
-  dividerLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
   },
   dividerOrnament: {
-    fontSize: 12,
+    fontSize: 13,
     letterSpacing: 3,
   },
   classicParaWrap: {
-    paddingVertical: 6,
-    paddingHorizontal: 6,
-    borderRadius: 10,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+    borderRadius: 8,
     marginBottom: 14,
   },
   classicParaFocused: {

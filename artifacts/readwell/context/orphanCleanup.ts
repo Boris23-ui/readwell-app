@@ -21,6 +21,7 @@ export const PENDING_PDF_GRACE_MS = 60 * 60 * 1000; // 1 hour
 
 export interface SavedBook {
   sourceType?: string;
+  originalFileUrl?: string;
   pages?: { imageUrl: string }[];
 }
 
@@ -53,8 +54,9 @@ export async function runOrphanCleanup(
   // Collect every server bookId that has made it into a saved book
   const savedServerBookIds = new Set<string>();
   for (const book of savedBooks) {
-    if (book.sourceType === 'pdf' && book.pages && book.pages.length > 0) {
-      const match = book.pages[0].imageUrl.match(/\/objects\/pdf-pages\/([^/]+)\//);
+    if (book.sourceType === 'pdf') {
+      const candidateUrl = book.pages?.[0]?.imageUrl || book.originalFileUrl || '';
+      const match = candidateUrl.match(/\/objects\/pdf-pages\/([^/]+)\//);
       if (match) savedServerBookIds.add(match[1]);
     }
   }

@@ -211,9 +211,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const updated = prev.filter(b => b.id !== id);
       deleteBookFromDb(currentUserId, id).catch(console.error);
 
-      if (book?.sourceType === 'pdf' && book.pages && book.pages.length > 0) {
-        const imageUrl = book.pages[0].imageUrl;
-        const match = imageUrl.match(/\/objects\/pdf-pages\/([^/]+)\//);
+      if (book?.sourceType === 'pdf') {
+        const candidateUrl = book.pages?.[0]?.imageUrl || book.originalFileUrl || '';
+        const match = candidateUrl.match(/\/objects\/pdf-pages\/([^/]+)\//);
         if (match) {
           const serverBookId = match[1];
           // Enqueue the deletion before attempting it. If the network call

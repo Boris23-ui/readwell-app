@@ -84,6 +84,7 @@ export const BADGE_INFO: Record<BadgeKey, BadgeInfo> = {
 };
 
 export type BookSourceType = 'text' | 'pdf';
+export type OriginalFileFormat = 'pdf' | 'html' | 'markdown' | 'text' | 'image';
 
 export interface PdfPage {
   pageNumber: number;
@@ -134,6 +135,13 @@ export interface Book {
   // null means inference was attempted but no page text was available; the
   // migration skips such books on future launches to avoid re-running on blank pages.
   ocrUsed?: boolean | null;
+  // Preserves the visual integrity of the original imported file in the foreground
+  // while `segments` and `content` power quizzes, Coach, and analytics in the background.
+  originalFileUrl?: string;
+  originalFileName?: string;
+  originalMimeType?: string;
+  originalFormat?: OriginalFileFormat;
+  originalContent?: string;
   bookmarks?: Bookmark[];
   highlights?: Highlight[];
 }
@@ -141,6 +149,8 @@ export interface Book {
 export interface Segment {
   index: number;
   paragraphs: string[];
+  /** Exact verbatim slice of the original file for this section (Markdown/TXT). */
+  rawContent?: string;
   quiz?: Quiz;
   // For PDF books: the inclusive 1-based page range this section covers.
   pageStart?: number;
@@ -177,6 +187,11 @@ export const BookSchema = z.object({
   sourceType: z.enum(['text', 'pdf']).optional(),
   pages: z.array(z.any()).optional(),
   ocrUsed: z.boolean().nullable().optional(),
+  originalFileUrl: z.string().optional(),
+  originalFileName: z.string().optional(),
+  originalMimeType: z.string().optional(),
+  originalFormat: z.enum(['pdf', 'html', 'markdown', 'text', 'image']).optional(),
+  originalContent: z.string().optional(),
   bookmarks: z.array(z.any()).optional(),
   highlights: z.array(z.any()).optional(),
 }).passthrough();

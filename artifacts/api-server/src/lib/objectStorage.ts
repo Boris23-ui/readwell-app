@@ -1,4 +1,7 @@
 import { randomUUID } from 'crypto';
+import fs from 'fs';
+import { promises as fsp } from 'fs';
+import path from 'path';
 import { Readable } from 'stream';
 import { File, Storage } from '@google-cloud/storage';
 
@@ -38,8 +41,76 @@ export class ObjectNotFoundError extends Error {
   }
 }
 
+const LOCAL_CONTENT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function inferContentTypeFromPath(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  return LOCAL_CONTENT_TYPES[ext] || 'application/octet-stream';
+}
+
+function resolveDefaultLocalStorageDir(): string {
+  const explicit = (process.env.LOCAL_OBJECT_STORAGE_DIR || '').trim();
+  if (explicit) return path.resolve(explicit);
+
+  // Walk upward from cwd to locate monorepo root (.readwell-desktop/object-storage)
+  let current = process.cwd();
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(current, 'pnpm-workspace.yaml'))) {
+      return path.join(current, '.readwell-desktop', 'object-storage');
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return path.join(process.cwd(), '.readwell-desktop', 'object-storage');
+}
+
+function normalizeRelativeEntityPath(entityPath: string): string {
+  const cleaned = entityPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!cleaned || cleaned.includes('\0')) {
+    throw new ObjectNotFoundError();
+  }
+  const segments = cleaned.split('/').filter(Boolean);
+  if (segments.length === 0 || segments.some((s) => s === '.' || s === '..')) {
+    throw new ObjectNotFoundError();
+  }
+  return segments.join('/');
+}
+
+function resolveContainedLocalPath(baseDir: string, relativePath: string): string {
+  const normalizedBase = path.resolve(baseDir);
+  const resolved = path.resolve(normalizedBase, relativePath);
+  const prefix = normalizedBase.endsWith(path.sep)
+    ? normalizedBase
+    : `${normalizedBase}${path.sep}`;
+  if (!resolved.startsWith(prefix)) {
+    throw new ObjectNotFoundError();
+  }
+  return resolved;
+}
+
 export class ObjectStorageService {
   constructor() {}
+
+  isLocalFallbackEnabled(): boolean {
+    return !(process.env.PRIVATE_OBJECT_DIR || '').trim();
+  }
+
+  getLocalStorageDir(): string {
+    return resolveDefaultLocalStorageDir();
+  }
 
   getPublicObjectSearchPaths(): Array<string> {
     const pathsStr = process.env.PUBLIC_OBJECT_SEARCH_PATHS || '';
@@ -140,6 +211,24 @@ export class ObjectStorageService {
     buffer: Buffer,
     contentType: string,
   ): Promise<string> {
+    if (this.isLocalFallbackEnabled()) {
+      const normalizedRel = normalizeRelativeEntityPath(entityPath);
+      const baseDir = this.getLocalStorageDir();
+      const targetPath = resolveContainedLocalPath(baseDir, normalizedRel);
+      await fsp.mkdir(path.dirname(targetPath), { recursive: true });
+      await fsp.writeFile(targetPath, buffer);
+      await fsp.writeFile(
+        `${targetPath}.meta.json`,
+        JSON.stringify({
+          contentType: contentType || inferContentTypeFromPath(targetPath),
+          size: buffer.length,
+          timeCreated: new Date().toISOString(),
+        }),
+        'utf-8',
+      );
+      return `/objects/${normalizedRel}`;
+    }
+
     let entityDir = this.getPrivateObjectDir();
     if (!entityDir.endsWith('/')) {
       entityDir = `${entityDir}/`;
@@ -153,6 +242,97 @@ export class ObjectStorageService {
       metadata: { cacheControl: 'public, max-age=31536000' },
     });
     return `/objects/${entityPath}`;
+  }
+
+  async downloadObjectByPath(
+    objectPath: string,
+    opts: { cacheTtlSec?: number; rangeHeader?: string } = {},
+  ): Promise<Response> {
+    const cacheTtlSec = opts.cacheTtlSec ?? 3600;
+    if (this.isLocalFallbackEnabled()) {
+      if (!objectPath.startsWith('/objects/')) {
+        throw new ObjectNotFoundError();
+      }
+      const normalizedRel = normalizeRelativeEntityPath(objectPath.slice('/objects/'.length));
+      if (normalizedRel.endsWith('.meta.json')) {
+        throw new ObjectNotFoundError();
+      }
+      const baseDir = this.getLocalStorageDir();
+      const targetPath = resolveContainedLocalPath(baseDir, normalizedRel);
+
+      let stat: fs.Stats;
+      try {
+        stat = await fsp.stat(targetPath);
+        if (!stat.isFile()) throw new ObjectNotFoundError();
+      } catch {
+        throw new ObjectNotFoundError();
+      }
+
+      let contentType = inferContentTypeFromPath(targetPath);
+      try {
+        const metaRaw = await fsp.readFile(`${targetPath}.meta.json`, 'utf-8');
+        const meta = JSON.parse(metaRaw) as { contentType?: string };
+        if (typeof meta.contentType === 'string' && meta.contentType.trim()) {
+          contentType = meta.contentType.trim();
+        }
+      } catch {
+        // Fallback to inferred MIME type
+      }
+
+      const totalSize = stat.size;
+      const headers: Record<string, string> = {
+        'Content-Type': contentType,
+        'Cache-Control': `public, max-age=${cacheTtlSec}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Disposition': 'inline',
+      };
+
+      const rangeMatch =
+        typeof opts.rangeHeader === 'string'
+          ? opts.rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i)
+          : null;
+
+      if (rangeMatch && totalSize > 0) {
+        let start = rangeMatch[1] ? parseInt(rangeMatch[1], 10) : 0;
+        let end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : totalSize - 1;
+        if (!rangeMatch[1] && rangeMatch[2]) {
+          // Suffix byte range: bytes=-N
+          const suffixLen = parseInt(rangeMatch[2], 10);
+          start = Math.max(0, totalSize - suffixLen);
+          end = totalSize - 1;
+        }
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          start < 0 ||
+          start >= totalSize ||
+          end < start
+        ) {
+          return new Response(null, {
+            status: 416,
+            headers: {
+              'Content-Range': `bytes */${totalSize}`,
+              'Accept-Ranges': 'bytes',
+            },
+          });
+        }
+        end = Math.min(end, totalSize - 1);
+        const chunkLength = end - start + 1;
+        const nodeStream = fs.createReadStream(targetPath, { start, end });
+        const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+        headers['Content-Range'] = `bytes ${start}-${end}/${totalSize}`;
+        headers['Content-Length'] = String(chunkLength);
+        return new Response(webStream, { status: 206, headers });
+      }
+
+      const nodeStream = fs.createReadStream(targetPath);
+      const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+      headers['Content-Length'] = String(totalSize);
+      return new Response(webStream, { status: 200, headers });
+    }
+
+    const file = await this.getObjectEntityFile(objectPath);
+    return this.downloadObject(file, cacheTtlSec);
   }
 
   async getObjectEntityFile(objectPath: string): Promise<File> {
@@ -218,6 +398,13 @@ export class ObjectStorageService {
 
   // Deletes all page images stored under pdf-pages/<bookId>/ in the private dir.
   async deletePdfPages(bookId: string): Promise<void> {
+    if (this.isLocalFallbackEnabled()) {
+      const normalizedRel = normalizeRelativeEntityPath(`pdf-pages/${bookId}`);
+      const targetDir = resolveContainedLocalPath(this.getLocalStorageDir(), normalizedRel);
+      await fsp.rm(targetDir, { recursive: true, force: true });
+      return;
+    }
+
     let entityDir = this.getPrivateObjectDir();
     if (!entityDir.endsWith('/')) {
       entityDir = `${entityDir}/`;
@@ -233,6 +420,42 @@ export class ObjectStorageService {
   // Lists all bookIds whose pdf-pages folder has files older than ttlMs,
   // then deletes each one. Best-effort: errors per-folder are swallowed.
   async deleteOrphanedPdfPageFolders(ttlMs: number): Promise<void> {
+    if (this.isLocalFallbackEnabled()) {
+      const pdfPagesRoot = resolveContainedLocalPath(this.getLocalStorageDir(), 'pdf-pages');
+      let entries: fs.Dirent[];
+      try {
+        entries = await fsp.readdir(pdfPagesRoot, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      const cutoff = Date.now() - ttlMs;
+      await Promise.all(
+        entries
+          .filter((entry) => entry.isDirectory())
+          .map(async (entry) => {
+            try {
+              const folderPath = resolveContainedLocalPath(pdfPagesRoot, entry.name);
+              const files = await fsp.readdir(folderPath);
+              if (files.length === 0) {
+                await fsp.rm(folderPath, { recursive: true, force: true });
+                return;
+              }
+              let latestTime = 0;
+              for (const fname of files) {
+                const st = await fsp.stat(path.join(folderPath, fname));
+                if (st.mtimeMs > latestTime) latestTime = st.mtimeMs;
+              }
+              if (latestTime > 0 && latestTime < cutoff) {
+                await fsp.rm(folderPath, { recursive: true, force: true });
+              }
+            } catch {
+              // best-effort: ignore per-folder errors
+            }
+          }),
+      );
+      return;
+    }
+
     let entityDir = this.getPrivateObjectDir();
     if (!entityDir.endsWith('/')) {
       entityDir = `${entityDir}/`;
