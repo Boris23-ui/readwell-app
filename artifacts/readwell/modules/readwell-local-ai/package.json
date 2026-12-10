@@ -1,0 +1,7 @@
+{
+  "name": "readwell-local-ai",
+  "version": "1.0.0",
+  "description": "Local Expo native module exposing Apple Foundation Models (iOS 26+) and Google ML Kit GenAI Prompt API (Android AICore / Gemini Nano) to ReadWell.",
+  "main": "index.ts",
+  "private": true
+}

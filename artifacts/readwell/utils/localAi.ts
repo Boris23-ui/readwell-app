@@ -1,4 +1,11 @@
 import type { Question } from '@/types';
+import {
+  getOptionalReadWellLocalAI,
+  type NativeLocalAiCapabilities,
+  type NativeLocalAiEngine,
+  type NativeLocalAiStatus,
+  type ReadWellLocalAINativeModule,
+} from '@/modules/readwell-local-ai';
 
 export type LocalAiProvider = 'auto' | 'browser-nano' | 'local-server' | 'native-device';
 
@@ -22,6 +29,33 @@ export const DEFAULT_LOCAL_AI_CONFIG: LocalAiConfig = {
 
 let cachedConfig: LocalAiConfig = { ...DEFAULT_LOCAL_AI_CONFIG };
 let hydratedFromStorage = false;
+let testNativeBridgeOverride: ReadWellLocalAINativeModule | null | undefined = undefined;
+
+/** Inject or clear a mock native local-AI bridge in unit tests. */
+export function setNativeLocalAiBridgeForTest(
+  bridge: ReadWellLocalAINativeModule | null | undefined,
+): void {
+  testNativeBridgeOverride = bridge;
+}
+
+function resolveNativeLocalAiBridge(): ReadWellLocalAINativeModule | null {
+  if (testNativeBridgeOverride !== undefined) {
+    return testNativeBridgeOverride;
+  }
+
+  const expoModule = getOptionalReadWellLocalAI();
+  if (expoModule && typeof expoModule.generateText === 'function') {
+    return expoModule;
+  }
+
+  const rn = getSafeReactNative();
+  const legacy = rn?.NativeModules?.ReadWellLocalAI;
+  if (legacy && typeof legacy.generateText === 'function') {
+    return legacy as ReadWellLocalAINativeModule;
+  }
+
+  return null;
+}
 
 function getSafeReactNative(): { Platform?: { OS?: string }; NativeModules?: Record<string, any> } | null {
   try {
@@ -77,22 +111,52 @@ export async function loadLocalAiConfig(): Promise<LocalAiConfig> {
     return getLocalAiConfig();
   }
 
+  let raw: string | null = null;
   try {
-    let raw: string | null = null;
     if (typeof window !== 'undefined' && window.localStorage) {
       raw = window.localStorage.getItem(LOCAL_AI_STORAGE_KEY);
     }
-    if (!raw) {
+  } catch {
+    // Ignore web storage read errors (e.g. private browsing).
+  }
+
+  if (!raw) {
+    try {
       const storage = getSafeAsyncStorage();
       if (storage?.getItem) {
         raw = await storage.getItem(LOCAL_AI_STORAGE_KEY);
       }
+    } catch {
+      // Ignore AsyncStorage read errors.
     }
-    if (raw) {
+  }
+
+  if (raw) {
+    try {
       cachedConfig = sanitizeConfig(JSON.parse(raw));
+    } catch {
+      // Ignore malformed stored JSON and keep safe defaults.
     }
-  } catch {
-    // Ignore storage read/parse errors and keep safe defaults.
+  } else {
+    // First launch with no saved preference: automatically opt into zero-setup
+    // on-device AI if Apple Foundation Models, Android AICore Gemini Nano, or
+    // Chrome Built-in AI is already ready (always keeping cloud fallback ON).
+    try {
+      const [nativeCaps, browserStatus] = await Promise.all([
+        detectNativeDeviceCapabilities(),
+        detectBrowserNanoStatus(),
+      ]);
+      if (nativeCaps.available || browserStatus === 'ready') {
+        cachedConfig = sanitizeConfig({
+          ...cachedConfig,
+          enabled: true,
+          provider: 'auto',
+          fallbackToCloud: true,
+        });
+      }
+    } catch {
+      // Keep safe defaults if detection throws.
+    }
   }
 
   hydratedFromStorage = true;
@@ -167,15 +231,117 @@ export function isAllowedLocalEndpoint(rawUrl: string): boolean {
 
 export type BrowserNanoStatus = 'ready' | 'downloadable' | 'unavailable';
 export type DevicePlatformLabel = 'web-pc' | 'ios' | 'android';
+export type NativeDeviceAiStatus = NativeLocalAiStatus | 'unavailable';
+export type NativeDeviceAiEngine = NativeLocalAiEngine | 'custom-bridge';
 
 export interface LocalAiCapabilities {
   platform: DevicePlatformLabel;
   browserNanoStatus: BrowserNanoStatus;
   nativeBridgeAvailable: boolean;
+  nativeDeviceStatus: NativeDeviceAiStatus;
+  nativeEngine: NativeDeviceAiEngine;
+  nativeStatusReason?: string;
+  webGpuAvailable: boolean;
+  hardwareAccelerator?: string;
   localServerReachable: boolean;
   localServerModels: string[];
   recommendedBackend: 'browser-nano' | 'native-device' | 'local-server' | null;
   summary: string;
+}
+
+async function detectNativeDeviceCapabilities(): Promise<{
+  available: boolean;
+  status: NativeDeviceAiStatus;
+  engine: NativeDeviceAiEngine;
+  accelerator?: string;
+  reason?: string;
+}> {
+  const bridge = resolveNativeLocalAiBridge();
+  if (!bridge) {
+    return {
+      available: false,
+      status: 'unavailable',
+      engine: 'none',
+    };
+  }
+
+  if (typeof bridge.getCapabilities === 'function') {
+    try {
+      const caps = (await bridge.getCapabilities()) as Partial<NativeLocalAiCapabilities> | null;
+      const validStatuses: NativeLocalAiStatus[] = [
+        'ready',
+        'downloadable',
+        'downloading',
+        'disabled',
+        'unsupported',
+      ];
+      const status: NativeDeviceAiStatus =
+        caps?.status && validStatuses.includes(caps.status)
+          ? caps.status
+          : caps?.available
+            ? 'ready'
+            : 'unsupported';
+      const engine: NativeDeviceAiEngine =
+        caps?.engine === 'apple-foundation-models' || caps?.engine === 'android-aicore-gemini-nano'
+          ? caps.engine
+          : status === 'ready'
+            ? 'custom-bridge'
+            : 'none';
+      const accelerator =
+        typeof caps?.accelerator === 'string' && caps.accelerator.trim() && caps.accelerator !== 'unknown'
+          ? caps.accelerator.trim()
+          : undefined;
+      const reason = typeof caps?.reason === 'string' && caps.reason.trim() ? caps.reason.trim() : undefined;
+
+      return {
+        available: Boolean(caps?.available && status === 'ready'),
+        status,
+        engine,
+        accelerator,
+        reason,
+      };
+    } catch {
+      return {
+        available: false,
+        status: 'unsupported',
+        engine: 'none',
+      };
+    }
+  }
+
+  // Legacy custom bridge exposing generateText without getCapabilities.
+  return {
+    available: true,
+    status: 'ready',
+    engine: 'custom-bridge',
+    accelerator: 'On-device AI bridge',
+  };
+}
+
+async function detectWebGpuAccelerator(): Promise<{ webGpuAvailable: boolean; accelerator?: string }> {
+  try {
+    const nav = typeof navigator !== 'undefined' ? (navigator as Record<string, any>) : null;
+    if (!nav?.gpu || typeof nav.gpu.requestAdapter !== 'function') {
+      return { webGpuAvailable: false };
+    }
+    const adapter = await Promise.race([
+      nav.gpu.requestAdapter(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
+    ]);
+    if (!adapter) {
+      return { webGpuAvailable: false };
+    }
+    const info = adapter.info || (typeof adapter.requestAdapterInfo === 'function' ? await adapter.requestAdapterInfo().catch(() => null) : null);
+    const label = [info?.vendor, info?.architecture, info?.description]
+      .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      .join(' · ');
+    return {
+      webGpuAvailable: true,
+      accelerator: label ? `WebGPU (${label})` : 'WebGPU GPU',
+    };
+  } catch {
+    return { webGpuAvailable: false };
+  }
 }
 
 function detectPlatformLabel(): DevicePlatformLabel {
@@ -248,42 +414,81 @@ async function probeLocalServerModels(endpointUrl: string): Promise<{ reachable:
   }
 }
 
-/** Detect available browser, mobile native, and local LLM server capabilities. */
+/** Detect available browser, mobile native, GPU, and local LLM server capabilities. */
 export async function detectLocalAiCapabilities(
   configOverride?: Partial<LocalAiConfig>,
 ): Promise<LocalAiCapabilities> {
   const cfg = configOverride ? sanitizeConfig({ ...cachedConfig, ...configOverride }) : getLocalAiConfig();
   const platform = detectPlatformLabel();
-  const browserNanoStatus = await detectBrowserNanoStatus();
-  const rn = getSafeReactNative();
-  const nativeBridgeAvailable = Boolean(typeof rn?.NativeModules?.ReadWellLocalAI?.generateText === 'function');
-  const serverProbe = await probeLocalServerModels(cfg.endpointUrl);
+  const [browserNanoStatus, nativeCaps, webGpu, serverProbe] = await Promise.all([
+    detectBrowserNanoStatus(),
+    detectNativeDeviceCapabilities(),
+    platform === 'web-pc' ? detectWebGpuAccelerator() : Promise.resolve({ webGpuAvailable: false, accelerator: undefined }),
+    probeLocalServerModels(cfg.endpointUrl),
+  ]);
+
+  const nativeBridgeAvailable = nativeCaps.available;
+  const nativeDownloadPending =
+    nativeCaps.status === 'downloadable' || nativeCaps.status === 'downloading';
+  const hardwareAccelerator = nativeCaps.accelerator || webGpu.accelerator;
 
   let recommendedBackend: LocalAiCapabilities['recommendedBackend'] = null;
-  if (browserNanoStatus === 'ready') {
-    recommendedBackend = 'browser-nano';
-  } else if (nativeBridgeAvailable) {
-    recommendedBackend = 'native-device';
-  } else if (serverProbe.reachable) {
-    recommendedBackend = 'local-server';
-  } else if (browserNanoStatus === 'downloadable') {
-    recommendedBackend = 'browser-nano';
+  if (platform === 'ios' || platform === 'android') {
+    if (nativeBridgeAvailable) {
+      recommendedBackend = 'native-device';
+    } else if (serverProbe.reachable) {
+      recommendedBackend = 'local-server';
+    } else if (nativeDownloadPending) {
+      recommendedBackend = 'native-device';
+    } else if (browserNanoStatus === 'ready') {
+      recommendedBackend = 'browser-nano';
+    }
+  } else {
+    if (browserNanoStatus === 'ready') {
+      recommendedBackend = 'browser-nano';
+    } else if (nativeBridgeAvailable) {
+      recommendedBackend = 'native-device';
+    } else if (serverProbe.reachable) {
+      recommendedBackend = 'local-server';
+    } else if (browserNanoStatus === 'downloadable') {
+      recommendedBackend = 'browser-nano';
+    } else if (nativeDownloadPending) {
+      recommendedBackend = 'native-device';
+    }
   }
 
   let summary = '';
-  if (recommendedBackend === 'browser-nano' && browserNanoStatus === 'ready') {
+  if (recommendedBackend === 'native-device' && nativeBridgeAvailable) {
+    if (nativeCaps.engine === 'apple-foundation-models') {
+      summary = `Apple Foundation Models ready on-device${hardwareAccelerator ? ` (${hardwareAccelerator})` : ''}.`;
+    } else if (nativeCaps.engine === 'android-aicore-gemini-nano') {
+      summary = `Android Gemini Nano (AICore) ready on-device${hardwareAccelerator ? ` (${hardwareAccelerator})` : ''}.`;
+    } else {
+      summary = 'Native on-device AI bridge detected.';
+    }
+  } else if (recommendedBackend === 'browser-nano' && browserNanoStatus === 'ready') {
     summary = 'Browser on-device AI (Gemini Nano) is ready with zero setup.';
-  } else if (recommendedBackend === 'native-device') {
-    summary = 'Native on-device AI bridge detected.';
   } else if (recommendedBackend === 'local-server') {
     const firstModel = serverProbe.models[0] ? ` (${serverProbe.models[0]})` : '';
     summary = `Local AI server reachable at ${cfg.endpointUrl}${firstModel}.`;
+  } else if (nativeDownloadPending) {
+    summary =
+      nativeCaps.reason ||
+      'On-device AI model is supported and waiting to finish downloading.';
   } else if (browserNanoStatus === 'downloadable') {
     summary = 'Chrome/Edge on-device AI is supported and waiting to finish downloading.';
+  } else if (nativeCaps.status === 'disabled' && nativeCaps.reason) {
+    summary = nativeCaps.reason;
   } else if (platform === 'ios') {
-    summary = 'On iPhone/iPad: connect to Ollama/LM Studio on your PC LAN or an on-device PocketPal server.';
+    summary =
+      nativeCaps.reason ||
+      'On iPhone/iPad: use an EAS dev build on iOS 26+ Apple Intelligence hardware, or connect to Ollama/LM Studio on your LAN.';
   } else if (platform === 'android') {
-    summary = 'On Android: connect to PocketPal/Ollama local server or use an AICore/Chrome Nano browser.';
+    summary =
+      nativeCaps.reason ||
+      'On Android: use an EAS dev build on AICore/Gemini Nano hardware, or connect to Ollama/LM Studio/PocketPal locally.';
+  } else if (webGpu.webGpuAvailable) {
+    summary = `GPU detected (${webGpu.accelerator}). Enable Chrome Built-in AI (Gemini Nano) or run Ollama / LM Studio locally.`;
   } else {
     summary = 'On PC: enable Chrome Built-in AI (Gemini Nano) or run Ollama / LM Studio locally.';
   }
@@ -292,10 +497,85 @@ export async function detectLocalAiCapabilities(
     platform,
     browserNanoStatus,
     nativeBridgeAvailable,
+    nativeDeviceStatus: nativeCaps.status,
+    nativeEngine: nativeCaps.engine,
+    nativeStatusReason: nativeCaps.reason,
+    webGpuAvailable: webGpu.webGpuAvailable,
+    hardwareAccelerator,
     localServerReachable: serverProbe.reachable,
     localServerModels: serverProbe.models,
     recommendedBackend,
     summary,
+  };
+}
+
+/**
+ * Trigger on-device model download or prewarming when supported by the OS/browser
+ * (Android AICore Gemini Nano download, iOS Apple Foundation Models prewarm, or
+ * Chrome/Edge Built-in AI download).
+ */
+export async function prepareLocalAiModel(): Promise<{
+  ok: boolean;
+  status: NativeDeviceAiStatus | BrowserNanoStatus;
+  message: string;
+}> {
+  const bridge = resolveNativeLocalAiBridge();
+  if (bridge && typeof bridge.prepareModel === 'function') {
+    try {
+      const updated = await bridge.prepareModel();
+      const status: NativeDeviceAiStatus = updated?.status ?? (updated?.available ? 'ready' : 'unsupported');
+      if (updated?.available) {
+        return {
+          ok: true,
+          status: 'ready',
+          message:
+            updated.engine === 'apple-foundation-models'
+              ? 'Apple Foundation Models warmed up and ready on-device.'
+              : 'Android Gemini Nano (AICore) downloaded and ready on-device.',
+        };
+      }
+      return {
+        ok: false,
+        status,
+        message: updated?.reason || `On-device AI status: ${status}.`,
+      };
+    } catch {
+      return {
+        ok: false,
+        status: 'unsupported',
+        message: 'Could not prepare on-device AI model on this device.',
+      };
+    }
+  }
+
+  const g = globalThis as Record<string, any>;
+  if (g.LanguageModel && typeof g.LanguageModel.create === 'function') {
+    try {
+      const session = await g.LanguageModel.create();
+      session?.destroy?.();
+      const status = await detectBrowserNanoStatus();
+      return {
+        ok: status === 'ready',
+        status,
+        message:
+          status === 'ready'
+            ? 'Browser on-device AI (Gemini Nano) is ready.'
+            : 'Browser on-device AI download started; check back shortly.',
+      };
+    } catch {
+      return {
+        ok: false,
+        status: 'unavailable',
+        message: 'Could not start browser on-device AI download.',
+      };
+    }
+  }
+
+  const caps = await detectLocalAiCapabilities();
+  return {
+    ok: caps.nativeBridgeAvailable || caps.browserNanoStatus === 'ready',
+    status: caps.nativeDeviceStatus !== 'unavailable' ? caps.nativeDeviceStatus : caps.browserNanoStatus,
+    message: caps.summary,
   };
 }
 
@@ -348,8 +628,7 @@ export async function runNativeOnDeviceAi(
   opts?: { maxTokens?: number; temperature?: number },
 ): Promise<string | null> {
   try {
-    const rn = getSafeReactNative();
-    const bridge = rn?.NativeModules?.ReadWellLocalAI;
+    const bridge = resolveNativeLocalAiBridge();
     if (!bridge || typeof bridge.generateText !== 'function') {
       return null;
     }
@@ -440,10 +719,14 @@ export async function generateLocalText(
   const cfg = configOverride ? sanitizeConfig(configOverride) : getLocalAiConfig();
   if (!cfg.enabled) return null;
 
+  const platform = detectPlatformLabel();
+  const autoOrder: Array<'browser-nano' | 'native-device' | 'local-server'> =
+    platform === 'ios' || platform === 'android'
+      ? ['native-device', 'browser-nano', 'local-server']
+      : ['browser-nano', 'native-device', 'local-server'];
+
   const order: Array<'browser-nano' | 'native-device' | 'local-server'> =
-    cfg.provider === 'auto'
-      ? ['browser-nano', 'native-device', 'local-server']
-      : [cfg.provider];
+    cfg.provider === 'auto' ? autoOrder : [cfg.provider];
 
   for (const backend of order) {
     let text: string | null = null;

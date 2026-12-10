@@ -1,6 +1,7 @@
 import React from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useThemeMode } from '@/context/ThemeContext';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -42,8 +43,10 @@ function ClassicTabLayout() {
   const { isDark } = useThemeMode();
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
-  const { width } = useWindowDimensions();
-  const isWide = isWeb && width >= 768;
+  // Floating bar on tablets / wide web; full-width bar on phones that extends
+  // under the iOS home indicator and Android edge-to-edge navigation bar.
+  const { tabBar } = useResponsive();
+  const isWide = tabBar.floating;
 
   return (
     <Tabs
@@ -62,7 +65,7 @@ function ClassicTabLayout() {
         },
         tabBarStyle: {
           position: 'absolute',
-          bottom: isWide ? 14 : 0,
+          bottom: tabBar.bottomOffset,
           left: 0,
           right: 0,
           backgroundColor: isIOS ? 'transparent' : colors.card,
@@ -70,8 +73,8 @@ function ClassicTabLayout() {
           borderTopColor: colors.border,
           elevation: 16,
           zIndex: 9999,
-          height: isWeb ? 74 : isIOS ? 86 : 68,
-          paddingBottom: isWeb ? 10 : isIOS ? 28 : 10,
+          height: tabBar.height,
+          paddingBottom: tabBar.paddingBottom,
           paddingTop: 8,
           ...(isWide
             ? {
@@ -97,7 +100,7 @@ function ClassicTabLayout() {
               tint={isDark ? 'dark' : 'light'}
               style={StyleSheet.absoluteFill}
             />
-          ) : isWeb ? (
+          ) : isWeb || isWide ? (
             <View
               style={[
                 StyleSheet.absoluteFill,

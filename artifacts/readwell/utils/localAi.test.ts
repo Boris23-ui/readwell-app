@@ -3,9 +3,12 @@ import {
   detectLocalAiCapabilities,
   getLocalAiConfig,
   isAllowedLocalEndpoint,
+  loadLocalAiConfig,
   parseAndValidateLocalQuiz,
+  prepareLocalAiModel,
   resetLocalAiConfigForTest,
   saveLocalAiConfig,
+  setNativeLocalAiBridgeForTest,
   tryLocalCoachChat,
   tryLocalQuiz,
   tryLocalReflection,
@@ -72,6 +75,7 @@ describe('utils/localAi', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetLocalAiConfigForTest();
+    setNativeLocalAiBridgeForTest(undefined);
     originalLanguageModel = g.LanguageModel;
     delete g.LanguageModel;
     delete g.ai;
@@ -79,6 +83,7 @@ describe('utils/localAi', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    setNativeLocalAiBridgeForTest(undefined);
     if (originalLanguageModel !== undefined) g.LanguageModel = originalLanguageModel;
     else delete g.LanguageModel;
     delete g.ai;
@@ -246,6 +251,123 @@ describe('utils/localAi', () => {
       expect(coach?.localBackend).toBe('local-server');
       expect(coach?.reply).toContain('steady habits');
       expect(fetchMock.mock.calls[1][0]).toBe('http://localhost:11434/v1/chat/completions');
+    });
+  });
+
+  describe('native on-device AI module (Apple Foundation Models & Android AICore Gemini Nano)', () => {
+    it('detects Apple Foundation Models capability, accelerator, and runs quiz locally', async () => {
+      const generateText = vi.fn().mockResolvedValue(VALID_LOCAL_QUIZ_JSON);
+      setNativeLocalAiBridgeForTest({
+        getCapabilities: vi.fn().mockResolvedValue({
+          available: true,
+          status: 'ready',
+          engine: 'apple-foundation-models',
+          accelerator: 'Apple Neural Engine · Apple A18 Pro GPU',
+        }),
+        generateText,
+      });
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error('offline')) as any;
+
+      const caps = await detectLocalAiCapabilities({ endpointUrl: 'http://localhost:11434/v1' });
+      expect(caps.nativeBridgeAvailable).toBe(true);
+      expect(caps.nativeDeviceStatus).toBe('ready');
+      expect(caps.nativeEngine).toBe('apple-foundation-models');
+      expect(caps.hardwareAccelerator).toBe('Apple Neural Engine · Apple A18 Pro GPU');
+      expect(caps.recommendedBackend).toBe('native-device');
+      expect(caps.summary).toContain('Apple Foundation Models');
+
+      await saveLocalAiConfig({ enabled: true, provider: 'auto' });
+      const passage =
+        'The lighthouse stood on a narrow granite headland where storms tested every stone against rising tides.';
+      const quiz = await tryLocalQuiz(passage, 'intermediate');
+      expect(quiz?.aiSource).toBe('local');
+      expect(quiz?.localBackend).toBe('native-device');
+      expect(quiz?.questions).toHaveLength(5);
+      expect(generateText).toHaveBeenCalledTimes(1);
+    });
+
+    it('surfaces downloadable Android AICore Gemini Nano and lets prepareLocalAiModel trigger download', async () => {
+      const prepareModel = vi.fn().mockResolvedValue({
+        available: true,
+        status: 'ready',
+        engine: 'android-aicore-gemini-nano',
+        accelerator: 'Android AICore NPU/GPU',
+      });
+      setNativeLocalAiBridgeForTest({
+        getCapabilities: vi.fn().mockResolvedValue({
+          available: false,
+          status: 'downloadable',
+          engine: 'android-aicore-gemini-nano',
+          accelerator: 'Android AICore NPU/GPU',
+          reason: 'Gemini Nano is supported and ready to download via AICore.',
+        }),
+        prepareModel,
+        generateText: vi.fn().mockResolvedValue(null),
+      });
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error('offline')) as any;
+
+      const caps = await detectLocalAiCapabilities();
+      expect(caps.nativeBridgeAvailable).toBe(false);
+      expect(caps.nativeDeviceStatus).toBe('downloadable');
+      expect(caps.recommendedBackend).toBe('native-device');
+
+      const prep = await prepareLocalAiModel();
+      expect(prepareModel).toHaveBeenCalledTimes(1);
+      expect(prep.ok).toBe(true);
+      expect(prep.status).toBe('ready');
+    });
+
+    it('reports disabled Apple Intelligence cleanly without falsely marking nativeBridgeAvailable ready', async () => {
+      setNativeLocalAiBridgeForTest({
+        getCapabilities: vi.fn().mockResolvedValue({
+          available: false,
+          status: 'disabled',
+          engine: 'apple-foundation-models',
+          accelerator: 'Apple A17 Pro GPU',
+          reason: 'Enable Apple Intelligence in iOS Settings to run on-device AI.',
+        }),
+        generateText: vi.fn().mockResolvedValue(null),
+      });
+      globalThis.fetch = vi.fn().mockRejectedValue(new Error('offline')) as any;
+
+      const caps = await detectLocalAiCapabilities();
+      expect(caps.nativeBridgeAvailable).toBe(false);
+      expect(caps.nativeDeviceStatus).toBe('disabled');
+      expect(caps.recommendedBackend).toBeNull();
+      expect(caps.summary).toContain('Apple Intelligence');
+    });
+
+    it('auto-enables local-first AI on startup when native on-device AI is ready and no preference was saved', async () => {
+      setNativeLocalAiBridgeForTest({
+        getCapabilities: vi.fn().mockResolvedValue({
+          available: true,
+          status: 'ready',
+          engine: 'android-aicore-gemini-nano',
+          accelerator: 'Android AICore NPU/GPU',
+        }),
+        generateText: vi.fn(),
+      });
+
+      const cfg = await loadLocalAiConfig();
+      expect(cfg.enabled).toBe(true);
+      expect(cfg.provider).toBe('auto');
+      expect(cfg.fallbackToCloud).toBe(true);
+    });
+
+    it('respects an explicit user opt-out even when native on-device AI is ready', async () => {
+      setNativeLocalAiBridgeForTest({
+        getCapabilities: vi.fn().mockResolvedValue({
+          available: true,
+          status: 'ready',
+          engine: 'apple-foundation-models',
+          accelerator: 'Apple Neural Engine',
+        }),
+        generateText: vi.fn(),
+      });
+
+      await saveLocalAiConfig({ enabled: false });
+      const cfg = await loadLocalAiConfig();
+      expect(cfg.enabled).toBe(false);
     });
   });
 });

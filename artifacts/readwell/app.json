@@ -3,7 +3,7 @@
     "name": "ReadWell",
     "slug": "readwell",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "readwell",
     "userInterfaceStyle": "automatic",
@@ -14,7 +14,13 @@
       "backgroundColor": "#FFFDF8"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "NSLocalNetworkUsageDescription": "ReadWell connects to AI models running on your own computer or local network (like Ollama or LM Studio) so quizzes can be generated privately without the cloud."
+      }
     },
     "android": {},
     "web": {
@@ -29,6 +35,8 @@
       ],
       "expo-font",
       "expo-web-browser",
+      "./plugins/withLocalAiCleartext",
+      "./plugins/withLocalAiNative",
       [
         "expo-image-picker",
         {

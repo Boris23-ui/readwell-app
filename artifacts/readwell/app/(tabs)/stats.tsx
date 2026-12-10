@@ -33,7 +33,7 @@ export default function StatsScreen() {
   const hasFreezeFeature = hasFeature('streakFreeze');
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 12;
-  const botPad = Platform.OS === 'web' ? 34 : 0;
+  const botPad = Platform.OS === 'web' ? 34 : insets.bottom;
 
   const totalMinutesRead = Number.isFinite(profile?.totalMinutesRead)
     ? Math.max(0, profile.totalMinutesRead)

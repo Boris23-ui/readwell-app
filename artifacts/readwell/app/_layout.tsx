@@ -3,7 +3,7 @@ import { Platform, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AppDialogHost } from '@/components/AppDialogHost';
 import { UpgradeModal } from '@/components/UpgradeModal';
@@ -59,9 +59,23 @@ function RootLayoutNav() {
 function WebContainer({ children }: { children: React.ReactNode }) {
   const colors = useColors();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
   if (Platform.OS !== 'web') {
-    return <>{children}</>;
+    // Keep content clear of notches / camera cutouts when phones rotate to landscape.
+    // Always render the same wrapper so rotation never remounts the navigator.
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: colors.background,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        }}
+      >
+        {children}
+      </View>
+    );
   }
 
   const isWide = width > 1240;

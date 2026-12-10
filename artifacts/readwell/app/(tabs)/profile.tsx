@@ -25,6 +25,7 @@ import {
   getLocalAiConfig,
   isAllowedLocalEndpoint,
   loadLocalAiConfig,
+  prepareLocalAiModel,
   saveLocalAiConfig,
   testLocalAiConnection,
   type LocalAiCapabilities,
@@ -62,6 +63,7 @@ export default function ProfileScreen() {
   const [draftModelName, setDraftModelName] = useState(localAiConfig.modelName);
   const [localAiCaps, setLocalAiCaps] = useState<LocalAiCapabilities | null>(null);
   const [testingLocalAi, setTestingLocalAi] = useState(false);
+  const [preparingLocalAi, setPreparingLocalAi] = useState(false);
   const [localAiStatusMsg, setLocalAiStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -145,6 +147,22 @@ export default function ProfileScreen() {
     }
   };
 
+  const handlePrepareLocalAi = async () => {
+    setPreparingLocalAi(true);
+    setLocalAiStatusMsg('Preparing on-device AI model...');
+    try {
+      const res = await prepareLocalAiModel();
+      setLocalAiStatusMsg(res.message);
+      const caps = await detectLocalAiCapabilities(localAiConfig).catch(() => null);
+      if (caps) setLocalAiCaps(caps);
+      showToast(res.ok ? 'On-device AI ready!' : res.message, res.ok ? 'success' : 'info');
+    } catch {
+      setLocalAiStatusMsg('Could not prepare on-device AI model.');
+    } finally {
+      setPreparingLocalAi(false);
+    }
+  };
+
   const userInterests = Array.isArray(profile?.interests) ? profile.interests : [];
   const handleToggleInterest = (interest: string) => {
     const exists = userInterests.includes(interest);
@@ -196,7 +214,7 @@ export default function ProfileScreen() {
     .slice(0, 2) || 'R';
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 12;
-  const botPad = Platform.OS === 'web' ? 34 : 0;
+  const botPad = Platform.OS === 'web' ? 34 : insets.bottom;
 
   const levelProgress = xpProgress.percent;
 
@@ -659,12 +677,38 @@ export default function ProfileScreen() {
                   {localAiCaps?.summary || 'Scanning browser Gemini Nano, device bridge, and local servers...'}
                 </Text>
                 <Text style={[styles.localCapsMeta, { color: colors.mutedForeground }]}>
-                  Browser AI: {localAiCaps?.browserNanoStatus ?? '...'} · Device Bridge:{' '}
-                  {localAiCaps?.nativeBridgeAvailable ? 'ready' : 'not installed'} · Local Server:{' '}
+                  Device AI:{' '}
+                  {localAiCaps?.nativeDeviceStatus === 'unavailable'
+                    ? 'not built'
+                    : localAiCaps?.nativeDeviceStatus ?? '...'}{' '}
+                  · Browser AI: {localAiCaps?.browserNanoStatus ?? '...'} · Local Server:{' '}
                   {localAiCaps?.localServerReachable
                     ? `connected (${localAiCaps.localServerModels.slice(0, 2).join(', ') || 'ready'})`
                     : 'offline'}
+                  {localAiCaps?.hardwareAccelerator ? ` · Hardware: ${localAiCaps.hardwareAccelerator}` : ''}
                 </Text>
+                {(localAiCaps?.nativeDeviceStatus === 'downloadable' ||
+                  localAiCaps?.browserNanoStatus === 'downloadable') && (
+                  <TouchableOpacity
+                    testID="profile-local-ai-prepare"
+                    onPress={handlePrepareLocalAi}
+                    disabled={preparingLocalAi}
+                    style={[
+                      styles.localTestBtn,
+                      {
+                        marginTop: 8,
+                        backgroundColor: `${colors.primary}18`,
+                        borderColor: `${colors.primary}55`,
+                      },
+                    ]}
+                    activeOpacity={0.85}
+                  >
+                    <Feather name="download" size={14} color={colors.primary} />
+                    <Text style={[styles.localTestBtnText, { color: colors.primary }]}>
+                      {preparingLocalAi ? 'Preparing Device AI...' : 'Download / Prepare Device AI'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
 
               {/* Provider Mode Selector */}

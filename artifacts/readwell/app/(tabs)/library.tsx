@@ -47,7 +47,7 @@ export default function LibraryScreen() {
   const sortedBooks = sortLibraryBooks(filtered, sortMode);
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 12;
-  const botPad = Platform.OS === 'web' ? 34 : 0;
+  const botPad = Platform.OS === 'web' ? 34 : insets.bottom;
 
   const handleDelete = async (book: Book) => {
     const bookTitle = book?.title || 'Untitled';
