@@ -291,6 +291,37 @@ async function requestMultipartJson<T>(
   });
 }
 
+function resolveNativeDevHostUrl(): string | null {
+  try {
+    // Dynamic require preserves Vitest Node compatibility while resolving LAN IP in Expo Go/dev builds
+    const constantsMod = require('expo-constants');
+    const Constants = constantsMod?.default ?? constantsMod;
+    const hostUri: unknown =
+      Constants?.expoConfig?.hostUri ??
+      Constants?.manifest2?.extra?.expoGo?.debuggerHost ??
+      Constants?.manifest?.debuggerHost;
+    if (typeof hostUri === 'string' && hostUri.trim()) {
+      const host = hostUri.trim().replace(/^https?:\/\//i, '').split('/')[0].split(':')[0];
+      if (host && host !== 'localhost' && host !== '127.0.0.1') {
+        return `http://${host}:3000`;
+      }
+    }
+  } catch {
+    // Ignore outside Expo runtime (web / unit tests)
+  }
+
+  try {
+    const rn = require('react-native');
+    if (rn?.Platform?.OS === 'android') {
+      return 'http://10.0.2.2:3000';
+    }
+  } catch {
+    // Ignore outside React Native runtime
+  }
+
+  return null;
+}
+
 export function getBaseUrl(): string {
   if (process.env.EXPO_PUBLIC_API_URL) {
     return process.env.EXPO_PUBLIC_API_URL.replace(/\/+$/, '');
@@ -314,7 +345,7 @@ export function getBaseUrl(): string {
     }
     return window.location.origin;
   }
-  return 'http://localhost:3000';
+  return resolveNativeDevHostUrl() || 'http://localhost:3000';
 }
 
 export async function extractTextFromFile(

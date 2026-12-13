@@ -59,3 +59,35 @@ describe('app.json local AI network access', () => {
     expect(modConfig.android?.modules).toContain('expo.modules.readwelllocalai.ReadWellLocalAIModule');
   });
 });
+
+describe('app.json universal mobile & tablet readiness', () => {
+  it('supports iPhone, iPad multitasking, and Android edge-to-edge + adaptive icons', () => {
+    expect(expo.orientation).toBe('default');
+
+    expect(expo.ios?.supportsTablet).toBe(true);
+    expect(expo.ios?.bundleIdentifier).toBe('com.readwell.app');
+    expect(expo.ios?.requireFullScreen).toBe(false);
+    expect(typeof expo.ios?.infoPlist?.NSPhotoLibraryUsageDescription).toBe('string');
+
+    expect(expo.android?.package).toBe('com.readwell.app');
+    expect(expo.android?.edgeToEdgeEnabled).toBe(true);
+    expect(expo.android?.softwareKeyboardLayoutMode).toBe('resize');
+    expect(expo.android?.adaptiveIcon?.foregroundImage).toBe('./assets/images/icon.png');
+    expect(expo.android?.adaptiveIcon?.backgroundColor).toBe('#FFFDF8');
+    expect(expo.android?.permissions).toEqual(
+      expect.arrayContaining(['android.permission.CAMERA', 'android.permission.INTERNET']),
+    );
+
+    expect(expo.web?.bundler).toBe('metro');
+    expect(expo.web?.display).toBe('standalone');
+  });
+
+  it('provides EAS build profiles for development, preview APK/IPA, and store production', () => {
+    const easPath = path.resolve(__dirname, 'eas.json');
+    expect(fs.existsSync(easPath)).toBe(true);
+    const eas = JSON.parse(fs.readFileSync(easPath, 'utf8'));
+    expect(eas.build?.development?.developmentClient).toBe(true);
+    expect(eas.build?.preview?.android?.buildType).toBe('apk');
+    expect(eas.build?.production?.android?.buildType).toBe('app-bundle');
+  });
+});

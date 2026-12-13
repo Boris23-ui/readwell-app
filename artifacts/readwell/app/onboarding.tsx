@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -27,8 +27,14 @@ const INTERESTS = ['Fiction', 'Non-fiction', 'Science', 'History', 'Biography', 
 export default function Onboarding() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { saveProfile, profile } = useApp();
-  const { user } = useAuth();
+  const { saveProfile, profile, isLoading: appLoading } = useApp();
+  const { user, loading: authLoading } = useAuth();
+
+  useEffect(() => {
+    if (!authLoading && !appLoading && profile.onboardingComplete) {
+      router.replace('/(tabs)');
+    }
+  }, [authLoading, appLoading, profile.onboardingComplete]);
 
   const [step, setStep] = useState(0);
   const [name, setName] = useState(profile.name || user?.displayName || '');

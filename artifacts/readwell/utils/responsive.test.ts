@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getDeviceClass, getTabBarMetrics } from './responsive';
+import { getDeviceClass, getLayoutMetrics, getTabBarMetrics } from './responsive';
 
 describe('getDeviceClass', () => {
   it('classifies phones, tablets and desktops by window width', () => {
@@ -8,6 +8,53 @@ describe('getDeviceClass', () => {
     expect(getDeviceClass(768)).toBe('tablet');
     expect(getDeviceClass(1024)).toBe('tablet');
     expect(getDeviceClass(1240)).toBe('desktop');
+  });
+});
+
+describe('getLayoutMetrics', () => {
+  it('adapts padding, grid columns, and max width across Android/iOS phones, iPads, and desktop', () => {
+    expect(getLayoutMetrics(360)).toMatchObject({
+      deviceClass: 'phone',
+      isCompactPhone: true,
+      isTablet: false,
+      horizontalPadding: 16,
+      gridColumns: 1,
+      maxContentWidth: 860,
+    });
+
+    expect(getLayoutMetrics(390)).toMatchObject({
+      deviceClass: 'phone',
+      isCompactPhone: false,
+      isTablet: false,
+      horizontalPadding: 20,
+      gridColumns: 1,
+    });
+
+    expect(getLayoutMetrics(768)).toMatchObject({
+      deviceClass: 'tablet',
+      isCompactPhone: false,
+      isTablet: true,
+      horizontalPadding: 28,
+      gridColumns: 2,
+      maxContentWidth: 860,
+    });
+
+    expect(getLayoutMetrics(1024)).toMatchObject({
+      deviceClass: 'tablet',
+      isTablet: true,
+      horizontalPadding: 28,
+      gridColumns: 2,
+      maxContentWidth: 860,
+    });
+
+    expect(getLayoutMetrics(1440)).toMatchObject({
+      deviceClass: 'desktop',
+      isTablet: true,
+      isDesktop: true,
+      horizontalPadding: 28,
+      gridColumns: 2,
+      maxContentWidth: 1140,
+    });
   });
 });
 

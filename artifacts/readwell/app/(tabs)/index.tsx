@@ -15,6 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
@@ -35,7 +36,7 @@ import type { Book } from '@/types';
 export default function HomeScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, isCompactPhone, horizontalPadding, tabBar } = useResponsive();
   const isWide = width >= 860;
   const isCompact = width < 430;
   const { profile, books, addBook, getTodayActivity } = useApp();
@@ -262,7 +263,16 @@ export default function HomeScreen() {
   };
 
   const renderStatsRow = () => (
-    <View style={[styles.statsRow, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}>
+    <View
+      style={[
+        styles.statsRow,
+        {
+          paddingHorizontal: isWide ? 0 : horizontalPadding,
+          gap: isCompactPhone ? 8 : 10,
+        },
+        isWide && { marginBottom: 0 },
+      ]}
+    >
       {/* Streak Card */}
       <Animated.View style={{ flex: 1 }} entering={FadeInDown.delay(80).springify()}>
         <TouchableOpacity
@@ -270,6 +280,7 @@ export default function HomeScreen() {
           activeOpacity={0.85}
           style={[
             styles.feltStatCard,
+            isCompactPhone && styles.feltStatCardCompact,
             {
               backgroundColor: colors.card,
               borderColor:
@@ -297,7 +308,7 @@ export default function HomeScreen() {
               resizeMode="cover"
             />
           </View>
-          <Text style={[styles.statBigNum, { color: colors.foreground }]}>
+          <Text style={[styles.statBigNum, isCompactPhone && styles.statBigNumCompact, { color: colors.foreground }]}>
             {profile?.streakCurrent ?? 0}
           </Text>
           <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>
@@ -313,6 +324,7 @@ export default function HomeScreen() {
           activeOpacity={0.85}
           style={[
             styles.feltStatCard,
+            isCompactPhone && styles.feltStatCardCompact,
             {
               backgroundColor: colors.card,
               borderColor: goalMet ? `${colors.sageDeep}66` : `${colors.honey}66`,
@@ -322,7 +334,7 @@ export default function HomeScreen() {
         >
           <ProgressRing
             progress={goalProgress}
-            size={width < 380 ? 60 : 68}
+            size={isCompactPhone ? 58 : 68}
             strokeWidth={6}
             color={goalMet ? colors.sageDeep : colors.honeyDeep}
             trackColor={colors.muted}
@@ -350,6 +362,7 @@ export default function HomeScreen() {
           activeOpacity={0.85}
           style={[
             styles.feltStatCard,
+            isCompactPhone && styles.feltStatCardCompact,
             {
               backgroundColor: colors.card,
               borderColor: `${colors.slateDeep}55`,
@@ -357,7 +370,7 @@ export default function HomeScreen() {
             },
           ]}
         >
-          <Text style={[styles.statBigNum, { color: colors.slateDeep }]}>{xp}</Text>
+          <Text style={[styles.statBigNum, isCompactPhone && styles.statBigNumCompact, { color: colors.slateDeep }]}>{xp}</Text>
           <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>TOTAL XP</Text>
           <View style={[styles.xpTrack, { backgroundColor: colors.muted }]}>
             <View
@@ -517,13 +530,13 @@ export default function HomeScreen() {
         styles.scrollContent,
         {
           paddingTop: topPad,
-          paddingBottom: botPad + 110,
+          paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
         },
       ]}
       showsVerticalScrollIndicator={false}
     >
       {/* ── Greeting Header ── */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { paddingHorizontal: horizontalPadding }]}>
         <View style={{ flex: 1, gap: 2 }}>
           <View style={styles.greetingMetaRow}>
             <Text style={[styles.greetingEyebrow, { color: colors.mutedForeground }]}>
@@ -559,7 +572,7 @@ export default function HomeScreen() {
 
       {/* ── Responsive Dashboard Area ── */}
       {isWide ? (
-        <View style={styles.dashboardRow}>
+        <View style={[styles.dashboardRow, { paddingHorizontal: horizontalPadding }]}>
           <View style={styles.dashboardLeftCol}>
             {renderPrimaryReadingCard()}
             {renderStarterShelf()}
@@ -829,10 +842,19 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 2,
   },
+  feltStatCardCompact: {
+    borderRadius: 16,
+    padding: 10,
+    minHeight: 108,
+  },
   statBigNum: {
     fontSize: 24,
     fontFamily: 'Newsreader_700Bold',
     lineHeight: 28,
+  },
+  statBigNumCompact: {
+    fontSize: 21,
+    lineHeight: 24,
   },
   statLabelMono: {
     fontSize: 9.5,

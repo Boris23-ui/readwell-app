@@ -11,6 +11,7 @@ import Animated, { FadeInDown, FadeInUp, Layout, ZoomIn } from 'react-native-rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { StatCard } from '@/components/StatCard';
@@ -27,6 +28,7 @@ const ALL_BADGES: BadgeKey[] = [
 export default function StatsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { tabBar, horizontalPadding, maxContentWidth } = useResponsive();
   const { profile, books, sessions, dailyActivities } = useApp();
   const { hasFeature, openUpgradeModal } = useEntitlements();
   const freezeCount = profile?.streakFreezeCount ?? 0;
@@ -59,10 +61,15 @@ export default function StatsScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingBottom: botPad + 110, width: '100%', maxWidth: 860, alignSelf: 'center' }}
+      contentContainerStyle={{
+        paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
+        width: '100%',
+        maxWidth: maxContentWidth,
+        alignSelf: 'center',
+      }}
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.header, { paddingTop: topPad }]}>
+      <View style={[styles.header, { paddingTop: topPad, paddingHorizontal: horizontalPadding }]}>
         <View style={[styles.circuitPill, { borderColor: `${colors.honeyDeep}66`, backgroundColor: `${colors.honey}18` }]}>
           <Text style={[styles.circuitPillText, { color: colors.honeyDeep }]}>
             YOUR PROGRESS

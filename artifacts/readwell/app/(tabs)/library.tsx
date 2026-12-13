@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { BookCard } from '@/components/BookCard';
 import { EmptyState } from '@/components/EmptyState';
@@ -31,6 +32,7 @@ type ShelfFilter = 'all' | 'in_progress' | 'finished';
 export default function LibraryScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { isTablet, horizontalPadding, tabBar } = useResponsive();
   const { books, profile, addBook, deleteBook } = useApp();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ShelfFilter>('all');
@@ -83,7 +85,7 @@ export default function LibraryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: topPad }]}>
+      <View style={[styles.header, { paddingTop: topPad, paddingHorizontal: horizontalPadding }]}>
         <View style={{ gap: 2 }}>
           <View style={[styles.eyebrowPill, { backgroundColor: `${colors.sage}22` }]}>
             <Text style={[styles.eyebrowPillText, { color: colors.sageDeep }]}>
@@ -205,11 +207,17 @@ export default function LibraryScreen() {
       )}
 
       <FlatList
+        key={isTablet ? 'library-grid-2' : 'library-grid-1'}
+        numColumns={isTablet ? 2 : 1}
+        columnWrapperStyle={isTablet ? { gap: 14 } : undefined}
         data={sortedBooks}
         keyExtractor={(b, index) => b?.id || `book-${index}`}
         contentContainerStyle={[
           styles.list,
-          { paddingBottom: botPad + 110 },
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
+          },
           sortedBooks.length === 0 && { flex: 1 },
         ]}
         showsVerticalScrollIndicator={false}
@@ -279,6 +287,7 @@ export default function LibraryScreen() {
           <Animated.View
             entering={FadeInUp.delay(60 + index * 40).springify()}
             layout={Layout.springify()}
+            style={isTablet ? { flex: 1, maxWidth: '50%' } : undefined}
           >
             <BookCard
               book={item}

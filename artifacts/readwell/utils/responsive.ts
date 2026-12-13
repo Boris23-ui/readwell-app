@@ -2,6 +2,7 @@
 // Kept free of react-native imports so they can be unit tested under vitest.
 
 export const BREAKPOINTS = {
+  compactPhone: 380,
   tablet: 768,
   desktop: 1240,
 } as const;
@@ -12,6 +13,34 @@ export function getDeviceClass(width: number): DeviceClass {
   if (width >= BREAKPOINTS.desktop) return 'desktop';
   if (width >= BREAKPOINTS.tablet) return 'tablet';
   return 'phone';
+}
+
+export interface LayoutMetrics {
+  deviceClass: DeviceClass;
+  isCompactPhone: boolean;
+  isTablet: boolean;
+  isDesktop: boolean;
+  horizontalPadding: number;
+  gridColumns: 1 | 2;
+  maxContentWidth: number;
+}
+
+export function getLayoutMetrics(width: number): LayoutMetrics {
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : 390;
+  const deviceClass = getDeviceClass(safeWidth);
+  const isCompactPhone = safeWidth < BREAKPOINTS.compactPhone;
+  const isTablet = deviceClass !== 'phone';
+  const isDesktop = deviceClass === 'desktop';
+
+  return {
+    deviceClass,
+    isCompactPhone,
+    isTablet,
+    isDesktop,
+    horizontalPadding: isTablet ? 28 : isCompactPhone ? 16 : 20,
+    gridColumns: isTablet ? 2 : 1,
+    maxContentWidth: isDesktop ? 1140 : 860,
+  };
 }
 
 export interface TabBarMetrics {

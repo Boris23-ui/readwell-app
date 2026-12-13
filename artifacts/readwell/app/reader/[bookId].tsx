@@ -652,6 +652,7 @@ export default function ReaderScreen() {
       <View
         style={[
           styles.header,
+          isCompactHeader && { paddingHorizontal: 10, gap: 6 },
           {
             paddingTop: topPad + 8,
             backgroundColor: activePalette.pageBg,
@@ -682,7 +683,7 @@ export default function ReaderScreen() {
             </Text>
           </View>
         </View>
-        <View style={styles.headerRight}>
+        <View style={[styles.headerRight, isCompactHeader && { gap: 4 }]}>
           <TouchableOpacity
             testID="reader-toc-btn"
             onPress={() => setShowTocModal(true)}

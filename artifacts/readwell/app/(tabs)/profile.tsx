@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCoach } from '@/context/CoachContext';
@@ -47,6 +48,7 @@ const LOCAL_PROVIDER_OPTIONS: Array<{ id: LocalAiProvider; label: string }> = [
 export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { tabBar, maxContentWidth } = useResponsive();
   const { openLocalAi } = useLocalSearchParams<{ openLocalAi?: string }>();
   const { profile, books, updateProfile } = useApp();
   const { user, isGuest, signOut } = useAuth();
@@ -221,7 +223,13 @@ export default function ProfileScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingTop: topPad, paddingBottom: botPad + 100, width: '100%', maxWidth: 860, alignSelf: 'center' }}
+      contentContainerStyle={{
+        paddingTop: topPad,
+        paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
+        width: '100%',
+        maxWidth: maxContentWidth,
+        alignSelf: 'center',
+      }}
       showsVerticalScrollIndicator={false}
     >
       {/* Profile hero */}

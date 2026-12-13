@@ -15,16 +15,39 @@
     },
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.readwell.app",
+      "requireFullScreen": false,
+      "backgroundColor": "#FFFDF8",
       "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Allow ReadWell to select book page photos from your library for text extraction.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
         "NSLocalNetworkUsageDescription": "ReadWell connects to AI models running on your own computer or local network (like Ollama or LM Studio) so quizzes can be generated privately without the cloud."
       }
     },
-    "android": {},
+    "android": {
+      "package": "com.readwell.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#FFFDF8"
+      },
+      "backgroundColor": "#FFFDF8",
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.INTERNET"
+      ]
+    },
     "web": {
-      "favicon": "./assets/images/icon.png"
+      "bundler": "metro",
+      "name": "ReadWell",
+      "shortName": "ReadWell",
+      "favicon": "./assets/images/icon.png",
+      "themeColor": "#FFFDF8",
+      "backgroundColor": "#FFFDF8",
+      "display": "standalone"
     },
     "plugins": [
       [

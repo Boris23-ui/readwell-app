@@ -60,6 +60,17 @@ describe('utils/api', () => {
     expect(getBaseUrl()).toBe('http://localhost:3000');
   });
 
+  it('resolves EXPO_PUBLIC_DOMAIN cleanly for http local/emulator hosts and https prod domains', () => {
+    process.env.EXPO_PUBLIC_DOMAIN = '10.0.2.2:3000';
+    expect(getBaseUrl()).toBe('http://10.0.2.2:3000');
+
+    process.env.EXPO_PUBLIC_DOMAIN = 'api.readwell.app';
+    expect(getBaseUrl()).toBe('https://api.readwell.app');
+
+    process.env.EXPO_PUBLIC_DOMAIN = 'https://custom.readwell.app///';
+    expect(getBaseUrl()).toBe('https://custom.readwell.app');
+  });
+
   it('attaches X-ReadWell-Guest-Id when unauthenticated and Authorization Bearer when signed in', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

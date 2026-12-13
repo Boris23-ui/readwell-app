@@ -11,7 +11,7 @@ import { AppProvider } from '@/context/CloudAppContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { CoachProvider } from '@/context/CoachContext';
 import { EntitlementProvider } from '@/context/EntitlementContext';
-import { ThemeProvider } from '@/context/ThemeContext';
+import { ThemeProvider, useThemeMode } from '@/context/ThemeContext';
 import { loadLocalAiConfig } from '@/utils/localAi';
 import { useColors } from '@/hooks/useColors';
 import {
@@ -31,6 +31,12 @@ import {
 } from '@expo-google-fonts/newsreader';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+
+function ThemedStatusBar() {
+  const { isDark } = useThemeMode();
+  return <StatusBar style={isDark ? 'light' : 'dark'} translucent />;
+}
 
 SplashScreen.preventAutoHideAsync();
 
@@ -137,6 +143,7 @@ export default function RootLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <ThemeProvider>
+                <ThemedStatusBar />
                 <AuthProvider>
                   <EntitlementProvider>
                     <AppProvider>

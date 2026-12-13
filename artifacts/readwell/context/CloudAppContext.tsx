@@ -83,7 +83,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { isPro } = useEntitlements();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [books, setBooks] = useState<Book[]>([]);
@@ -91,9 +91,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dailyActivities, setDailyActivities] = useState<DailyActivity[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load from Supabase or Local Storage
+  // Load from Supabase or Local Storage (wait for auth session hydration first)
   useEffect(() => {
     let isMounted = true;
+
+    if (authLoading) {
+      setIsLoading(true);
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    setIsLoading(true);
 
     const load = async () => {
       const currentUserId = user?.uid || 'guest_user';
@@ -164,7 +173,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [user]);
+  }, [user?.uid, authLoading]);
 
   const saveProfile = useCallback(async (p: UserProfile) => {
     const currentUserId = user?.uid || 'guest_user';
