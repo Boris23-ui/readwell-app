@@ -7,6 +7,7 @@ import {
   buildUpgradeRequiredPayload,
   checkQuota,
   consumeUsage,
+  getEntitlements,
 } from "../lib/entitlements";
 import { assertSafeUrl, UrlSafetyError } from "../lib/urlSafety";
 
@@ -91,6 +92,65 @@ export function renderPageWithParagraphs(pageData: any): Promise<string> {
       }
       return pageText + "\n\n";
     });
+}
+
+export interface PdfTextResult {
+  text: string;
+  title: string | null;
+  author: string | null;
+  totalPages: number;
+  pagesRead: number;
+  truncated: boolean;
+}
+
+/**
+ * Paragraph-aware text extraction from PDF bytes, reading at most `maxPages`.
+ * Used by URL imports (browser extension "save this PDF"), where the caller
+ * has already enforced SSRF-safe fetching and byte limits.
+ */
+export async function extractTextFromPdfBuffer(
+  buffer: Uint8Array | Buffer,
+  maxPages: number | null,
+): Promise<PdfTextResult> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+    isEvalSupported: false,
+    verbosity: 0,
+  }).promise;
+
+  try {
+    const totalPages: number = doc.numPages;
+    const limit = maxPages === null ? totalPages : Math.min(totalPages, Math.max(1, maxPages));
+    const parts: string[] = [];
+    for (let p = 1; p <= limit; p++) {
+      const page = await doc.getPage(p);
+      parts.push(await renderPageWithParagraphs(page));
+    }
+
+    let title: string | null = null;
+    let author: string | null = null;
+    try {
+      const meta = await doc.getMetadata();
+      const info = (meta?.info ?? {}) as Record<string, unknown>;
+      if (typeof info.Title === "string" && info.Title.trim()) title = info.Title.trim();
+      if (typeof info.Author === "string" && info.Author.trim()) author = info.Author.trim();
+    } catch {
+      // Metadata is best-effort.
+    }
+
+    const text = parts
+      .join("\n\n")
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]{3,}/g, "  ")
+      .replace(/\n{4,}/g, "\n\n\n")
+      .trim();
+
+    return { text, title, author, totalPages, pagesRead: limit, truncated: limit < totalPages };
+  } finally {
+    await doc.destroy().catch(() => {});
+  }
 }
 
 export function sanitizeOriginalHtml(rawHtml: string): string {
@@ -276,6 +336,58 @@ router.post(
 const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT_MS = 12_000;
 const MAX_HTML_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB, same cap as /extract-text uploads
+
+function isPdfMime(mime: string, url: string): boolean {
+  if (mime === "application/pdf" || mime === "application/x-pdf") return true;
+  // Many hosts serve PDFs as octet-stream (e.g. arXiv, repositories); check path/query hints.
+  if (mime === "application/octet-stream") {
+    try {
+      const u = new URL(url);
+      return (
+        /\.pdf$/i.test(u.pathname) ||
+        /\/pdf(?:\/|$)/i.test(u.pathname) ||
+        /(?:^|[?&])(?:format|type)=pdf(?:&|$)/i.test(u.search)
+      );
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function readResponseBytesWithLimit(
+  response: globalThis.Response,
+  maxBytes: number,
+): Promise<{ bytes: Uint8Array; tooLarge: boolean }> {
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { bytes: new Uint8Array(0), tooLarge: true };
+        }
+        chunks.push(value);
+      }
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { bytes: merged, tooLarge: false };
+  }
+  const buf = await response.arrayBuffer();
+  if (buf.byteLength > maxBytes) return { bytes: new Uint8Array(0), tooLarge: true };
+  return { bytes: new Uint8Array(buf), tooLarge: false };
+}
 
 const NAMED_HTML_ENTITIES: Record<string, string> = {
   nbsp: " ",
@@ -545,7 +657,7 @@ router.post(
           signal: controller.signal,
           headers: {
             "User-Agent": "ReadWellBot/1.0 (+https://readwell.app)",
-            Accept: "text/html,application/xhtml+xml,text/plain;q=0.9",
+            Accept: "text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9",
           },
         });
 
@@ -598,6 +710,86 @@ router.post(
 
       const rawContentType = response.headers.get("content-type") || "";
       const mime = rawContentType.split(";")[0].trim().toLowerCase();
+
+      if (isPdfMime(mime, currentUrl)) {
+        const declared = Number(response.headers.get("content-length"));
+        if (Number.isFinite(declared) && declared > MAX_PDF_BYTES) {
+          await response.body?.cancel().catch(() => {});
+          res.status(413).json({
+            error: "The PDF exceeds the 20 MB import limit.",
+            code: "CONTENT_TOO_LARGE",
+          });
+          return;
+        }
+
+        const { bytes, tooLarge } = await readResponseBytesWithLimit(response, MAX_PDF_BYTES);
+        if (tooLarge) {
+          res.status(413).json({
+            error: "The PDF exceeds the 20 MB import limit.",
+            code: "CONTENT_TOO_LARGE",
+          });
+          return;
+        }
+        // Real PDFs start with %PDF; reject mislabeled payloads before parsing.
+        const magic = Buffer.from(bytes.subarray(0, 1024)).toString("latin1");
+        if (!magic.includes("%PDF-")) {
+          res.status(422).json({
+            error: "The URL did not return a valid PDF.",
+            code: "INVALID_PDF",
+          });
+          return;
+        }
+
+        const entitlement = await getEntitlements(userId);
+        let pdf: PdfTextResult;
+        try {
+          pdf = await extractTextFromPdfBuffer(bytes, entitlement.limits.maxPdfPages);
+        } catch (pdfErr) {
+          logger.warn({ err: pdfErr, url: currentUrl }, "PDF URL extraction failed");
+          res.status(422).json({
+            error: "Could not read this PDF. It may be encrypted or corrupted.",
+            code: "INVALID_PDF",
+          });
+          return;
+        }
+
+        if (pdf.text.length < 30) {
+          res.status(422).json({
+            error:
+              "This PDF has no selectable text (it may be a scan). Import it in the ReadWell app to use OCR.",
+            code: "EXTRACTION_EMPTY",
+          });
+          return;
+        }
+
+        await consumeUsage(userId, "extracts", 1);
+        if (isExtensionSource) {
+          await consumeUsage(userId, "extensionSavesMonth", 1);
+        }
+
+        const pathName = (() => {
+          try {
+            const last = decodeURIComponent(new URL(currentUrl).pathname.split("/").pop() || "");
+            return last.replace(/\.pdf$/i, "").replace(/[-_]+/g, " ").trim();
+          } catch {
+            return "";
+          }
+        })();
+
+        res.json({
+          title: pdf.title || pathName || new URL(currentUrl).hostname,
+          author: pdf.author,
+          text: pdf.text,
+          wordCount: pdf.text.split(/\s+/).filter(Boolean).length,
+          sourceUrl: currentUrl,
+          kind: "pdf",
+          totalPages: pdf.totalPages,
+          pagesRead: pdf.pagesRead,
+          truncated: pdf.truncated,
+        });
+        return;
+      }
+
       if (
         mime &&
         mime !== "text/html" &&

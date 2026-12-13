@@ -5,9 +5,12 @@ import {
   fetchEntitlements,
   getBillingUpgradeUrl,
   getImportAppUrl,
+  getImportDeepLink,
   getUpgradeCopy,
   saveArticle,
+  stageClipForApp,
 } from './lib/apiClient.ts'
+import { looksLikePdfUrl } from './lib/extract.ts'
 import {
   DEFAULT_API_URL,
   DEFAULT_APP_URL,
@@ -150,6 +153,7 @@ function App() {
     title: 'Current Article',
     url: '',
   })
+  const [pageCapture, setPageCapture] = useState<PageCaptureData | null>(null)
 
   // Controlled form state for settings & manual save fallback
   const [apiUrlInput, setApiUrlInput] = useState(DEFAULT_API_URL)
@@ -165,7 +169,9 @@ function App() {
     text: string
   } | null>(null)
   const [upgradePrompt, setUpgradePrompt] = useState<UpgradeRequiredPayload | null>(null)
-  const [busyAction, setBusyAction] = useState<'entitlements' | 'save' | 'settings' | null>(null)
+  const [busyAction, setBusyAction] = useState<
+    'entitlements' | 'save' | 'read' | 'quiz' | 'settings' | null
+  >(null)
 
   const refreshEntitlements = useCallback(
     async (activeSettings: ExtensionSettings, explicitUserAction = false) => {
@@ -245,6 +251,16 @@ function App() {
         setManualUrlInput(tab.url)
       }
 
+      if (hasChromeExtensionRuntime() && typeof tab.id === 'number') {
+        const pageRes = await sendRuntimeMessageSafe<PageCaptureData>({
+          type: 'READWELL_GET_PAGE_CONTENT',
+          tabId: tab.id,
+        })
+        if (active && pageRes?.ok && pageRes.data && typeof pageRes.data.url === 'string') {
+          setPageCapture(pageRes.data)
+        }
+      }
+
       await refreshEntitlements(loadedSettings, false)
     })()
     return () => {
@@ -254,12 +270,24 @@ function App() {
 
   const upgradeUrl = useMemo(() => getBillingUpgradeUrl(settings.appUrl), [settings.appUrl])
   const importUrl = useMemo(() => getImportAppUrl(settings.appUrl), [settings.appUrl])
+  const loginUrl = useMemo(
+    () => `${settings.appUrl.replace(/\/+$/, '')}/login`,
+    [settings.appUrl],
+  )
 
   const effectiveTier = entitlements?.tier || 'free'
   const quizUsed = entitlements?.usage.quizzesGenerated ?? 0
   const quizLimit = entitlements ? entitlements.limits.dailyQuizzes : 5
   const savesUsed = entitlements?.usage.extensionSavesMonth ?? 0
   const savesLimit = entitlements ? entitlements.limits.extensionMonthlySaves : 5
+
+  const detectedIsPdf = Boolean(
+    pageCapture?.isPdf || looksLikePdfUrl(manualUrlInput.trim() || activeTab.url),
+  )
+  const detectedSelectionChars = pageCapture?.selectedText?.trim().length ?? 0
+  const detectedWordCount = pageCapture?.wordCount ?? 0
+  const detectedReadMins = detectedWordCount > 0 ? Math.max(1, Math.round(detectedWordCount / 220)) : 0
+  const detectedEmbeddedPdf = pageCapture?.embeddedPdfUrl
 
   const handleOpenAppLink = (event: MouseEvent<HTMLAnchorElement>, url: string) => {
     if (hasChromeExtensionRuntime()) {
@@ -268,44 +296,83 @@ function App() {
     }
   }
 
-  const handleSaveCurrentTab = async () => {
-    setBusyAction('save')
+  const handleOpenClipInApp = (
+    event: MouseEvent<HTMLAnchorElement>,
+    clip: SavedClip,
+    clipLink: string,
+  ) => {
+    if (!hasChromeExtensionRuntime()) return
+    event.preventDefault()
+    void sendRuntimeMessageSafe<{ url?: string; handoffId?: string }>({
+      type: 'READWELL_OPEN_APP_URL',
+      url: clipLink,
+      clip,
+    }).then((res) => {
+      if (res?.ok && res.data?.handoffId) {
+        void loadSavedClips().then((updated) => {
+          if (updated.length > 0) setSavedClips(updated)
+        })
+      }
+    })
+  }
+
+  const runSaveOrRead = async (
+    openInApp: boolean,
+    overrideUrl?: string,
+  ) => {
+    setBusyAction(openInApp ? 'read' : 'save')
     setStatusNotice(null)
     setUpgradePrompt(null)
 
     try {
-      const targetUrl = manualUrlInput.trim() || activeTab.url
+      const targetUrl = overrideUrl || manualUrlInput.trim() || activeTab.url
       const manualText = manualTextInput.trim()
 
       if (hasChromeExtensionRuntime()) {
-        let captured: PageCaptureData | undefined
-        if (typeof activeTab.id === 'number') {
+        let captured: PageCaptureData | undefined = pageCapture ?? undefined
+        if (!overrideUrl && !captured && typeof activeTab.id === 'number') {
           const pageRes = await sendRuntimeMessageSafe<PageCaptureData>({
             type: 'READWELL_GET_PAGE_CONTENT',
             tabId: activeTab.id,
           })
           if (pageRes?.ok && pageRes.data) {
             captured = pageRes.data
+            setPageCapture(pageRes.data)
           }
         }
 
-        const saveRes = await sendRuntimeMessageSafe<SaveArticleResult>({
-          type: 'READWELL_SAVE_ARTICLE',
-          payload: {
-            mode: manualText.length >= 30 && !targetUrl ? 'selection' : 'page',
-            url: targetUrl || captured?.url,
-            title: captured?.title || activeTab.title || targetUrl,
-            author: captured?.author,
-            text: manualText || captured?.articleText || captured?.selectedText || '',
-          },
-        })
+        const payload = overrideUrl
+          ? {
+              mode: 'url' as const,
+              url: overrideUrl,
+              title: captured?.title || activeTab.title || overrideUrl,
+              author: captured?.author,
+            }
+          : {
+              mode:
+                manualText.length >= 30 && !targetUrl
+                  ? ('selection' as const)
+                  : ('page' as const),
+              url: targetUrl || captured?.url,
+              title: captured?.title || activeTab.title || targetUrl,
+              author: captured?.author,
+              text: manualText || captured?.articleText || captured?.selectedText || '',
+            }
+
+        const saveRes = await sendRuntimeMessageSafe<SaveArticleResult & { openUrl?: string }>(
+          openInApp
+            ? { type: 'READWELL_READ_CURRENT_TAB', payload, tabId: activeTab.id }
+            : { type: 'READWELL_SAVE_ARTICLE', payload },
+        )
 
         if (saveRes?.ok && saveRes.data?.clip) {
           const updated = await loadSavedClips()
           setSavedClips(updated.length > 0 ? updated : [saveRes.data.clip])
           setStatusNotice({
             kind: 'success',
-            text: `Saved "${saveRes.data.clip.title}" to ReadWell.`,
+            text: openInApp
+              ? `Opened "${saveRes.data.clip.title}" in ReadWell.`
+              : `Saved "${saveRes.data.clip.title}" to ReadWell.`,
           })
           setManualTextInput('')
           await refreshEntitlements(settings, false)
@@ -332,18 +399,40 @@ function App() {
 
       // Standalone browser / unit-test mode
       const result = await saveArticle(settings, {
-        mode: manualText.length >= 30 && !targetUrl ? 'selection' : 'page',
+        mode: overrideUrl
+          ? 'url'
+          : manualText.length >= 30 && !targetUrl
+            ? 'selection'
+            : 'page',
         url: targetUrl,
         title: activeTab.title || targetUrl || 'Saved Web Article',
-        text: manualText,
+        text: overrideUrl ? '' : manualText,
       })
-      const updated = await prependSavedClip(result.clip)
+      let clip = result.clip
+      if (openInApp) {
+        const handoffId = await stageClipForApp(settings, clip)
+        if (handoffId) clip = { ...clip, handoffId }
+      }
+      const updated = await prependSavedClip(clip)
       setSavedClips(updated)
       setManualTextInput('')
       setStatusNotice({
         kind: 'success',
-        text: `Saved "${result.clip.title}" to ReadWell.`,
+        text: openInApp
+          ? `Ready to read "${clip.title}" in ReadWell.`
+          : `Saved "${clip.title}" to ReadWell.`,
       })
+      if (openInApp && typeof window !== 'undefined') {
+        const deepLink = getImportDeepLink(settings.appUrl, {
+          clipId: clip.handoffId,
+          url: clip.url,
+          text: clip.text,
+          title: clip.title,
+          author: clip.author,
+          preferText: clip.source === 'selection' || clip.source === 'page',
+        })
+        window.open(deepLink, '_blank', 'noopener,noreferrer')
+      }
       await refreshEntitlements(settings, false)
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 402 && err.upgrade) {
@@ -352,6 +441,73 @@ function App() {
         setStatusNotice({
           kind: 'error',
           text: err instanceof Error ? err.message : 'Unable to save article.',
+        })
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleSaveCurrentTab = () => runSaveOrRead(false)
+  const handleReadInApp = (overrideUrl?: string) => runSaveOrRead(true, overrideUrl)
+
+  const handleQuizCurrentPage = async () => {
+    setBusyAction('quiz')
+    setStatusNotice(null)
+    try {
+      if (!hasChromeExtensionRuntime()) {
+        setStatusNotice({
+          kind: 'info',
+          text: 'Highlight 50+ characters on any webpage in Chrome to launch the inline Quiz Me drawer.',
+        })
+        return
+      }
+      let captured = pageCapture
+      if (!captured && typeof activeTab.id === 'number') {
+        const pageRes = await sendRuntimeMessageSafe<PageCaptureData>({
+          type: 'READWELL_GET_PAGE_CONTENT',
+          tabId: activeTab.id,
+        })
+        if (pageRes?.ok && pageRes.data) {
+          captured = pageRes.data
+          setPageCapture(pageRes.data)
+        }
+      }
+
+      const segmentText =
+        captured?.selectedText && captured.selectedText.trim().length >= 50
+          ? captured.selectedText.trim()
+          : (captured?.articleText || '').trim().slice(0, 6000)
+
+      if (segmentText.length < 50) {
+        setStatusNotice({
+          kind: 'info',
+          text: detectedIsPdf
+            ? 'For PDFs, click "Read in ReadWell" to read & quiz inside the ReadWell app.'
+            : 'Highlight at least 50 characters on the page to start an inline comprehension quiz.',
+        })
+        return
+      }
+
+      const res = await sendRuntimeMessageSafe({
+        type: 'READWELL_TRIGGER_QUIZ',
+        tabId: activeTab.id,
+        payload: {
+          segmentText,
+          bookTitle: captured?.title || activeTab.title || 'Web Reading',
+          author: captured?.author,
+          language: captured?.language || 'en',
+        },
+      })
+      if (res?.ok) {
+        setStatusNotice({
+          kind: 'success',
+          text: 'Opened ReadWell Quiz Me drawer on the current page.',
+        })
+      } else {
+        setStatusNotice({
+          kind: 'error',
+          text: res?.error || 'Could not open inline quiz on this page.',
         })
       }
     } finally {
@@ -546,7 +702,7 @@ function App() {
 
         <section className="felt-card" aria-label="Save Article to ReadWell">
           <div className="section-head">
-            <h2 className="section-title">Save to ReadWell</h2>
+            <h2 className="section-title">Read or Save This Page</h2>
             <a
               className="btn btn-felt btn-sm"
               href={importUrl}
@@ -559,14 +715,45 @@ function App() {
           </div>
 
           <div className="tab-preview">
-            <span className="tab-title">{activeTab.title || 'Active Page'}</span>
-            <span className="tab-url">{activeTab.url || 'Highlight text on any page to quiz or clip'}</span>
+            <div className="tab-preview-top">
+              <span className="tab-title">{activeTab.title || 'Active Page'}</span>
+              {detectedIsPdf ? (
+                <span className="content-pill content-pill-pdf" data-testid="page-kind-pill">
+                  PDF
+                </span>
+              ) : detectedSelectionChars >= 50 ? (
+                <span className="content-pill content-pill-selection" data-testid="page-kind-pill">
+                  Selection · {detectedSelectionChars} chars
+                </span>
+              ) : detectedWordCount > 0 ? (
+                <span className="content-pill content-pill-article" data-testid="page-kind-pill">
+                  Article · {detectedReadMins} min
+                </span>
+              ) : null}
+            </div>
+            <span className="tab-url">
+              {activeTab.url || 'Highlight text on any page to quiz or clip'}
+            </span>
           </div>
+
+          {detectedEmbeddedPdf && !detectedIsPdf && (
+            <div className="embedded-pdf-row" data-testid="embedded-pdf-banner">
+              <span>Embedded PDF detected on page</span>
+              <button
+                type="button"
+                className="btn btn-honey btn-sm"
+                disabled={busyAction !== null}
+                onClick={() => void handleReadInApp(detectedEmbeddedPdf)}
+              >
+                Read PDF
+              </button>
+            </div>
+          )}
 
           {!hasChromeExtensionRuntime() && (
             <div className="quota-grid">
               <label className="field-group">
-                <span className="field-label">Article URL (preview / manual)</span>
+                <span className="field-label">Article or PDF URL (preview / manual)</span>
                 <input
                   className="field-input"
                   type="url"
@@ -587,17 +774,56 @@ function App() {
             </div>
           )}
 
-          <div className="btn-row">
+          <div className="action-stack">
             <button
               type="button"
               className="btn btn-terracotta"
-              style={{ flex: 1 }}
-              onClick={() => void handleSaveCurrentTab()}
-              disabled={busyAction === 'save'}
-              data-testid="save-tab-btn"
+              onClick={() => void handleReadInApp()}
+              disabled={busyAction !== null}
+              data-testid="read-tab-btn"
             >
-              {busyAction === 'save' ? 'Saving…' : 'Save Current Tab'}
+              {busyAction === 'read'
+                ? 'Opening in ReadWell…'
+                : detectedIsPdf
+                  ? 'Read PDF in ReadWell'
+                  : 'Read in ReadWell'}
             </button>
+            <div className="action-secondary-row">
+              <button
+                type="button"
+                className="btn btn-felt btn-sm"
+                onClick={() => void handleSaveCurrentTab()}
+                disabled={busyAction !== null}
+                data-testid="save-tab-btn"
+              >
+                {busyAction === 'save' ? 'Saving…' : 'Save Current Tab'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-honey btn-sm"
+                onClick={() => void handleQuizCurrentPage()}
+                disabled={busyAction !== null}
+                data-testid="quiz-tab-btn"
+              >
+                {busyAction === 'quiz'
+                  ? 'Starting…'
+                  : detectedSelectionChars >= 50
+                    ? 'Quiz Selection'
+                    : 'Quiz This Page'}
+              </button>
+            </div>
+          </div>
+
+          <div className="shortcuts-hint" aria-label="Keyboard shortcuts">
+            <span>
+              <kbd>Alt+Shift+R</kbd> Read
+            </span>
+            <span>
+              <kbd>Alt+Shift+S</kbd> Save
+            </span>
+            <span>
+              <kbd>Alt+Shift+Q</kbd> Quiz
+            </span>
           </div>
         </section>
 
@@ -627,19 +853,43 @@ function App() {
                     </button>
                   </div>
                   <span className="clip-meta">
+                    <span
+                      className={`clip-kind-tag ${clip.kind === 'pdf' ? 'clip-kind-pdf' : ''}`}
+                    >
+                      {clip.kind === 'pdf'
+                        ? 'PDF'
+                        : clip.source === 'selection'
+                          ? 'Clip'
+                          : 'Article'}
+                    </span>
                     {formatHost(clip.url)} · {clip.wordCount} words
+                    {clip.kind === 'pdf' && clip.truncated && clip.pagesRead && clip.totalPages
+                      ? ` · first ${clip.pagesRead} of ${clip.totalPages} pages`
+                      : ''}
                   </span>
                   {clip.textPreview && <p className="clip-preview">{clip.textPreview}</p>}
                   <div className="btn-row">
-                    <a
-                      className="btn btn-felt btn-sm"
-                      href={importUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => handleOpenAppLink(e, importUrl)}
-                    >
-                      Open in ReadWell
-                    </a>
+                    {(() => {
+                      const clipLink = getImportDeepLink(settings.appUrl, {
+                        clipId: clip.handoffId,
+                        url: clip.url,
+                        text: clip.text,
+                        title: clip.title,
+                        author: clip.author,
+                        preferText: clip.source === 'selection' || clip.source === 'page',
+                      })
+                      return (
+                        <a
+                          className="btn btn-felt btn-sm"
+                          href={clipLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => handleOpenClipInApp(e, clip, clipLink)}
+                        >
+                          Open in ReadWell
+                        </a>
+                      )
+                    })()}
                   </div>
                 </article>
               ))}
@@ -663,6 +913,21 @@ function App() {
 
           {settingsOpen && (
             <form className="quota-grid" onSubmit={(e) => void handleSaveSettings(e)}>
+              <div className="sync-callout">
+                <span className="muted-text">
+                  Sign in on ReadWell Web to auto-sync your account &amp; Pro limits.
+                </span>
+                <a
+                  className="btn btn-felt btn-sm"
+                  href={loginUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => handleOpenAppLink(e, loginUrl)}
+                >
+                  Sign In
+                </a>
+              </div>
+
               <div className="field-group">
                 <span className="field-label">Guest ID</span>
                 <span className="guest-badge" data-testid="guest-id-display">

@@ -101,7 +101,7 @@ document.querySelectorAll('a[href^="#"]:not([data-info-modal])').forEach((anchor
 
 // ─── Scroll reveal with IntersectionObserver ───
 const revealElements = document.querySelectorAll(
-  '.feature-card, .step, .testimonial-card, .pricing-card, .section-header, .illustration-img, .showcase-interactive, .cta-card'
+  '.feature-card, .step, .testimonial-card, .pricing-card, .section-header, .illustration-img, .showcase-interactive, .cta-card, .ext-download-card, .ext-browser-window, .ext-install-card'
 );
 
 revealElements.forEach((el) => el.classList.add('reveal'));
@@ -843,14 +843,15 @@ let lastFocusedElement = null;
 
 const infoContent = {
   extension: {
-    title: 'ReadWell Chrome Browser Extension',
+    title: 'ReadWell Browser Extension',
     html: `
-      <p>Capture long-form articles directly from your browser without breaking your reading flow.</p>
+      <p>Read any web article, PDF, right-clicked link, or highlighted passage directly through ReadWell without breaking your reading flow.</p>
       <ul>
-        <li><strong>Save to ReadWell:</strong> Clip clean article text into your ReadWell library in one click (5 saves/month on Free, unlimited on Pro).</li>
-        <li><strong>Inline Quiz Me Drawer:</strong> Generate a 5-question comprehension quiz directly over the current webpage before closing the tab.</li>
-        <li><strong>Synced Entitlements:</strong> Shares your ReadWell account, daily streaks, XP, and Pro quota automatically.</li>
+        <li><strong>Read in ReadWell:</strong> Extracts clean article text or PDFs (including arXiv and login-gated PDFs) and hands the full text straight into ReadWell in one click.</li>
+        <li><strong>Inline Quiz Me Drawer:</strong> Highlight 50+ characters or press <code>Alt+Shift+Q</code> for a 5-question evidence-quoted quiz right inside the webpage.</li>
+        <li><strong>Automatic Account Sync:</strong> Shares your ReadWell account, daily streaks, XP, and Pro quota automatically.</li>
       </ul>
+      <p style="margin-top: 14px;"><a href="/downloads/readwell-extension.zip" download="readwell-extension.zip" style="color: #B85839; font-weight: 700; text-decoration: underline;">Download ReadWell Extension (.zip) &rarr;</a></p>
     `,
   },
   faq: {
@@ -951,3 +952,180 @@ if (infoModal) {
     }
   });
 }
+
+// ─── 9. Browser Extension Download Hub & Interactive Preview ───
+(function initExtensionSection() {
+  const section = document.getElementById('extension');
+  if (!section) return;
+
+  // 1) Detect Chromium flavor to tailor the extensions URL and highlight badge
+  const ua = navigator.userAgent || '';
+  let detectedKey = 'chrome';
+  let detectedLabel = 'Chrome';
+  let extensionsUrl = 'chrome://extensions';
+
+  if (/Edg\//i.test(ua)) {
+    detectedKey = 'edge';
+    detectedLabel = 'Microsoft Edge';
+    extensionsUrl = 'edge://extensions';
+  } else if (/OPR\//i.test(ua)) {
+    detectedKey = 'opera';
+    detectedLabel = 'Opera';
+    extensionsUrl = 'opera://extensions';
+  } else if (typeof navigator.brave === 'object') {
+    detectedKey = 'brave';
+    detectedLabel = 'Brave';
+    extensionsUrl = 'brave://extensions';
+  } else if (/Arc\//i.test(ua)) {
+    detectedKey = 'arc';
+    detectedLabel = 'Arc';
+    extensionsUrl = 'arc://extensions';
+  }
+
+  const chip = section.querySelector(`.ext-browser-chip[data-browser="${detectedKey}"]`);
+  if (chip) chip.classList.add('is-detected');
+
+  const urlCodeEl = document.getElementById('ext-browser-url');
+  if (urlCodeEl) urlCodeEl.textContent = extensionsUrl;
+  section.querySelectorAll('.ext-inline-browser-url').forEach((el) => {
+    el.textContent = extensionsUrl;
+  });
+
+  const detectedNote = document.getElementById('ext-browser-detected-note');
+  if (detectedNote && /Chrome|Edg|OPR|Arc/i.test(ua)) {
+    detectedNote.textContent = `Detected ${detectedLabel} — copy ${extensionsUrl}, enable Developer mode, and load the unzipped folder.`;
+  }
+
+  // 2) Copy-to-clipboard helper with clean visual feedback
+  async function copyWithFeedback(button, text) {
+    if (!button || !text) return;
+    const original = button.textContent;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+      }
+      button.textContent = 'Copied!';
+      setTimeout(() => {
+        button.textContent = original;
+      }, 1800);
+    } catch {
+      button.textContent = 'Select & Copy';
+      setTimeout(() => {
+        button.textContent = original;
+      }, 1800);
+    }
+  }
+
+  const copyUrlBtn = document.getElementById('ext-copy-url');
+  if (copyUrlBtn) {
+    copyUrlBtn.addEventListener('click', () => {
+      void copyWithFeedback(copyUrlBtn, extensionsUrl);
+    });
+  }
+
+  // 3) Hydrate live package version, size & SHA-256 from /downloads/latest.json
+  const versionEl = document.getElementById('ext-meta-version');
+  const sizeEl = document.getElementById('ext-meta-size');
+  const filesEl = document.getElementById('ext-meta-files');
+  const shaEl = document.getElementById('ext-meta-sha256');
+  const downloadBtn = document.getElementById('btn-download-extension');
+  let latestSha256 = '';
+
+  fetch('/downloads/latest.json', { cache: 'no-cache' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((meta) => {
+      if (!meta || typeof meta !== 'object') return;
+      if (versionEl && meta.version) versionEl.textContent = `v${meta.version}`;
+      if (sizeEl && typeof meta.bytes === 'number') {
+        sizeEl.textContent = `${Math.max(1, Math.round(meta.bytes / 1024))} KB`;
+      }
+      if (filesEl && typeof meta.files === 'number') {
+        filesEl.textContent = `${meta.files} files`;
+      }
+      if (shaEl && typeof meta.sha256 === 'string') {
+        latestSha256 = meta.sha256;
+        shaEl.textContent = meta.sha256;
+      }
+      if (downloadBtn && typeof meta.file === 'string') {
+        downloadBtn.setAttribute('href', `/downloads/${meta.file}`);
+        if (meta.versionedFile) {
+          downloadBtn.setAttribute('download', meta.versionedFile);
+        }
+      }
+    })
+    .catch(() => {
+      if (shaEl) shaEl.textContent = 'Available after build (pnpm run extension:package)';
+    });
+
+  const checksumToggle = document.getElementById('ext-checksum-toggle');
+  const checksumDrawer = document.getElementById('ext-checksum-drawer');
+  if (checksumToggle && checksumDrawer) {
+    checksumToggle.addEventListener('click', () => {
+      const opening = checksumDrawer.hidden;
+      checksumDrawer.hidden = !opening;
+      checksumToggle.setAttribute('aria-expanded', String(opening));
+    });
+  }
+
+  const copyShaBtn = document.getElementById('ext-copy-sha256');
+  if (copyShaBtn) {
+    copyShaBtn.addEventListener('click', () => {
+      void copyWithFeedback(copyShaBtn, latestSha256 || shaEl?.textContent || '');
+    });
+  }
+
+  // 4) Interactive 3-tab preview (Web Article / PDF Paper / Highlight Quiz)
+  const previewUrls = {
+    article: 'https://paulgraham.com/read.html',
+    pdf: 'https://arxiv.org/pdf/1706.03762',
+    quiz: 'https://readwell.app/essays/retrieval-practice',
+  };
+  const previewUrlEl = document.getElementById('ext-preview-url');
+  const tabBtns = section.querySelectorAll('.ext-tab-btn');
+  const panes = section.querySelectorAll('[data-ext-pane]');
+
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-ext-tab');
+      tabBtns.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      panes.forEach((pane) => {
+        const match = pane.getAttribute('data-ext-pane') === target;
+        pane.classList.toggle('active', match);
+        pane.hidden = !match;
+      });
+      if (previewUrlEl && target && previewUrls[target]) {
+        previewUrlEl.textContent = previewUrls[target];
+      }
+    });
+  });
+
+  // 5) Interactive sample quiz option inside Preview Tab 3
+  const quizOpts = section.querySelectorAll('.ext-quiz-opt');
+  const quizFeedback = document.getElementById('ext-quiz-feedback');
+  quizOpts.forEach((opt) => {
+    opt.addEventListener('click', () => {
+      const isCorrect = opt.getAttribute('data-ext-answer') === 'correct';
+      quizOpts.forEach((o) => o.classList.remove('is-correct', 'is-wrong'));
+      opt.classList.add(isCorrect ? 'is-correct' : 'is-wrong');
+      if (quizFeedback) {
+        quizFeedback.textContent = isCorrect
+          ? '✓ Spot on! Evidence: "paused after every section to answer short comprehension questions" (+10 XP)'
+          : 'Not quite — the passage contrasts rereading with pausing to answer comprehension questions.';
+      }
+    });
+  });
+})();

@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# packaged extension output
+release
+
+.env.production
+.env.local

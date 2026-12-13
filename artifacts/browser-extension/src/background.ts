@@ -5,42 +5,90 @@ import {
   generateQuiz,
   getBillingUpgradeUrl,
   getImportAppUrl,
+  getImportDeepLink,
   saveArticle,
+  stageClipForApp,
 } from './lib/apiClient.ts'
+import { looksLikePdfUrl } from './lib/extract.ts'
 import {
+  clearAuthSession,
   loadSettings,
   normalizeHttpUrl,
   prependSavedClip,
   saveCachedEntitlements,
+  saveSettings,
 } from './lib/storage.ts'
 import type {
   PageCaptureData,
   RuntimeMessage,
   RuntimeResult,
+  SaveArticleInput,
+  SaveArticleResult,
+  SavedClip,
 } from './lib/types.ts'
 
+const MENU_READ_PAGE = 'readwell-read-page'
+const MENU_SAVE_PAGE = 'readwell-save-page'
+const MENU_READ_LINK = 'readwell-read-link'
+const MENU_SAVE_LINK = 'readwell-save-link'
 const MENU_QUIZ_SELECTION = 'readwell-quiz-selection'
 const MENU_SAVE_SELECTION = 'readwell-save-selection'
-const MENU_SAVE_PAGE = 'readwell-save-page'
 
 function registerContextMenus(): void {
   if (!chrome.contextMenus) return
+  const ignoreLastError = () => {
+    void chrome.runtime?.lastError
+  }
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: MENU_QUIZ_SELECTION,
-      title: 'ReadWell: Quiz Selected Text',
-      contexts: ['selection'],
-    })
-    chrome.contextMenus.create({
-      id: MENU_SAVE_SELECTION,
-      title: 'ReadWell: Save Selected Clip',
-      contexts: ['selection'],
-    })
-    chrome.contextMenus.create({
-      id: MENU_SAVE_PAGE,
-      title: 'ReadWell: Save Article to ReadWell',
-      contexts: ['page', 'selection'],
-    })
+    ignoreLastError()
+    chrome.contextMenus.create(
+      {
+        id: MENU_READ_PAGE,
+        title: 'ReadWell: Read Page or PDF in ReadWell',
+        contexts: ['page'],
+      },
+      ignoreLastError,
+    )
+    chrome.contextMenus.create(
+      {
+        id: MENU_SAVE_PAGE,
+        title: 'ReadWell: Save Article or PDF to Shelf',
+        contexts: ['page', 'selection'],
+      },
+      ignoreLastError,
+    )
+    chrome.contextMenus.create(
+      {
+        id: MENU_READ_LINK,
+        title: 'ReadWell: Read Linked Page or PDF',
+        contexts: ['link'],
+      },
+      ignoreLastError,
+    )
+    chrome.contextMenus.create(
+      {
+        id: MENU_SAVE_LINK,
+        title: 'ReadWell: Save Linked Page or PDF',
+        contexts: ['link'],
+      },
+      ignoreLastError,
+    )
+    chrome.contextMenus.create(
+      {
+        id: MENU_QUIZ_SELECTION,
+        title: 'ReadWell: Quiz Selected Text',
+        contexts: ['selection'],
+      },
+      ignoreLastError,
+    )
+    chrome.contextMenus.create(
+      {
+        id: MENU_SAVE_SELECTION,
+        title: 'ReadWell: Save Selected Clip',
+        contexts: ['selection'],
+      },
+      ignoreLastError,
+    )
   })
 }
 
@@ -80,12 +128,15 @@ async function captureActiveTabData(tabId?: number): Promise<PageCaptureData> {
     targetTab = tabs[0]
   }
 
+  const tabUrl = targetTab?.url || ''
   const fallback: PageCaptureData = {
-    url: targetTab?.url || '',
+    url: tabUrl,
     title: targetTab?.title || 'Current Page',
     language: 'en',
     selectedText: '',
     articleText: '',
+    isPdf: looksLikePdfUrl(tabUrl),
+    wordCount: 0,
   }
 
   if (typeof targetTab?.id !== 'number') {
@@ -105,6 +156,9 @@ async function captureActiveTabData(tabId?: number): Promise<PageCaptureData> {
       language: response.data.language || 'en',
       selectedText: response.data.selectedText || '',
       articleText: response.data.articleText || '',
+      isPdf: Boolean(response.data.isPdf || fallback.isPdf),
+      embeddedPdfUrl: response.data.embeddedPdfUrl,
+      wordCount: response.data.wordCount || 0,
     }
   }
 
@@ -129,53 +183,168 @@ function toErrorResult(err: unknown, fallbackMessage: string): RuntimeResult<nev
   }
 }
 
+/**
+ * Pages that cannot host a content script (Chrome's PDF viewer, chrome:// pages,
+ * the Web Store) can't show the in-page toast, so signal the result on the
+ * toolbar icon instead.
+ */
+function flashBadge(tabId: number, kind: 'success' | 'error'): void {
+  const action = chrome.action
+  if (!action?.setBadgeText) return
+  void action.setBadgeBackgroundColor?.({
+    color: kind === 'success' ? '#4F7F52' : '#B3402A',
+    tabId,
+  })
+  void action.setBadgeText({ text: kind === 'success' ? '✓' : '!', tabId })
+  setTimeout(() => {
+    void action.setBadgeText({ text: '', tabId })
+  }, 3500)
+}
+
+async function notifyTab(
+  tabId: number,
+  payload: Extract<RuntimeMessage, { type: 'READWELL_SHOW_TOAST' }>['payload'],
+): Promise<void> {
+  const delivered = await sendMessageToTab<{ ok?: boolean }>(tabId, {
+    type: 'READWELL_SHOW_TOAST',
+    payload,
+  })
+  if (!delivered?.ok) {
+    flashBadge(tabId, payload.variant === 'error' ? 'error' : 'success')
+  }
+}
+
+async function openClipInReadWellApp(
+  clip: SavedClip,
+  appUrlOverride?: string,
+): Promise<{ url: string; handoffId?: string }> {
+  const settings = await loadSettings()
+  const appUrl = appUrlOverride || settings.appUrl
+  let handoffId = clip.handoffId
+
+  if (!handoffId && clip.text?.trim().length >= 30) {
+    const stagedId = await stageClipForApp(settings, clip)
+    if (stagedId) {
+      handoffId = stagedId
+      await prependSavedClip({ ...clip, handoffId: stagedId })
+    }
+  }
+
+  const targetUrl = getImportDeepLink(appUrl, {
+    clipId: handoffId,
+    url: clip.url,
+    text: clip.text,
+    title: clip.title,
+    author: clip.author,
+    preferText: clip.source === 'selection' || clip.source === 'page',
+  })
+
+  if (chrome.tabs?.create) {
+    await chrome.tabs.create({ url: targetUrl })
+  }
+  return { url: targetUrl, handoffId }
+}
+
 async function handleSaveWithFeedback(
-  input: {
-    mode: 'url' | 'selection' | 'page'
-    url?: string
-    title?: string
-    author?: string
-    text?: string
-  },
+  input: SaveArticleInput,
   tabId?: number,
-): Promise<RuntimeResult> {
+  options: { openInApp?: boolean } = {},
+): Promise<RuntimeResult<SaveArticleResult & { openUrl?: string }>> {
   const settings = await loadSettings()
   try {
     const result = await saveArticle(settings, input)
-    await prependSavedClip(result.clip)
+
+    // Stage the full extracted text on the ReadWell server for zero-double-extraction handoff
+    const handoffId = await stageClipForApp(settings, result.clip)
+    const clip: SavedClip = handoffId ? { ...result.clip, handoffId } : result.clip
+    await prependSavedClip(clip)
 
     // Best-effort refresh of cached entitlements without blocking response
     fetchEntitlements(settings)
       .then((snapshot) => saveCachedEntitlements(snapshot))
       .catch(() => {})
 
-    if (typeof tabId === 'number') {
-      await sendMessageToTab(tabId, {
-        type: 'READWELL_SHOW_TOAST',
-        payload: {
-          message: `Saved "${result.clip.title}" to ReadWell.`,
-          variant: 'success',
-          appUrl: settings.appUrl,
-        },
+    let openUrl: string | undefined
+    if (options.openInApp) {
+      const opened = await openClipInReadWellApp(clip, settings.appUrl)
+      openUrl = opened.url
+    } else if (typeof tabId === 'number') {
+      const partial =
+        clip.kind === 'pdf' && clip.truncated
+          ? ` (first ${clip.pagesRead} of ${clip.totalPages} pages. Pro reads up to 150.)`
+          : ''
+      await notifyTab(tabId, {
+        message: `Saved "${clip.title}" to ReadWell.${partial}`,
+        variant: 'success',
+        appUrl: settings.appUrl,
       })
     }
 
-    return { ok: true, data: result }
+    return { ok: true, data: { ...result, clip, openUrl } }
   } catch (err) {
     const errorRes = toErrorResult(err, 'Could not save article to ReadWell.')
     if (typeof tabId === 'number') {
-      await sendMessageToTab(tabId, {
-        type: 'READWELL_SHOW_TOAST',
-        payload: {
-          message: errorRes.error || 'Could not save article to ReadWell.',
-          variant: 'error',
-          upgrade: errorRes.upgrade,
-          appUrl: settings.appUrl,
-        },
+      await notifyTab(tabId, {
+        message: errorRes.error || 'Could not save article to ReadWell.',
+        variant: 'error',
+        upgrade: errorRes.upgrade,
+        appUrl: settings.appUrl,
       })
     }
     return errorRes
   }
+}
+
+async function captureAndHandleActiveTab(options: { openInApp: boolean }): Promise<void> {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
+  const tab = tabs[0]
+  if (typeof tab?.id !== 'number') return
+  const captured = await captureActiveTabData(tab.id)
+  const targetUrl = captured.isPdf
+    ? captured.url || tab.url || ''
+    : captured.embeddedPdfUrl && !captured.articleText
+      ? captured.embeddedPdfUrl
+      : captured.url || tab.url || ''
+
+  await handleSaveWithFeedback(
+    {
+      mode: 'page',
+      url: targetUrl,
+      title: captured.title || tab.title || '',
+      author: captured.author,
+      text: captured.articleText,
+    },
+    tab.id,
+    options,
+  )
+}
+
+async function quizActiveTabOrSelection(): Promise<void> {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
+  const tab = tabs[0]
+  if (typeof tab?.id !== 'number') return
+  const captured = await captureActiveTabData(tab.id)
+  const candidate =
+    captured.selectedText.trim().length >= 50
+      ? captured.selectedText.trim()
+      : captured.articleText.trim().slice(0, 6000)
+
+  if (candidate.length < 50) {
+    await notifyTab(tab.id, {
+      message: 'Select at least 50 characters on a webpage to launch a ReadWell quiz.',
+      variant: 'info',
+    })
+    return
+  }
+  await sendMessageToTab(tab.id, {
+    type: 'READWELL_TRIGGER_QUIZ',
+    payload: {
+      segmentText: candidate,
+      bookTitle: captured.title || tab.title || documentTitleFallback(tab.url),
+      author: captured.author,
+      language: captured.language,
+    },
+  })
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime) {
@@ -183,9 +352,41 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     registerContextMenus()
   })
 
+  chrome.commands?.onCommand?.addListener((command) => {
+    if (command === 'read-in-app') void captureAndHandleActiveTab({ openInApp: true })
+    else if (command === 'save-page') void captureAndHandleActiveTab({ openInApp: false })
+    else if (command === 'quiz-selection') void quizActiveTabOrSelection()
+  })
+
   if (chrome.contextMenus) {
     chrome.contextMenus.onClicked.addListener((info, tab) => {
       const tabId = tab?.id
+
+      if (info.menuItemId === MENU_READ_LINK) {
+        void handleSaveWithFeedback(
+          {
+            mode: 'url',
+            url: info.linkUrl || '',
+            title: info.selectionText || undefined,
+          },
+          tabId,
+          { openInApp: true },
+        )
+        return
+      }
+
+      if (info.menuItemId === MENU_SAVE_LINK) {
+        void handleSaveWithFeedback(
+          {
+            mode: 'url',
+            url: info.linkUrl || '',
+            title: info.selectionText || undefined,
+          },
+          tabId,
+        )
+        return
+      }
+
       if (info.menuItemId === MENU_QUIZ_SELECTION && typeof tabId === 'number') {
         void sendMessageToTab(tabId, {
           type: 'READWELL_TRIGGER_QUIZ',
@@ -211,7 +412,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         return
       }
 
-      if (info.menuItemId === MENU_SAVE_PAGE) {
+      if (info.menuItemId === MENU_READ_PAGE || info.menuItemId === MENU_SAVE_PAGE) {
+        const openInApp = info.menuItemId === MENU_READ_PAGE
         void (async () => {
           const captured = await captureActiveTabData(tabId)
           await handleSaveWithFeedback(
@@ -223,6 +425,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
               text: captured.articleText,
             },
             tabId,
+            { openInApp },
           )
         })()
       }
@@ -286,6 +489,113 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       return true
     }
 
+    if (message.type === 'READWELL_READ_CURRENT_TAB') {
+      void (async () => {
+        const result = await handleSaveWithFeedback(
+          message.payload,
+          message.tabId ?? sender.tab?.id,
+          { openInApp: true },
+        )
+        sendResponse(result)
+      })()
+      return true
+    }
+
+    if (message.type === 'READWELL_OPEN_CLIP') {
+      void (async () => {
+        try {
+          const opened = await openClipInReadWellApp(message.payload.clip)
+          sendResponse({ ok: true, data: opened } satisfies RuntimeResult)
+        } catch (err) {
+          sendResponse(toErrorResult(err, 'Unable to open clip in ReadWell.'))
+        }
+      })()
+      return true
+    }
+
+    if (message.type === 'READWELL_TRIGGER_QUIZ') {
+      void (async () => {
+        try {
+          let targetTabId = message.tabId ?? sender.tab?.id
+          if (typeof targetTabId !== 'number') {
+            const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
+            targetTabId = tabs[0]?.id
+          }
+          if (typeof targetTabId !== 'number') {
+            sendResponse({
+              ok: false,
+              code: 'NO_ACTIVE_TAB',
+              error: 'No active webpage tab found.',
+            } satisfies RuntimeResult)
+            return
+          }
+          const delivered = await sendMessageToTab<{ ok?: boolean; error?: string }>(
+            targetTabId,
+            { type: 'READWELL_TRIGGER_QUIZ', payload: message.payload },
+          )
+          if (!delivered?.ok) {
+            sendResponse({
+              ok: false,
+              code: 'CONTENT_SCRIPT_UNAVAILABLE',
+              error:
+                delivered?.error ||
+                'Inline quiz overlay cannot run on this browser page (such as Chrome PDF viewer or browser settings). Click "Read in ReadWell" to read & quiz inside the app.',
+            } satisfies RuntimeResult)
+            return
+          }
+          sendResponse({ ok: true } satisfies RuntimeResult)
+        } catch (err) {
+          sendResponse(toErrorResult(err, 'Unable to start inline quiz.'))
+        }
+      })()
+      return true
+    }
+
+    if (message.type === 'READWELL_SYNC_SESSION') {
+      void (async () => {
+        try {
+          const settings = await loadSettings()
+          const appOrigin = new URL(settings.appUrl).origin
+          const senderUrl = sender.tab?.url || sender.url || ''
+          let senderOrigin = ''
+          try {
+            senderOrigin = new URL(senderUrl).origin
+          } catch {
+            senderOrigin = ''
+          }
+          if (!senderOrigin || senderOrigin !== appOrigin) {
+            sendResponse({
+              ok: false,
+              status: 403,
+              code: 'ORIGIN_MISMATCH',
+              error: 'Session sync is only permitted from the configured ReadWell web app.',
+            } satisfies RuntimeResult)
+            return
+          }
+
+          const token = typeof message.payload?.authToken === 'string'
+            ? message.payload.authToken.trim()
+            : ''
+          const userLabel = typeof message.payload?.userLabel === 'string'
+            ? message.payload.userLabel.trim()
+            : ''
+
+          const updated = token
+            ? await saveSettings({ authToken: token, userLabel })
+            : await clearAuthSession()
+
+          fetchEntitlements(updated)
+            .then((snapshot) => saveCachedEntitlements(snapshot))
+            .catch(() => {})
+
+          sendResponse({ ok: true, data: { synced: Boolean(token) } } satisfies RuntimeResult)
+        } catch (err) {
+          sendResponse(toErrorResult(err, 'Unable to sync ReadWell session.'))
+        }
+      })()
+      return true
+    }
+
     if (message.type === 'READWELL_GET_PAGE_CONTENT') {
       void (async () => {
         try {
@@ -301,6 +611,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     if (message.type === 'READWELL_OPEN_APP_URL') {
       void (async () => {
         try {
+          if (message.clip) {
+            const opened = await openClipInReadWellApp(message.clip)
+            sendResponse({ ok: true, data: opened } satisfies RuntimeResult)
+            return
+          }
           const settings = await loadSettings()
           const rawUrl = (message as { url?: unknown }).url
           let candidateUrl: string

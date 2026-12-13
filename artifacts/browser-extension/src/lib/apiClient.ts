@@ -1,4 +1,5 @@
 import { DEFAULT_APP_URL, normalizeHttpUrl } from './storage.ts'
+import { looksLikePdfUrl } from './extract.ts'
 import type {
   EntitlementSnapshot,
   ExtensionSettings,
@@ -56,6 +57,89 @@ export function getBillingUpgradeUrl(appUrl: string): string {
 export function getImportAppUrl(appUrl: string): string {
   const base = normalizeHttpUrl(appUrl, DEFAULT_APP_URL)
   return `${base}/import`
+}
+
+export const MAX_PDF_UPLOAD_BYTES = 20 * 1024 * 1024
+const MAX_DEEP_LINK_TEXT_CHARS = 6000
+
+export interface ImportDeepLinkInput {
+  clipId?: string
+  url?: string
+  text?: string
+  title?: string
+  author?: string
+  preferText?: boolean
+}
+
+/**
+ * Builds a link into the ReadWell app's Import screen.
+ *
+ * When a staged server `clipId` is available, passes `?clipId=` so the app loads
+ * the complete extracted text (articles, paywalled pages, login-gated PDFs) with
+ * zero double-extraction and zero URL-length truncation. Otherwise falls back to
+ * `?url=` (public HTTP/S) or capped `?text=` (private pages / selections).
+ */
+export function getImportDeepLink(appUrl: string, input: ImportDeepLinkInput = {}): string {
+  const base = getImportAppUrl(appUrl)
+  const params = new URLSearchParams()
+  const clipId = input.clipId?.trim()
+  if (clipId) {
+    params.set('clipId', clipId)
+    return `${base}?${params.toString()}`
+  }
+
+  const url = input.url?.trim()
+  const text = input.text?.trim()
+  if (!input.preferText && url && isPublicHttpUrl(url)) {
+    params.set('url', url)
+  } else if (text) {
+    params.set('text', text.slice(0, MAX_DEEP_LINK_TEXT_CHARS))
+  } else if (url && isPublicHttpUrl(url)) {
+    params.set('url', url)
+  }
+  if (params.size === 0) return base
+  if (input.title?.trim()) params.set('title', input.title.trim().slice(0, 200))
+  if (input.author?.trim()) params.set('author', input.author.trim().slice(0, 120))
+  return `${base}?${params.toString()}`
+}
+
+/**
+ * Best-effort stages an extracted clip on the ReadWell API server so clicking
+ * "Read in ReadWell" hands off the complete text (up to 250k chars) directly
+ * into the ReadWell app without re-fetching or double-counting extract quota.
+ */
+export async function stageClipForApp(
+  settings: ExtensionSettings,
+  clip: SavedClip,
+  fetchImpl: FetchLike = fetch,
+): Promise<string | null> {
+  const trimmed = clip.text?.trim() || ''
+  if (trimmed.length < 30) return null
+
+  try {
+    const response = await fetchImpl(`${settings.apiUrl}/api/clips`, {
+      method: 'POST',
+      headers: buildIdentityHeaders(settings),
+      body: JSON.stringify({
+        title: clip.title,
+        author: clip.author,
+        url: clip.url || undefined,
+        text: trimmed,
+        kind: clip.kind === 'pdf' ? 'pdf' : clip.source === 'selection' ? 'selection' : 'article',
+        totalPages: clip.totalPages,
+        pagesRead: clip.pagesRead,
+        truncated: clip.truncated,
+      }),
+    })
+    if (!response.ok) return null
+    const body = await readJsonSafe(response)
+    if (body && typeof body === 'object' && typeof (body as Record<string, unknown>).id === 'string') {
+      return (body as Record<string, unknown>).id as string
+    }
+    return null
+  } catch {
+    return null
+  }
 }
 
 export function getUpgradeCopy(upgrade: UpgradeRequiredPayload): {
@@ -360,6 +444,98 @@ function buildClipId(): string {
   return `clip_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
 }
 
+/**
+ * Fallback for PDFs the ReadWell server cannot fetch itself (behind a login,
+ * intranet, cookie-gated). The browser can, because it carries the reader's
+ * cookies, so download the bytes here and upload them to /api/extract-text.
+ *
+ * Returns null when the URL turns out not to be a PDF (caller keeps its
+ * original error).
+ */
+async function savePdfViaUpload(
+  settings: ExtensionSettings,
+  input: SaveArticleInput,
+  targetUrl: string,
+  fetchImpl: FetchLike,
+): Promise<SaveArticleResult | null> {
+  let pdfResponse: Response
+  try {
+    pdfResponse = await fetchImpl(targetUrl, { credentials: 'include', redirect: 'follow' })
+  } catch {
+    return null
+  }
+  if (!pdfResponse.ok) return null
+
+  const declared = Number(pdfResponse.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > MAX_PDF_UPLOAD_BYTES) {
+    throw new ApiRequestError(
+      'This PDF is larger than the 20 MB import limit.',
+      413,
+      'CONTENT_TOO_LARGE',
+    )
+  }
+  const bytes = new Uint8Array(await pdfResponse.arrayBuffer())
+  if (bytes.byteLength > MAX_PDF_UPLOAD_BYTES) {
+    throw new ApiRequestError(
+      'This PDF is larger than the 20 MB import limit.',
+      413,
+      'CONTENT_TOO_LARGE',
+    )
+  }
+  // Magic number check: a login page served with a .pdf URL must not be uploaded.
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024))
+  if (!head.includes('%PDF-')) return null
+
+  let fileName = 'document.pdf'
+  try {
+    const last = decodeURIComponent(new URL(targetUrl).pathname.split('/').pop() || '')
+    if (last) fileName = /\.pdf$/i.test(last) ? last : `${last}.pdf`
+  } catch {
+    // keep default
+  }
+
+  const form = new FormData()
+  form.append('file', new Blob([bytes], { type: 'application/pdf' }), fileName)
+  const headers = buildIdentityHeaders(settings)
+  // The browser must set the multipart boundary itself.
+  delete headers['Content-Type']
+
+  const response = await fetchImpl(`${settings.apiUrl}/api/extract-text`, {
+    method: 'POST',
+    headers,
+    body: form,
+  })
+  const body = await readJsonSafe(response)
+  if (!response.ok) {
+    throwFromResponse(response.status, body, 'Could not read this PDF.')
+  }
+  const record = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const text = typeof record.text === 'string' ? record.text.trim() : ''
+  if (!text) {
+    throw new ApiRequestError('Could not extract readable text from this PDF.', 422, 'EXTRACTION_EMPTY')
+  }
+
+  // extract-text does not touch the extension quota, so record the save now.
+  await recordCapturedExtensionSave(settings, fetchImpl)
+
+  const clip: SavedClip = {
+    id: buildClipId(),
+    title:
+      input.title?.trim() ||
+      (typeof record.suggestedTitle === 'string' && record.suggestedTitle.trim()) ||
+      fileName,
+    author: input.author?.trim() || undefined,
+    url: targetUrl,
+    text,
+    textPreview: makeTextPreview(text),
+    wordCount: countWords(text),
+    savedAt: new Date().toISOString(),
+    source: 'url',
+    kind: 'pdf',
+  }
+  return { clip, quotaPath: 'extension-save' }
+}
+
 export async function saveArticle(
   settings: ExtensionSettings,
   input: SaveArticleInput,
@@ -388,10 +564,15 @@ export async function saveArticle(
       const body = await readJsonSafe(response)
       if (response.ok) {
         const record = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
-        const extractedText =
-          typeof record.text === 'string' && record.text.trim()
-            ? record.text.trim()
-            : capturedText
+        const serverText = typeof record.text === 'string' ? record.text.trim() : ''
+        // For paywalled articles or client-rendered SPAs, the server often sees only a
+        // short teaser while the logged-in browser DOM has the complete article. Prefer
+        // the browser-extracted text when it is substantially richer (non-PDF only).
+        const preferBrowserDom =
+          record.kind !== 'pdf' &&
+          capturedText.length >= 400 &&
+          capturedText.length > serverText.length * 1.5
+        const extractedText = preferBrowserDom ? capturedText : serverText || capturedText
         const clip: SavedClip = {
           id: buildClipId(),
           title:
@@ -406,12 +587,21 @@ export async function saveArticle(
             (typeof record.sourceUrl === 'string' && record.sourceUrl.trim()) || targetUrl,
           text: extractedText,
           textPreview: makeTextPreview(extractedText || input.title || targetUrl),
-          wordCount:
-            typeof record.wordCount === 'number'
+          wordCount: preferBrowserDom
+            ? countWords(extractedText)
+            : typeof record.wordCount === 'number'
               ? record.wordCount
               : countWords(extractedText),
           savedAt: new Date().toISOString(),
-          source: 'url',
+          source: preferBrowserDom ? 'page' : 'url',
+          ...(record.kind === 'pdf'
+            ? {
+                kind: 'pdf' as const,
+                pagesRead: typeof record.pagesRead === 'number' ? record.pagesRead : undefined,
+                totalPages: typeof record.totalPages === 'number' ? record.totalPages : undefined,
+                truncated: record.truncated === true,
+              }
+            : {}),
         }
         return { clip, quotaPath: 'extract-url' }
       }
@@ -419,6 +609,14 @@ export async function saveArticle(
       // Never fall back to Path B if Path A returned 402 UPGRADE_REQUIRED
       if (response.status === 402) {
         throwFromResponse(response.status, body, 'Monthly extension save limit reached.')
+      }
+
+      // Path C: PDFs the server can't reach (login-gated) are fetched by the browser instead.
+      const failureCode =
+        body && typeof body === 'object' ? (body as Record<string, unknown>).code : undefined
+      if (looksLikePdfUrl(targetUrl) || failureCode === 'INVALID_PDF') {
+        const viaUpload = await savePdfViaUpload(settings, input, targetUrl, fetchImpl)
+        if (viaUpload) return viaUpload
       }
 
       // Non-402 failure from /api/extract-url: fall back to Path B only if captured text is available
@@ -438,6 +636,12 @@ export async function saveArticle(
         )
       }
     }
+  }
+
+  // Path C (private/intranet/localhost PDF): browser fetches with cookies and uploads.
+  if (!shouldTryUrlExtract && input.mode !== 'selection' && looksLikePdfUrl(targetUrl)) {
+    const viaUpload = await savePdfViaUpload(settings, input, targetUrl, fetchImpl)
+    if (viaUpload) return viaUpload
   }
 
   // Path B: Captured DOM / selected text save -> record usage via /api/billing/usage/extension-save

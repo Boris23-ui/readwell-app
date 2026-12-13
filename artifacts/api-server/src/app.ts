@@ -36,6 +36,7 @@ app.use(
 app.use(cors());
 app.use(
   express.json({
+    limit: "1mb",
     verify: (req, _res, buf) => {
       (req as express.Request).rawBody = buf;
     },

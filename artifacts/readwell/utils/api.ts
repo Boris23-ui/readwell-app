@@ -361,6 +361,45 @@ export interface ExtractUrlResult {
   text: string;
   wordCount: number;
   sourceUrl: string;
+  kind?: 'article' | 'pdf';
+  totalPages?: number;
+  pagesRead?: number;
+  truncated?: boolean;
+}
+
+export interface StagedWebClip {
+  id: string;
+  title: string;
+  author: string | null;
+  url: string | null;
+  text: string;
+  kind: 'article' | 'pdf' | 'selection' | 'page';
+  language: string;
+  wordCount: number;
+  totalPages?: number;
+  pagesRead?: number;
+  truncated?: boolean;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export async function fetchStagedClip(clipId: string): Promise<StagedWebClip> {
+  let response: Response;
+  try {
+    response = await fetch(`${getBaseUrl()}/api/clips/${encodeURIComponent(clipId)}`, {
+      method: 'GET',
+      headers: await getAuthHeaders(),
+    });
+  } catch {
+    throw new ApiRequestError(
+      'Unable to reach the ReadWell clip service. Check your connection and try again.',
+      { status: 0, code: 'NETWORK_ERROR' },
+    );
+  }
+  if (!response.ok) {
+    throw await buildApiError(response, 'This browser clip could not be found or has expired.');
+  }
+  return response.json();
 }
 
 export async function extractUrlArticle(url: string): Promise<ExtractUrlResult> {

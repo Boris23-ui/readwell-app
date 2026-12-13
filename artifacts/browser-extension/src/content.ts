@@ -1,4 +1,5 @@
 import { createReadWellOverlay } from './content/drawer.ts'
+import { extractArticle, findEmbeddedPdfUrl, looksLikePdfUrl } from './lib/extract.ts'
 import {
   ApiRequestError,
   evaluateReflection,
@@ -20,28 +21,73 @@ import type {
 
 export function extractPageMetadata(): PageCaptureData {
   const selection = window.getSelection()?.toString().trim() || ''
-  const authorMeta =
-    document.querySelector('meta[name="author"]')?.getAttribute('content') ||
-    document.querySelector('meta[property="article:author"]')?.getAttribute('content') ||
-    undefined
+  const isPdfViewer =
+    document.contentType === 'application/pdf' || looksLikePdfUrl(window.location.href)
 
-  const articleNode =
-    document.querySelector('article') ||
-    document.querySelector('main') ||
-    document.body
-  const rawText = (articleNode?.textContent || '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 24000)
+  let article: ReturnType<typeof extractArticle> | null = null
+  let embeddedPdfUrl: string | undefined
+  if (!isPdfViewer) {
+    try {
+      article = extractArticle(document, window.location.href)
+      embeddedPdfUrl = findEmbeddedPdfUrl(document, window.location.href)
+    } catch {
+      // A hostile/odd DOM must never break selection quizzes or saving.
+      article = null
+    }
+  }
 
   return {
     url: window.location.href,
-    title: document.title || window.location.hostname || 'Web Reading',
-    author: authorMeta?.trim() || undefined,
-    language: document.documentElement.lang || 'en',
+    title: article?.title || document.title || window.location.hostname || 'Web Reading',
+    author: article?.author,
+    language: article?.language || document.documentElement.lang || 'en',
     selectedText: selection,
-    articleText: rawText,
+    articleText: article?.text || '',
+    isPdf: isPdfViewer,
+    embeddedPdfUrl,
+    wordCount: article?.wordCount || 0,
   }
+}
+
+/**
+ * Reads a Supabase auth session from localStorage when running on the ReadWell
+ * web app origin only. Never called on third-party sites.
+ */
+export function extractSupabaseWebSession(
+  storage: Pick<Storage, 'length' | 'key' | 'getItem'>,
+): { authToken: string; userLabel: string } | null {
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i)
+      if (!key || !/^sb-[a-z0-9_-]+-auth-token$/i.test(key)) continue
+      const raw = storage.getItem(key)
+      if (!raw) continue
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const session =
+        parsed.currentSession && typeof parsed.currentSession === 'object'
+          ? (parsed.currentSession as Record<string, unknown>)
+          : parsed
+      const token = typeof session.access_token === 'string' ? session.access_token.trim() : ''
+      if (!token) continue
+      const user =
+        session.user && typeof session.user === 'object'
+          ? (session.user as Record<string, unknown>)
+          : null
+      const meta =
+        user?.user_metadata && typeof user.user_metadata === 'object'
+          ? (user.user_metadata as Record<string, unknown>)
+          : null
+      const userLabel =
+        (typeof meta?.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta?.name === 'string' && meta.name.trim()) ||
+        (typeof user?.email === 'string' && user.email.trim()) ||
+        'Signed-in Reader'
+      return { authToken: token, userLabel }
+    }
+  } catch {
+    // Ignore malformed or restricted storage
+  }
+  return null
 }
 
 function hasChromeRuntime(): boolean {
@@ -379,12 +425,47 @@ export function initReadWellContentScript() {
     chrome.runtime.onMessage.addListener(onRuntimeMessage)
   }
 
+  // Strictly origin-locked automatic account sync when visiting the ReadWell Web App
+  let lastSyncedToken: string | null = null
+  const trySyncReadWellAppSession = async () => {
+    if (!hasChromeRuntime()) return
+    try {
+      const settings = await loadSettings()
+      const appOrigin = new URL(settings.appUrl).origin
+      if (window.location.origin !== appOrigin) return
+      const session = extractSupabaseWebSession(window.localStorage)
+      const nextToken = session?.authToken || ''
+      if (nextToken === lastSyncedToken) return
+      if (!nextToken && !settings.authToken) return
+      lastSyncedToken = nextToken
+      await sendViaRuntime({
+        type: 'READWELL_SYNC_SESSION',
+        payload: {
+          authToken: nextToken,
+          userLabel: session?.userLabel || '',
+        },
+      })
+    } catch {
+      // Never disturb page execution
+    }
+  }
+
+  const onStorageSync = () => {
+    void trySyncReadWellAppSession()
+  }
+
+  if (hasChromeRuntime()) {
+    void trySyncReadWellAppSession()
+    window.addEventListener('storage', onStorageSync)
+  }
+
   return {
     overlay,
     runQuizForText,
     runSaveSelection,
     destroy: () => {
       document.removeEventListener('mouseup', onMouseUp)
+      window.removeEventListener('storage', onStorageSync)
       if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
         chrome.runtime.onMessage.removeListener(onRuntimeMessage)
       }

@@ -33,7 +33,7 @@
           <a href="#features" class="nav-link">Features</a>
           <a href="#how-it-works" class="nav-link">How it works</a>
           <a href="#showcase" class="nav-link">App</a>
-          <a href="#testimonials" class="nav-link">Testimonials</a>
+          <a href="#extension" class="nav-link">Extension</a>
           <a href="#pricing" class="nav-link">Pricing</a>
         </div>
         <div class="nav-actions">
@@ -54,7 +54,7 @@
         <a href="#features" class="mobile-nav-link">Features</a>
         <a href="#how-it-works" class="mobile-nav-link">How it works</a>
         <a href="#showcase" class="mobile-nav-link">App preview</a>
-        <a href="#testimonials" class="mobile-nav-link">Testimonials</a>
+        <a href="#extension" class="mobile-nav-link">Browser Extension</a>
         <a href="#pricing" class="mobile-nav-link">Pricing</a>
         <div class="mobile-nav-divider"></div>
         <a href="http://localhost:8081/login" class="btn btn-ghost btn-full" id="btn-login-mobile" data-app-path="/login">Log in</a>
@@ -273,8 +273,9 @@
             <div class="feature-icon feature-icon-slate">
               <img src="/icon-dashboard.jpg" alt="Chrome Browser Extension" class="feature-icon-img" width="60" height="60" loading="lazy" />
             </div>
-            <h3 class="feature-title">Chrome Browser Extension</h3>
-            <p class="feature-desc">Save any webpage to ReadWell in one click or open the inline Quiz Me drawer right inside your browser to test comprehension immediately.</p>
+            <h3 class="feature-title">Browser Extension</h3>
+            <p class="feature-desc">Send any web article, PDF, or right-clicked link into ReadWell in one click — or open the inline Quiz Me drawer right inside your browser.</p>
+            <a href="#extension" class="feature-inline-link">Download plugin &rarr;</a>
           </div>
         </div>
       </div>
@@ -674,6 +675,268 @@
       </div>
     </section>
 
+    <!-- Browser Extension Download Section -->
+    <section class="extension-section" id="extension">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Browser Plugin • Chrome, Edge, Brave &amp; Arc</span>
+          <h2 class="section-title">Read web articles &amp; PDFs <em>through ReadWell</em></h2>
+          <p class="section-subtitle">
+            Turn any blog post, research PDF, paywalled essay, or right-clicked link into a focused ReadWell session — or quiz yourself inline before closing the tab.
+          </p>
+        </div>
+
+        <div class="ext-grid">
+          <!-- Left: Download Card + Capabilities -->
+          <div class="ext-download-panel">
+            <div class="ext-download-card">
+              <div class="ext-card-top">
+                <div class="ext-badge-row" aria-label="Supported Chromium browsers">
+                  <span class="ext-browser-chip" data-browser="chrome">Chrome</span>
+                  <span class="ext-browser-chip" data-browser="edge">Edge</span>
+                  <span class="ext-browser-chip" data-browser="brave">Brave</span>
+                  <span class="ext-browser-chip" data-browser="arc">Arc</span>
+                  <span class="ext-browser-chip" data-browser="opera">Opera</span>
+                </div>
+                <span class="ext-mv3-pill">Manifest V3</span>
+              </div>
+
+              <h3 class="ext-card-heading">Download ReadWell for Desktop Browsers</h3>
+              <p class="ext-card-copy">
+                Direct verified package — includes clean article extraction, PDF &amp; arXiv reader support, instant app handoff, inline quizzes, and automatic account sync.
+              </p>
+
+              <div class="ext-cta-group">
+                <a
+                  href="/downloads/readwell-extension.zip"
+                  download="readwell-extension.zip"
+                  class="btn btn-primary btn-lg btn-shimmer ext-download-btn"
+                  id="btn-download-extension"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>Download Extension (.zip)</span>
+                </a>
+                <a href="#ext-install-steps" class="btn btn-ghost btn-lg" id="btn-extension-guide">
+                  60-second setup
+                </a>
+              </div>
+
+              <div class="ext-release-meta" id="ext-release-meta" aria-live="polite">
+                <span class="ext-meta-item" id="ext-meta-version">v1.1.0</span>
+                <span class="ext-meta-dot" aria-hidden="true">•</span>
+                <span class="ext-meta-item" id="ext-meta-size">~98 KB</span>
+                <span class="ext-meta-dot" aria-hidden="true">•</span>
+                <span class="ext-meta-item" id="ext-meta-files">14 files</span>
+                <button
+                  type="button"
+                  class="ext-checksum-toggle"
+                  id="ext-checksum-toggle"
+                  aria-expanded="false"
+                  aria-controls="ext-checksum-drawer"
+                >
+                  Verify SHA-256
+                </button>
+              </div>
+
+              <div class="ext-checksum-drawer" id="ext-checksum-drawer" hidden>
+                <span class="ext-checksum-label">SHA-256</span>
+                <code class="ext-checksum-code" id="ext-meta-sha256">Loading checksum…</code>
+                <button type="button" class="ext-copy-btn" id="ext-copy-sha256" aria-label="Copy SHA-256 checksum">
+                  Copy
+                </button>
+              </div>
+            </div>
+
+            <div class="ext-capabilities">
+              <div class="ext-cap-item">
+                <span class="ext-cap-icon" aria-hidden="true">📄</span>
+                <div>
+                  <strong>Web Articles &amp; Logged-in Essays</strong>
+                  <p>Readability scoring strips ads, menus, and popups — and preserves full prose even on subscriber pages.</p>
+                </div>
+              </div>
+              <div class="ext-cap-item">
+                <span class="ext-cap-icon" aria-hidden="true">📑</span>
+                <div>
+                  <strong>Direct, arXiv &amp; Embedded PDFs</strong>
+                  <p>Detects open PDF tabs, arXiv papers, embedded LMS viewers, and login-gated PDFs automatically.</p>
+                </div>
+              </div>
+              <div class="ext-cap-item">
+                <span class="ext-cap-icon" aria-hidden="true">⚡</span>
+                <div>
+                  <strong>One-Click Read in ReadWell</strong>
+                  <p>Transfers the complete extracted text straight to your ReadWell reader with zero double-fetching.</p>
+                </div>
+              </div>
+              <div class="ext-cap-item">
+                <span class="ext-cap-icon" aria-hidden="true">✨</span>
+                <div>
+                  <strong>Inline Quiz Me &amp; Shortcuts</strong>
+                  <p>Highlight any passage for an instant comprehension quiz, or use <kbd>Alt+Shift+R</kbd>, <kbd>S</kbd>, and <kbd>Q</kbd>.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Interactive Browser Plugin Preview -->
+          <div class="ext-preview-panel">
+            <div class="ext-preview-tabs" role="tablist" aria-label="Extension workflow preview">
+              <button type="button" class="ext-tab-btn active" role="tab" aria-selected="true" data-ext-tab="article">
+                Web Article
+              </button>
+              <button type="button" class="ext-tab-btn" role="tab" aria-selected="false" data-ext-tab="pdf">
+                PDF Paper
+              </button>
+              <button type="button" class="ext-tab-btn" role="tab" aria-selected="false" data-ext-tab="quiz">
+                Highlight Quiz
+              </button>
+            </div>
+
+            <div class="ext-browser-window" id="ext-browser-window">
+              <div class="ext-browser-chrome">
+                <div class="ext-window-dots" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+                <div class="ext-address-bar" id="ext-preview-url">
+                  https://paulgraham.com/read.html
+                </div>
+                <div class="ext-toolbar-icon" title="ReadWell Extension Pinned">
+                  <img src="/logo.jpg" alt="ReadWell icon" width="20" height="20" />
+                </div>
+              </div>
+
+              <!-- Preview Pane 1: Web Article -->
+              <div class="ext-preview-stage active" data-ext-pane="article">
+                <div class="ext-mock-page">
+                  <span class="ext-mock-kicker">ESSAY • PAUL GRAHAM</span>
+                  <h4 class="ext-mock-h">The Need to Read</h4>
+                  <p>Good writing is almost always about improving the ideas themselves. When you read actively and pause to test your understanding, essays stop passing through you like water…</p>
+                  <p class="ext-mock-muted">ReadWell strips navigation chrome, sidebars, and cookie banners automatically.</p>
+                </div>
+                <div class="ext-mock-popup">
+                  <div class="ext-popup-head">
+                    <span class="ext-popup-brand">ReadWell</span>
+                    <span class="ext-popup-tier">Free</span>
+                  </div>
+                  <div class="ext-popup-tab">
+                    <div class="ext-popup-tab-top">
+                      <strong>The Need to Read</strong>
+                      <span class="ext-pill ext-pill-article">Article · 6 min</span>
+                    </div>
+                    <span class="ext-popup-url">paulgraham.com/read.html</span>
+                  </div>
+                  <div class="ext-popup-primary">Read in ReadWell</div>
+                  <div class="ext-popup-row">
+                    <span class="ext-popup-sec">Save Current Tab</span>
+                    <span class="ext-popup-honey">Quiz This Page</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Preview Pane 2: PDF Paper -->
+              <div class="ext-preview-stage" data-ext-pane="pdf" hidden>
+                <div class="ext-mock-page ext-mock-pdf-viewer">
+                  <div class="ext-pdf-bar">
+                    <span>1706.03762.pdf</span>
+                    <span>1 / 15</span>
+                  </div>
+                  <div class="ext-pdf-sheet">
+                    <h5>Attention Is All You Need</h5>
+                    <p class="ext-pdf-authors">Ashish Vaswani, Noam Shazeer, Niki Parmar…</p>
+                    <p>The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder.</p>
+                  </div>
+                </div>
+                <div class="ext-mock-popup">
+                  <div class="ext-popup-head">
+                    <span class="ext-popup-brand">ReadWell</span>
+                    <span class="ext-popup-tier ext-popup-tier-pro">Pro</span>
+                  </div>
+                  <div class="ext-popup-tab">
+                    <div class="ext-popup-tab-top">
+                      <strong>Attention Is All You Need</strong>
+                      <span class="ext-pill ext-pill-pdf">PDF</span>
+                    </div>
+                    <span class="ext-popup-url">arxiv.org/pdf/1706.03762</span>
+                  </div>
+                  <div class="ext-popup-primary">Read PDF in ReadWell</div>
+                  <div class="ext-popup-note">Extracts paragraphs &amp; metadata — works on public &amp; login-gated PDFs.</div>
+                </div>
+              </div>
+
+              <!-- Preview Pane 3: Highlight Quiz -->
+              <div class="ext-preview-stage" data-ext-pane="quiz" hidden>
+                <div class="ext-mock-page">
+                  <span class="ext-mock-kicker">COGNITIVE SCIENCE</span>
+                  <h4 class="ext-mock-h">Why Retrieval Beats Rereading</h4>
+                  <p>
+                    <mark class="ext-highlight">Students who paused after every section to answer short comprehension questions retained 50% more a week later than peers who reread the passage twice.</mark>
+                  </p>
+                  <div class="ext-floating-tooltip">
+                    <span class="ext-tt-btn ext-tt-primary">✨ Quiz Me</span>
+                    <span class="ext-tt-btn">Save Clip</span>
+                  </div>
+                </div>
+                <div class="ext-mock-drawer">
+                  <div class="ext-drawer-kicker">INLINE QUIZ • EVIDENCE-QUOTED</div>
+                  <p class="ext-drawer-q">What drove the 50% higher one-week retention?</p>
+                  <button type="button" class="ext-quiz-opt" data-ext-answer="wrong">
+                    Rereading the exact text twice in a row
+                  </button>
+                  <button type="button" class="ext-quiz-opt" data-ext-answer="correct">
+                    Pausing to answer comprehension questions
+                  </button>
+                  <div class="ext-drawer-feedback" id="ext-quiz-feedback" aria-live="polite">
+                    Click an option to test the inline quiz drawer!
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3-Step Visual Install Guide -->
+        <div class="ext-install-card" id="ext-install-steps">
+          <div class="ext-install-header">
+            <div>
+              <h3 class="ext-install-title">Install in 60 seconds — works on Chrome, Edge, Brave &amp; Arc</h3>
+              <p class="ext-install-sub" id="ext-browser-detected-note">
+                Unpacked installation takes three quick steps and stays updated with your ReadWell account.
+              </p>
+            </div>
+            <div class="ext-browser-url-box">
+              <code id="ext-browser-url">chrome://extensions</code>
+              <button type="button" class="ext-copy-btn" id="ext-copy-url">
+                Copy URL
+              </button>
+            </div>
+          </div>
+
+          <ol class="ext-steps-grid">
+            <li class="ext-step">
+              <span class="ext-step-num">1</span>
+              <h4>Download &amp; Unzip</h4>
+              <p>Click <strong>Download Extension (.zip)</strong> above and extract <code>readwell-extension.zip</code> to a permanent folder (like <code>Documents/ReadWell</code>).</p>
+            </li>
+            <li class="ext-step">
+              <span class="ext-step-num">2</span>
+              <h4>Enable Developer Mode</h4>
+              <p>Open <code class="ext-inline-browser-url">chrome://extensions</code> in a new tab and flip the <strong>Developer mode</strong> toggle ON in the top-right corner.</p>
+            </li>
+            <li class="ext-step">
+              <span class="ext-step-num">3</span>
+              <h4>Load Unpacked &amp; Pin</h4>
+              <p>Click <strong>Load unpacked</strong>, select the extracted folder (containing <code>manifest.json</code>), and pin ReadWell to your toolbar. Visit ReadWell Web once to auto-sync your account.</p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
     <!-- Testimonials -->
     <section class="testimonials" id="testimonials">
       <div class="container">
@@ -854,7 +1117,7 @@
             <a href="http://localhost:8081/login" data-app-path="/login">Log in</a>
             <a href="http://localhost:8081/login?mode=signup" data-app-path="/login?mode=signup">Create free account</a>
             <a href="http://localhost:8081/billing?plan=pro&amp;cycle=monthly" data-app-billing="pro">ReadWell Pro</a>
-            <a href="#info-extension" data-info-modal="extension">Browser Extension</a>
+            <a href="#extension">Download Browser Extension</a>
           </div>
           <div class="footer-col">
             <h4>Resources &amp; Legal</h4>
