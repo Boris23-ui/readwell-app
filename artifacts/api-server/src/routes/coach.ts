@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import { optionalAuth, type AuthenticatedRequest } from '../middlewares/auth';
+import { createRateLimiter } from '../middlewares/rateLimit';
 import { requireFeature } from '../middlewares/entitlement';
 import {
   buildUpgradeRequiredPayload,
@@ -24,11 +25,17 @@ import {
 } from '../lib/coachAgent';
 
 const router = Router();
+const coachChatRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 30,
+  keyPrefix: 'coach-chat',
+  message: 'Too many coach messages in a short time. Please pause for a moment.',
+});
 
 // Helper removed since we use req.user.id
 
 // ── 1. Chat with the Coach ───────────────────────────────────────────────────
-router.post('/coach/chat', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/coach/chat', optionalAuth, coachChatRateLimiter.middleware, async (req: AuthenticatedRequest, res: Response) => {
   const body = req.body as {
     userId?: string;
     message?: string;

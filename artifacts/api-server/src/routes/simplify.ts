@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import { logger } from "../lib/logger";
 import { aiGateway } from "../lib/aiGateway";
 import { optionalAuth, type AuthenticatedRequest } from "../middlewares/auth";
+import { createRateLimiter } from "../middlewares/rateLimit";
 import {
   buildUpgradeRequiredPayload,
   checkQuota,
@@ -10,10 +11,16 @@ import {
 } from "../lib/entitlements";
 
 const router = Router();
+const simplifyRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 30,
+  keyPrefix: "simplify",
+  message: "Too many simplification requests. Please wait a moment and try again.",
+});
 
 const MAX_PASSAGE_CHARS = 12_000;
 
-router.post("/simplify", optionalAuth, async (req: AuthenticatedRequest, res) => {
+router.post("/simplify", optionalAuth, simplifyRateLimiter.middleware, async (req: AuthenticatedRequest, res) => {
   const body = req.body as {
     segmentText?: unknown;
     targetLevel?: unknown;
