@@ -162,6 +162,8 @@ function App() {
   const [userLabelInput, setUserLabelInput] = useState('')
   const [manualUrlInput, setManualUrlInput] = useState('')
   const [manualTextInput, setManualTextInput] = useState('')
+  const [quickClipOpen, setQuickClipOpen] = useState(false)
+  const [apiConnected, setApiConnected] = useState<boolean | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   const [statusNotice, setStatusNotice] = useState<{
@@ -184,6 +186,7 @@ function App() {
           // If real background returned snapshot data, store and show it.
           if (res?.ok && res.data && typeof res.data.tier === 'string') {
             setEntitlements(res.data)
+            setApiConnected(true)
             await saveCachedEntitlements(res.data)
             if (explicitUserAction) {
               setStatusNotice({ kind: 'success', text: 'Account status synced.' })
@@ -192,6 +195,7 @@ function App() {
           }
           // If mocked E2E sendMessage returned `{ error: "..." }` or `{ ok: false }`, surface cleanly without firing direct fetch.
           if (res && (res.error || res.ok === false)) {
+            setApiConnected(false)
             if (explicitUserAction) {
               setStatusNotice({
                 kind: 'info',
@@ -207,11 +211,13 @@ function App() {
         // Standalone browser / unit-test preview (chrome.runtime absent)
         const snapshot = await fetchEntitlements(activeSettings)
         setEntitlements(snapshot)
+        setApiConnected(true)
         await saveCachedEntitlements(snapshot)
         if (explicitUserAction) {
           setStatusNotice({ kind: 'success', text: 'Account status synced.' })
         }
       } catch (err) {
+        setApiConnected(false)
         if (explicitUserAction) {
           setStatusNotice({
             kind: 'info',
@@ -600,7 +606,19 @@ function App() {
           </span>
           <div>
             <h1 className="brand-title">ReadWell</h1>
-            <p className="brand-subtitle">AI Reading Companion</p>
+            <p className="brand-subtitle">
+              {apiConnected !== null && (
+                <span
+                  className={`conn-dot ${apiConnected ? 'conn-dot-online' : 'conn-dot-offline'}`}
+                  title={
+                    apiConnected
+                      ? `Connected to ${settings.apiUrl}`
+                      : `Offline — cannot reach ${settings.apiUrl}`
+                  }
+                />
+              )}
+              AI Reading Companion
+            </p>
           </div>
         </div>
         <span
@@ -747,6 +765,42 @@ function App() {
               >
                 Read PDF
               </button>
+            </div>
+          )}
+
+          {hasChromeExtensionRuntime() && (
+            <div className="quick-clip-wrap">
+              <button
+                type="button"
+                className="quick-clip-toggle"
+                onClick={() => setQuickClipOpen((prev) => !prev)}
+                aria-expanded={quickClipOpen}
+              >
+                {quickClipOpen ? '− Hide URL / text input' : '+ Paste any URL, PDF link, or text'}
+              </button>
+              {quickClipOpen && (
+                <div className="quota-grid" style={{ marginTop: 6 }}>
+                  <label className="field-group">
+                    <span className="field-label">Any article or PDF URL</span>
+                    <input
+                      className="field-input"
+                      type="url"
+                      placeholder="https://example.com/article"
+                      value={manualUrlInput}
+                      onChange={(e) => setManualUrlInput(e.target.value)}
+                    />
+                  </label>
+                  <label className="field-group">
+                    <span className="field-label">Or paste passage text (optional)</span>
+                    <textarea
+                      className="field-textarea"
+                      placeholder="Paste >= 30 characters to read or save directly..."
+                      value={manualTextInput}
+                      onChange={(e) => setManualTextInput(e.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
             </div>
           )}
 

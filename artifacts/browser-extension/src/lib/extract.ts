@@ -60,6 +60,10 @@ const STRIP_SELECTOR = [
   '[role="search"]',
   ".sr-only",
   ".visually-hidden",
+  ".mw-editsection",
+  ".navbox",
+  ".reflist",
+  "sup.reference",
   "#readwell-extension-host",
 ].join(",");
 
@@ -328,6 +332,24 @@ export function extractArticle(doc: Document, url = ""): ExtractedArticle {
   };
   if (!doc.body) return empty;
 
+  // Raw text/plain or text/markdown pages rendered in a browser <pre>
+  if (doc.contentType === "text/plain" || doc.contentType === "text/markdown") {
+    const preText = (doc.body.querySelector("pre")?.textContent || doc.body.textContent || "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, MAX_ARTICLE_CHARS);
+    if (preText.length > 0) {
+      return {
+        ...metaInfo,
+        text: preText,
+        wordCount: preText.split(/\s+/).filter(Boolean).length,
+        strategy: "body",
+      };
+    }
+    return empty;
+  }
+
   const clone = doc.body.cloneNode(true) as HTMLElement;
   pruneClone(clone);
 
@@ -388,6 +410,17 @@ export function looksLikePdfUrl(rawUrl: string | undefined): boolean {
       /\/pdf(?:\/|$)/i.test(u.pathname) ||
       /(?:^|[?&])(?:format|type)=pdf(?:&|$)/i.test(u.search)
     );
+  } catch {
+    return false;
+  }
+}
+
+/** True for local file:// PDF tabs (requires Chrome's "Allow access to file URLs" toggle). */
+export function isLocalPdfUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const u = new URL(rawUrl);
+    return u.protocol === "file:" && /\.pdf$/i.test(u.pathname);
   } catch {
     return false;
   }

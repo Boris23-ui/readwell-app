@@ -444,6 +444,7 @@ export default function ImportScreen() {
   const { entitlement, isPro, openUpgradeModal, getQuota, refreshEntitlements } = useEntitlements();
   const prefillParams = useLocalSearchParams<{
     clipId?: string | string[];
+    autostart?: string | string[];
     url?: string | string[];
     text?: string | string[];
     title?: string | string[];
@@ -484,6 +485,7 @@ export default function ImportScreen() {
     if (prefillAppliedRef.current) return;
     const pick = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? '';
     const clipId = pick(prefillParams.clipId).trim();
+    const shouldAutostart = pick(prefillParams.autostart).trim() === '1';
     const url = pick(prefillParams.url).trim();
     const text = pick(prefillParams.text);
     const prefillTitle = pick(prefillParams.title).trim();
@@ -495,9 +497,11 @@ export default function ImportScreen() {
       setError('');
       setImportMode('paste');
       void fetchStagedClip(clipId)
-        .then((clip) => {
-          setTitle(clip.title.slice(0, 200));
-          if (clip.author) setAuthor(clip.author.slice(0, 120));
+        .then(async (clip) => {
+          const cleanTitle = clip.title.slice(0, 200);
+          const cleanAuthor = clip.author ? clip.author.slice(0, 120) : '';
+          setTitle(cleanTitle);
+          if (cleanAuthor) setAuthor(cleanAuthor);
           if (clip.url) setUrlInput(clip.url.slice(0, 2048));
           setContent(clip.text);
           setSourceFile({
@@ -512,6 +516,36 @@ export default function ImportScreen() {
             totalPages: clip.totalPages,
             truncated: clip.truncated,
           });
+
+          // True 1-click browser-to-reader handoff when invoked via "Read in ReadWell"
+          const limit = entitlement.limits.maxBooks;
+          const underBookLimit = limit === null || books.length < limit;
+          if (shouldAutostart && underBookLimit) {
+            const paragraphs = splitIntoParagraphs(clip.text.trim());
+            if (paragraphs.length >= 2) {
+              const rawSegments = groupIntoSegments(paragraphs, 5);
+              const segments: Segment[] = rawSegments.map((paragraphGroup, i) => ({
+                index: i,
+                paragraphs: paragraphGroup,
+              }));
+              const bookId = Date.now().toString() + Math.random().toString(36).substring(2, 9);
+              const book: Book = {
+                id: bookId,
+                title: cleanTitle || 'Web Reading',
+                author: cleanAuthor,
+                content: clip.text.trim().slice(0, 4000),
+                segments,
+                status: 'in_progress',
+                createdAt: new Date().toISOString(),
+                wordCount: countWords(clip.text),
+                currentSegmentIndex: 0,
+                coverColor: randomCoverColor(),
+                sourceType: 'text',
+              };
+              await addBook(book);
+              router.replace(`/reader/${book.id}`);
+            }
+          }
         })
         .catch((err: any) => {
           setError(

@@ -7,6 +7,7 @@ import {
   getImportAppUrl,
   getImportDeepLink,
   saveArticle,
+  simplifyPassage,
   stageClipForApp,
 } from './lib/apiClient.ts'
 import { looksLikePdfUrl } from './lib/extract.ts'
@@ -32,6 +33,7 @@ const MENU_SAVE_PAGE = 'readwell-save-page'
 const MENU_READ_LINK = 'readwell-read-link'
 const MENU_SAVE_LINK = 'readwell-save-link'
 const MENU_QUIZ_SELECTION = 'readwell-quiz-selection'
+const MENU_SIMPLIFY_SELECTION = 'readwell-simplify-selection'
 const MENU_SAVE_SELECTION = 'readwell-save-selection'
 
 function registerContextMenus(): void {
@@ -77,6 +79,14 @@ function registerContextMenus(): void {
       {
         id: MENU_QUIZ_SELECTION,
         title: 'ReadWell: Quiz Selected Text',
+        contexts: ['selection'],
+      },
+      ignoreLastError,
+    )
+    chrome.contextMenus.create(
+      {
+        id: MENU_SIMPLIFY_SELECTION,
+        title: 'ReadWell: Simplify Selected Text',
         contexts: ['selection'],
       },
       ignoreLastError,
@@ -217,6 +227,7 @@ async function notifyTab(
 async function openClipInReadWellApp(
   clip: SavedClip,
   appUrlOverride?: string,
+  options: { autostart?: boolean } = {},
 ): Promise<{ url: string; handoffId?: string }> {
   const settings = await loadSettings()
   const appUrl = appUrlOverride || settings.appUrl
@@ -232,6 +243,7 @@ async function openClipInReadWellApp(
 
   const targetUrl = getImportDeepLink(appUrl, {
     clipId: handoffId,
+    autostart: options.autostart,
     url: clip.url,
     text: clip.text,
     title: clip.title,
@@ -266,7 +278,7 @@ async function handleSaveWithFeedback(
 
     let openUrl: string | undefined
     if (options.openInApp) {
-      const opened = await openClipInReadWellApp(clip, settings.appUrl)
+      const opened = await openClipInReadWellApp(clip, settings.appUrl, { autostart: true })
       openUrl = opened.url
     } else if (typeof tabId === 'number') {
       const partial =
@@ -399,6 +411,17 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         return
       }
 
+      if (info.menuItemId === MENU_SIMPLIFY_SELECTION && typeof tabId === 'number') {
+        void sendMessageToTab(tabId, {
+          type: 'READWELL_TRIGGER_SIMPLIFY',
+          payload: {
+            segmentText: info.selectionText || '',
+            bookTitle: tab?.title || documentTitleFallback(info.pageUrl),
+          },
+        })
+        return
+      }
+
       if (info.menuItemId === MENU_SAVE_SELECTION) {
         void handleSaveWithFeedback(
           {
@@ -462,6 +485,22 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           sendResponse({ ok: true, data } satisfies RuntimeResult)
         } catch (err) {
           sendResponse(toErrorResult(err, 'Failed to evaluate reflection.'))
+        }
+      })()
+      return true
+    }
+
+    if (message.type === 'READWELL_SIMPLIFY_TEXT') {
+      void (async () => {
+        try {
+          const settings = await loadSettings()
+          const data = await simplifyPassage(settings, message.payload)
+          fetchEntitlements(settings)
+            .then((snapshot) => saveCachedEntitlements(snapshot))
+            .catch(() => {})
+          sendResponse({ ok: true, data } satisfies RuntimeResult)
+        } catch (err) {
+          sendResponse(toErrorResult(err, 'Failed to simplify passage.'))
         }
       })()
       return true

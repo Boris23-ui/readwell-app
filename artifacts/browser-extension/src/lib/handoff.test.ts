@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { getImportDeepLink, saveArticle, stageClipForApp } from './apiClient.ts'
+import { getImportDeepLink, saveArticle, simplifyPassage, stageClipForApp } from './apiClient.ts'
 import { extractSupabaseWebSession } from '../content.ts'
+import { createReadWellOverlay } from '../content/drawer.ts'
 import type { ExtensionSettings, SavedClip } from './types.ts'
 
 const settings: ExtensionSettings = {
@@ -124,5 +125,93 @@ describe('Web clip staging & paywall-aware capture', () => {
       authToken: 'jwt_real_token_123',
       userLabel: 'Ada Lovelace',
     })
+  })
+
+  it('simplifyPassage calls /api/simplify, parses 402 upgrades, and getImportDeepLink supports autostart=1', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ text: 'Plain, simple explanation of the dense text.' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'UPGRADE_REQUIRED',
+            feature: 'dailySimplifications',
+            tier: 'free',
+            limit: 2,
+            used: 2,
+            message: 'Daily simplify limit reached.',
+          }),
+          { status: 402, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+
+    const res = await simplifyPassage(
+      settings,
+      {
+        segmentText: 'Epistemological paradigms undergo periodic shifts across scientific disciplines.',
+        targetLevel: 'beginner',
+      },
+      fetchMock as unknown as typeof fetch,
+    )
+    expect(res.text).toBe('Plain, simple explanation of the dense text.')
+
+    await expect(
+      simplifyPassage(
+        settings,
+        {
+          segmentText: 'Epistemological paradigms undergo periodic shifts across scientific disciplines.',
+        },
+        fetchMock as unknown as typeof fetch,
+      ),
+    ).rejects.toMatchObject({ status: 402, code: 'UPGRADE_REQUIRED' })
+
+    expect(
+      getImportDeepLink(settings.appUrl, { clipId: 'rwc_abc123def456ghi789jkl012', autostart: true }),
+    ).toBe('http://localhost:8081/import?clipId=rwc_abc123def456ghi789jkl012&autostart=1')
+  })
+
+  it('gives an actionable error for local file:// PDFs when file URL access is disabled', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    await expect(
+      saveArticle(
+        settings,
+        { mode: 'page', url: 'file:///C:/Users/reader/book.pdf' },
+        fetchMock as unknown as typeof fetch,
+      ),
+    ).rejects.toMatchObject({ code: 'FILE_URL_ACCESS_REQUIRED' })
+  })
+
+  it('overlay renders Simplify button in tooltip and showSimplified drawer view', () => {
+    const onSimplify = vi.fn()
+    const overlay = createReadWellOverlay({
+      onQuizTooltipClick: vi.fn(),
+      onSimplifyTooltipClick: onSimplify,
+      onSaveTooltipClick: vi.fn(),
+      onEvaluateReflection: vi.fn(),
+    })
+
+    const simplifyBtn = overlay.shadowRoot.querySelector('button[data-action="simplify"]') as HTMLButtonElement
+    expect(simplifyBtn).not.toBeNull()
+    simplifyBtn.click()
+    expect(onSimplify).toHaveBeenCalledTimes(1)
+
+    overlay.showSimplified({
+      bookTitle: 'Dense Paper',
+      originalText: 'Original dense academic text.',
+      simplifiedText: 'Clear plain summary paragraph.',
+      targetLevel: 'beginner',
+      appUrl: settings.appUrl,
+    })
+    expect(overlay.isDrawerOpen()).toBe(true)
+    expect(overlay.shadowRoot.textContent).toContain('Clear plain summary paragraph.')
+    expect(overlay.shadowRoot.textContent).toContain('Simplified · beginner')
+    overlay.destroy()
   })
 })

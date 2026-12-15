@@ -5,6 +5,7 @@ import {
   evaluateReflection,
   generateQuiz,
   saveArticle,
+  simplifyPassage,
 } from './lib/apiClient.ts'
 import { loadSettings, prependSavedClip } from './lib/storage.ts'
 import type {
@@ -16,6 +17,9 @@ import type {
   RuntimeResult,
   SaveArticleInput,
   SaveArticleResult,
+  SimplifyLevel,
+  SimplifyRequest,
+  SimplifyResponse,
   UpgradeRequiredPayload,
 } from './lib/types.ts'
 
@@ -167,6 +171,33 @@ async function requestReflectionEvaluation(
   return evaluateReflection(settings, { answer, questionPrompt, segmentText })
 }
 
+async function requestSimplifyPassage(
+  payload: SimplifyRequest,
+): Promise<RuntimeResult<SimplifyResponse>> {
+  if (hasChromeRuntime()) {
+    return sendViaRuntime<SimplifyResponse>({
+      type: 'READWELL_SIMPLIFY_TEXT',
+      payload,
+    })
+  }
+  const settings = await loadSettings()
+  try {
+    const data = await simplifyPassage(settings, payload)
+    return { ok: true, data }
+  } catch (err) {
+    if (err instanceof ApiRequestError) {
+      return {
+        ok: false,
+        status: err.status,
+        code: err.code,
+        error: err.message,
+        upgrade: err.upgrade,
+      }
+    }
+    return { ok: false, error: 'Could not simplify passage via /api/simplify.' }
+  }
+}
+
 async function requestSaveClip(
   input: SaveArticleInput,
 ): Promise<RuntimeResult<SaveArticleResult>> {
@@ -202,6 +233,9 @@ export function initReadWellContentScript() {
   const overlay = createReadWellOverlay({
     onQuizTooltipClick: () => {
       void runQuizForText(currentSelection)
+    },
+    onSimplifyTooltipClick: () => {
+      void runSimplifyForText(currentSelection)
     },
     onSaveTooltipClick: () => {
       void runSaveSelection(currentSelection)
@@ -267,6 +301,53 @@ export function initReadWellContentScript() {
       quiz: result.data,
       bookTitle,
       segmentText: trimmed,
+      appUrl: settings.appUrl,
+    })
+  }
+
+  async function runSimplifyForText(
+    rawText: string,
+    opts?: { bookTitle?: string; targetLevel?: SimplifyLevel },
+  ): Promise<void> {
+    overlay.hideTooltip()
+    const settings = await loadSettings()
+    const trimmed = typeof rawText === 'string' ? rawText.trim() : ''
+    const pageMeta = extractPageMetadata()
+    const bookTitle = opts?.bookTitle?.trim() || pageMeta.title
+    const targetLevel: SimplifyLevel = opts?.targetLevel || 'beginner'
+
+    if (trimmed.length < 30) {
+      overlay.showToast({
+        message: 'Select at least 30 characters to simplify with ReadWell.',
+        variant: 'info',
+        appUrl: settings.appUrl,
+      })
+      return
+    }
+
+    currentSelection = trimmed
+    overlay.showLoading(bookTitle, 'simplify')
+    const result = await requestSimplifyPassage({
+      segmentText: trimmed,
+      targetLevel,
+    })
+
+    if (!result.ok || !result.data) {
+      overlay.showError({
+        bookTitle,
+        message: result.error || 'Could not simplify this passage.',
+        upgrade: result.upgrade,
+        appUrl: settings.appUrl,
+        canSaveInstead: true,
+      })
+      return
+    }
+
+    overlay.showSimplified({
+      bookTitle,
+      originalText: trimmed,
+      simplifiedText: result.data.text,
+      targetLevel,
       appUrl: settings.appUrl,
     })
   }
@@ -365,6 +446,38 @@ export function initReadWellContentScript() {
         return false
       }
       void runQuizForText(record.segmentText, record as Partial<GenerateQuizRequest>).catch(() => {})
+      sendResponse({ ok: true })
+      return true
+    }
+
+    if (message.type === 'READWELL_TRIGGER_SIMPLIFY') {
+      const payload = (message as { payload?: unknown }).payload
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Missing or malformed simplify payload.',
+        })
+        return false
+      }
+      const record = payload as Record<string, unknown>
+      if (typeof record.segmentText !== 'string') {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Simplify payload requires a string segmentText.',
+        })
+        return false
+      }
+      void runSimplifyForText(record.segmentText, {
+        bookTitle: typeof record.bookTitle === 'string' ? record.bookTitle : undefined,
+        targetLevel:
+          record.targetLevel === 'beginner' ||
+          record.targetLevel === 'intermediate' ||
+          record.targetLevel === 'concise'
+            ? record.targetLevel
+            : undefined,
+      }).catch(() => {})
       sendResponse({ ok: true })
       return true
     }

@@ -171,4 +171,18 @@ describe("findEmbeddedPdfUrl", () => {
       "https://arxiv.org/pdf/2303.08774",
     );
   });
+
+  it("strips Wikipedia edit links, citation superscripts, and navboxes", () => {
+    const doc = parse(`<body><article>
+      <h1>Spaced repetition<span class="mw-editsection">[edit]</span></h1>
+      <p>Spaced repetition is an evidence-based learning technique<sup class="reference">[1]</sup> that increases intervals of time between subsequent reviews of previously learned material across study sessions.</p>
+      <p>Cognitive psychology research confirms that spacing review intervals improves durable long-term recall significantly compared to cramming.</p>
+      <div class="navbox">Related Wikipedia topics</div>
+    </article></body>`);
+    const out = extractArticle(doc, "https://en.wikipedia.org/wiki/Spaced_repetition");
+    expect(out.text).toContain("Spaced repetition is an evidence-based learning technique");
+    expect(out.text).not.toContain("[edit]");
+    expect(out.text).not.toContain("[1]");
+    expect(out.text).not.toContain("Related Wikipedia topics");
+  });
 });

@@ -1,5 +1,5 @@
 import { DEFAULT_APP_URL, normalizeHttpUrl } from './storage.ts'
-import { looksLikePdfUrl } from './extract.ts'
+import { isLocalPdfUrl, looksLikePdfUrl } from './extract.ts'
 import type {
   EntitlementSnapshot,
   ExtensionSettings,
@@ -10,6 +10,8 @@ import type {
   SaveArticleInput,
   SaveArticleResult,
   SavedClip,
+  SimplifyRequest,
+  SimplifyResponse,
   UpgradeRequiredPayload,
 } from './types.ts'
 
@@ -64,6 +66,7 @@ const MAX_DEEP_LINK_TEXT_CHARS = 6000
 
 export interface ImportDeepLinkInput {
   clipId?: string
+  autostart?: boolean
   url?: string
   text?: string
   title?: string
@@ -85,6 +88,7 @@ export function getImportDeepLink(appUrl: string, input: ImportDeepLinkInput = {
   const clipId = input.clipId?.trim()
   if (clipId) {
     params.set('clipId', clipId)
+    if (input.autostart) params.set('autostart', '1')
     return `${base}?${params.toString()}`
   }
 
@@ -328,6 +332,41 @@ export async function evaluateReflection(
         ? record.feedback
         : 'Thoughtful connection back to the reading passage.',
   }
+}
+
+export async function simplifyPassage(
+  settings: ExtensionSettings,
+  request: SimplifyRequest,
+  fetchImpl: FetchLike = fetch,
+): Promise<SimplifyResponse> {
+  const trimmed = request.segmentText.trim()
+  if (trimmed.length < 30) {
+    throw new ApiRequestError(
+      'Select at least 30 characters to simplify a passage.',
+      400,
+      'TEXT_TOO_SHORT',
+    )
+  }
+
+  const response = await fetchImpl(`${settings.apiUrl}/api/simplify`, {
+    method: 'POST',
+    headers: buildIdentityHeaders(settings),
+    body: JSON.stringify({
+      segmentText: trimmed.slice(0, MAX_SEGMENT_CHARS),
+      targetLevel: request.targetLevel || 'beginner',
+    }),
+  })
+
+  const body = await readJsonSafe(response)
+  if (!response.ok) {
+    throwFromResponse(response.status, body, 'Could not simplify this passage.')
+  }
+  const record = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const text = typeof record.text === 'string' ? record.text.trim() : ''
+  if (!text) {
+    throw new ApiRequestError('Received an empty simplification response.', 502, 'SIMPLIFY_EMPTY')
+  }
+  return { text }
 }
 
 export async function fetchEntitlements(
@@ -638,10 +677,21 @@ export async function saveArticle(
     }
   }
 
-  // Path C (private/intranet/localhost PDF): browser fetches with cookies and uploads.
-  if (!shouldTryUrlExtract && input.mode !== 'selection' && looksLikePdfUrl(targetUrl)) {
+  // Path C (private/intranet/localhost/file:// PDF): browser fetches and uploads.
+  if (
+    !shouldTryUrlExtract &&
+    input.mode !== 'selection' &&
+    (looksLikePdfUrl(targetUrl) || isLocalPdfUrl(targetUrl))
+  ) {
     const viaUpload = await savePdfViaUpload(settings, input, targetUrl, fetchImpl)
     if (viaUpload) return viaUpload
+    if (isLocalPdfUrl(targetUrl)) {
+      throw new ApiRequestError(
+        'To read local PDF files directly, open chrome://extensions → ReadWell → Details and enable "Allow access to file URLs" (or import the PDF inside ReadWell).',
+        403,
+        'FILE_URL_ACCESS_REQUIRED',
+      )
+    }
   }
 
   // Path B: Captured DOM / selected text save -> record usage via /api/billing/usage/extension-save

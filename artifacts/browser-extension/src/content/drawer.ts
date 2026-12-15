@@ -21,6 +21,7 @@ function hasChromeRuntime(): boolean {
 export interface OverlayCallbacks {
   onQuizTooltipClick: () => void
   onSaveTooltipClick: () => void
+  onSimplifyTooltipClick?: () => void
   onEvaluateReflection: (
     answer: string,
     questionPrompt: string,
@@ -31,7 +32,15 @@ export interface OverlayCallbacks {
 
 type DrawerPhase =
   | { kind: 'closed' }
-  | { kind: 'loading'; bookTitle: string }
+  | { kind: 'loading'; bookTitle: string; mode?: 'quiz' | 'simplify' }
+  | {
+      kind: 'simplified'
+      bookTitle: string
+      originalText: string
+      simplifiedText: string
+      targetLevel: string
+      appUrl: string
+    }
   | {
       kind: 'error'
       bookTitle: string
@@ -76,7 +85,14 @@ export interface ReadWellOverlayController {
     appUrl: string
   }) => void
   hideToast: () => void
-  showLoading: (bookTitle: string) => void
+  showLoading: (bookTitle: string, mode?: 'quiz' | 'simplify') => void
+  showSimplified: (opts: {
+    bookTitle: string
+    originalText: string
+    simplifiedText: string
+    targetLevel?: string
+    appUrl: string
+  }) => void
   showError: (opts: {
     bookTitle?: string
     message: string
@@ -144,6 +160,16 @@ export function createReadWellOverlay(
   })
 
   tooltip.appendChild(quizBtn)
+  if (callbacks.onSimplifyTooltipClick) {
+    const simplifyBtn = el('button', 'rw-btn rw-btn-felt', 'Simplify')
+    simplifyBtn.type = 'button'
+    simplifyBtn.dataset.action = 'simplify'
+    simplifyBtn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      callbacks.onSimplifyTooltipClick?.()
+    })
+    tooltip.appendChild(simplifyBtn)
+  }
   tooltip.appendChild(saveBtn)
   shadow.appendChild(tooltip)
 
@@ -538,17 +564,70 @@ export function createReadWellOverlay(
       const card = el('div', 'rw-felt-card')
       const row = el('div')
       row.appendChild(el('span', 'rw-loading-dot'))
+      const isSimplify = phase.mode === 'simplify'
       row.appendChild(
-        el('strong', undefined, 'Crafting your 5-question comprehension check…'),
+        el(
+          'strong',
+          undefined,
+          isSimplify
+            ? 'Simplifying your highlighted passage…'
+            : 'Crafting your 5-question comprehension check…',
+        ),
       )
       card.appendChild(row)
       card.appendChild(
         el(
           'p',
           'rw-feedback-copy',
-          'Checking key ideas, vocabulary, and evidence from your highlighted passage.',
+          isSimplify
+            ? 'Rewriting dense language into clear, plain prose while keeping the original meaning.'
+            : 'Checking key ideas, vocabulary, and evidence from your highlighted passage.',
         ),
       )
+      body.appendChild(card)
+    } else if (phase.kind === 'simplified') {
+      const current = phase
+      const card = el('div', 'rw-card')
+      const topRow = el('div', 'rw-progress-row')
+      topRow.appendChild(
+        el('span', 'rw-pill rw-pill-sage', `Simplified · ${current.targetLevel}`),
+      )
+      card.appendChild(topRow)
+
+      for (const para of current.simplifiedText.split(/\n{2,}/)) {
+        const clean = para.trim()
+        if (!clean) continue
+        const p = el('p', 'rw-feedback-copy', clean)
+        p.style.marginBottom = '10px'
+        card.appendChild(p)
+      }
+
+      const quote = el(
+        'blockquote',
+        'rw-evidence-quote',
+        `Original: "${current.originalText.slice(0, 220)}${current.originalText.length > 220 ? '…' : ''}"`,
+      )
+      card.appendChild(quote)
+
+      const actions = el('div', 'rw-actions-row')
+      const quizAction = el('button', 'rw-btn rw-btn-terracotta', 'Quiz Me on This')
+      quizAction.type = 'button'
+      quizAction.addEventListener('click', () => {
+        callbacks.onQuizTooltipClick()
+      })
+      const copyBtn = el('button', 'rw-btn rw-btn-felt', 'Copy')
+      copyBtn.type = 'button'
+      copyBtn.addEventListener('click', () => {
+        void navigator.clipboard?.writeText(current.simplifiedText).then(() => {
+          copyBtn.textContent = 'Copied!'
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy'
+          }, 1500)
+        })
+      })
+      actions.appendChild(quizAction)
+      actions.appendChild(copyBtn)
+      card.appendChild(actions)
       body.appendChild(card)
     } else if (phase.kind === 'error') {
       if (phase.upgrade) {
@@ -659,8 +738,19 @@ export function createReadWellOverlay(
     hideTooltip,
     showToast,
     hideToast,
-    showLoading: (bookTitle: string) => {
-      phase = { kind: 'loading', bookTitle }
+    showLoading: (bookTitle: string, mode: 'quiz' | 'simplify' = 'quiz') => {
+      phase = { kind: 'loading', bookTitle, mode }
+      renderDrawer()
+    },
+    showSimplified: (opts) => {
+      phase = {
+        kind: 'simplified',
+        bookTitle: opts.bookTitle,
+        originalText: opts.originalText,
+        simplifiedText: opts.simplifiedText,
+        targetLevel: opts.targetLevel || 'beginner',
+        appUrl: opts.appUrl,
+      }
       renderDrawer()
     },
     showError: (opts) => {
