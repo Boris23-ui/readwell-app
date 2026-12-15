@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { UserProfile, Book, ReadingSession, DailyActivity, Segment, Bookmark, Highlight } from '@/types';
+import { UserProfile, Book, ReadingSession, DailyActivity, Segment, Bookmark, Highlight, BadgeKey, BADGE_INFO } from '@/types';
 import {
   parseStoredJson,
   isArray,
@@ -72,6 +72,40 @@ export function toSupabaseUserUpsert(userId: string, profile: UserProfile) {
     streak_freeze_count: Math.max(0, Math.floor(profile.streakFreezeCount ?? 0)),
     updated_at: new Date().toISOString(),
   };
+}
+
+export function toSupabaseUserBadgeRows(
+  userId: string,
+  badges: BadgeKey[] = [],
+): Array<{ user_id: string; badge_id: BadgeKey }> {
+  const seen = new Set<BadgeKey>();
+  const rows: Array<{ user_id: string; badge_id: BadgeKey }> = [];
+  for (const key of badges) {
+    if (key in BADGE_INFO && !seen.has(key)) {
+      seen.add(key);
+      rows.push({ user_id: userId, badge_id: key });
+    }
+  }
+  return rows;
+}
+
+export function mergeBadgeKeys(
+  localBadges: BadgeKey[] = [],
+  remoteRows: Array<{ badge_id?: unknown }> | null | undefined = [],
+): BadgeKey[] {
+  const merged = new Set<BadgeKey>();
+  for (const key of localBadges) {
+    if (key in BADGE_INFO) merged.add(key);
+  }
+  if (Array.isArray(remoteRows)) {
+    for (const row of remoteRows) {
+      const id = row?.badge_id;
+      if (typeof id === 'string' && id in BADGE_INFO) {
+        merged.add(id as BadgeKey);
+      }
+    }
+  }
+  return Array.from(merged);
 }
 
 export function mergeSupabaseUserProfile(
@@ -495,14 +529,17 @@ export async function getProfileFromDb(
 
   if (canSyncCloud(userId)) {
     try {
-      const { data, error } = await supabase
-        .from('users')
-        .select('*')
-        .eq('id', userId)
-        .single();
+      const [{ data, error }, { data: badgeRows }] = await Promise.all([
+        supabase.from('users').select('*').eq('id', userId).single(),
+        supabase.from('user_badges').select('badge_id').eq('user_id', userId),
+      ]);
 
-      if (data && !error) {
-        const profile = mergeSupabaseUserProfile(localProfile, data);
+      if ((data && !error) || (Array.isArray(badgeRows) && badgeRows.length > 0)) {
+        const mergedBase = data && !error ? mergeSupabaseUserProfile(localProfile, data) : localProfile;
+        const profile: UserProfile = {
+          ...mergedBase,
+          badges: mergeBadgeKeys(mergedBase.badges, badgeRows),
+        };
         await AsyncStorage.setItem(userStorageKey(KEYS.PROFILE, userId), JSON.stringify(profile));
         return profile;
       }
@@ -553,6 +590,15 @@ export async function saveProfileToDb(userId: string, profile: UserProfile): Pro
       const { error } = await supabase.from('users').upsert(toSupabaseUserUpsert(userId, profile));
       if (!error) {
         ensuredRemoteUsers.add(userId);
+      }
+      const badgeRows = toSupabaseUserBadgeRows(userId, profile.badges);
+      if (badgeRows.length > 0) {
+        const { error: badgeErr } = await supabase
+          .from('user_badges')
+          .upsert(badgeRows, { onConflict: 'user_id,badge_id', ignoreDuplicates: true });
+        if (badgeErr) {
+          console.warn('Supabase user_badges upsert warning:', badgeErr.message);
+        }
       }
     } catch (err) {
       console.warn('Supabase saveProfileToDb error:', err);

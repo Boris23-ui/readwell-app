@@ -17,6 +17,8 @@ import {
   isUuid,
   userStorageKey,
   toSupabaseUserUpsert,
+  toSupabaseUserBadgeRows,
+  mergeBadgeKeys,
   mergeSupabaseUserProfile,
   toSupabaseSegmentRows,
   fromSupabaseSegmentRows,
@@ -274,5 +276,24 @@ describe('supabaseDb schema alignment & merge helpers', () => {
     expect(reconstructed[0].bookmarks).toHaveLength(1);
     expect(reconstructed[0].highlights).toHaveLength(1);
     expect(reconstructed[0].currentSegmentIndex).toBe(1);
+  });
+
+  it('maps and merges earned badges for public.user_badges cross-device sync', () => {
+    const rows = toSupabaseUserBadgeRows(SAMPLE_UUID, [
+      'first-book',
+      'perfect-quiz',
+      'first-book',
+      'unknown-badge' as any,
+    ]);
+    expect(rows).toEqual([
+      { user_id: SAMPLE_UUID, badge_id: 'first-book' },
+      { user_id: SAMPLE_UUID, badge_id: 'perfect-quiz' },
+    ]);
+
+    const merged = mergeBadgeKeys(
+      ['early-bird'],
+      [{ badge_id: 'first-book' }, { badge_id: 'early-bird' }, { badge_id: 'invalid-key' }],
+    );
+    expect(merged).toEqual(['early-bird', 'first-book']);
   });
 });
