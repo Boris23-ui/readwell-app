@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import {
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
@@ -24,6 +26,7 @@ const PRO_BENEFITS = [
 
 export function UpgradeModal() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { upgradePrompt, closeUpgradeModal, plansCatalog } = useEntitlements();
   const [cycle, setCycle] = useState<BillingCycle>('annual');
 
@@ -48,10 +51,20 @@ export function UpgradeModal() {
     <Modal
       visible={upgradePrompt.visible}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={closeUpgradeModal}
     >
-      <View style={styles.overlay} testID="upgrade-modal">
+      <View
+        style={[
+          styles.overlay,
+          {
+            paddingTop: Platform.OS === 'web' ? 18 : Math.max(18, insets.top + 12),
+            paddingBottom: Platform.OS === 'web' ? 18 : Math.max(18, insets.bottom + 12),
+          },
+        ]}
+        testID="upgrade-modal"
+      >
         <View
           style={[
             styles.card,
@@ -62,6 +75,10 @@ export function UpgradeModal() {
             },
           ]}
         >
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.cardScroll}
+          >
           <View style={styles.headerRow}>
             <View style={[styles.eyebrowPill, { backgroundColor: `${colors.honey}33` }]}>
               <Feather name="award" size={13} color={colors.honeyDeep} />
@@ -153,7 +170,7 @@ export function UpgradeModal() {
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.benefitsList} showsVerticalScrollIndicator={false}>
+          <View style={styles.benefitsList}>
             {PRO_BENEFITS.map((item) => (
               <View key={item} style={styles.benefitRow}>
                 <View style={[styles.checkCircle, { backgroundColor: `${colors.sage}26` }]}>
@@ -164,7 +181,7 @@ export function UpgradeModal() {
                 </Text>
               </View>
             ))}
-          </ScrollView>
+          </View>
 
           <TouchableOpacity
             testID="upgrade-modal-cta"
@@ -197,6 +214,7 @@ export function UpgradeModal() {
               Continue on Free plan
             </Text>
           </TouchableOpacity>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -218,11 +236,13 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     borderWidth: 2,
     padding: 22,
-    gap: 12,
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.2,
     shadowRadius: 20,
     elevation: 10,
+  },
+  cardScroll: {
+    gap: 12,
   },
   headerRow: {
     flexDirection: 'row',

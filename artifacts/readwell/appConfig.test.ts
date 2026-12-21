@@ -57,6 +57,25 @@ describe('app.json local AI network access', () => {
     expect(modConfig.platforms).toEqual(expect.arrayContaining(['apple', 'android']));
     expect(modConfig.apple?.modules).toContain('ReadWellLocalAIModule');
     expect(modConfig.android?.modules).toContain('expo.modules.readwelllocalai.ReadWellLocalAIModule');
+
+    const nativeSources = [
+      'modules/readwell-local-ai/ios/ReadWellLocalAI.podspec',
+      'modules/readwell-local-ai/ios/ReadWellLocalAIModule.swift',
+      'modules/readwell-local-ai/android/build.gradle',
+      'modules/readwell-local-ai/android/src/main/java/expo/modules/readwelllocalai/ReadWellLocalAIModule.kt',
+    ];
+    for (const rel of nativeSources) {
+      expect(fs.existsSync(path.resolve(__dirname, rel))).toBe(true);
+    }
+
+    // Ensure .gitignore anchors generated root /ios/ and /android/ instead of
+    // silently ignoring modules/readwell-local-ai/{ios,android} during EAS uploads.
+    const gitignore = fs.readFileSync(path.resolve(__dirname, '.gitignore'), 'utf8');
+    const lines = gitignore.split(/\r?\n/).map((l) => l.trim());
+    expect(lines).not.toContain('ios/');
+    expect(lines).not.toContain('android/');
+    expect(lines).toContain('/ios/');
+    expect(lines).toContain('/android/');
   });
 });
 

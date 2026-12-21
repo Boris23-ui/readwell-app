@@ -7,8 +7,10 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
+  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
@@ -27,6 +29,7 @@ interface Props {
 
 export function FlashcardDeckModal({ visible, onClose }: Props) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { flashcards, dueFlashcards, reviewCard, addCard } = useCoach();
   const { books, profile } = useApp();
   const { hasFeature, openUpgradeModal } = useEntitlements();
@@ -43,13 +46,17 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
   const currentCard = deck[safeIndex];
 
   const handleFlip = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
     setIsFlipped(prev => !prev);
   };
 
   const handleRate = async (quality: number) => {
     if (!currentCard) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
     try {
       await reviewCard(currentCard.id, quality, currentCard.front);
       setIsFlipped(false);
@@ -65,7 +72,9 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
 
   const handleCreate = async () => {
     if (!newFront.trim() || !newBack.trim()) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
     try {
       await addCard({
         front: newFront.trim(),
@@ -98,9 +107,21 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={[styles.modalCard, { backgroundColor: colors.background, borderColor: colors.border }]}>
+    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View
+          style={[
+            styles.modalCard,
+            {
+              backgroundColor: colors.background,
+              borderColor: colors.border,
+              paddingBottom: Platform.OS === 'web' ? 0 : insets.bottom,
+            },
+          ]}
+        >
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <View style={styles.headerLeft}>
@@ -319,7 +340,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
             ) : null}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -329,8 +350,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   modalCard: {
+    width: '100%',
+    maxWidth: 640,
     height: '84%',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

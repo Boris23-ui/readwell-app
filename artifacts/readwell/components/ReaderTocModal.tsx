@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import type { Book, Bookmark, Highlight } from '@/types';
@@ -34,6 +36,7 @@ export function ReaderTocModal({
   onClose,
 }: Props) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<'toc' | 'bookmarks' | 'highlights'>('toc');
 
   const tocEntries = useMemo(() => extractBookToc(book), [book]);
@@ -45,12 +48,16 @@ export function ReaderTocModal({
   );
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View
           style={[
             styles.sheet,
-            { backgroundColor: colors.background, borderColor: colors.border },
+            {
+              backgroundColor: colors.background,
+              borderColor: colors.border,
+              paddingBottom: Platform.OS === 'web' ? 0 : insets.bottom,
+            },
           ]}
         >
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
@@ -273,8 +280,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(18, 14, 10, 0.5)',
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   sheet: {
+    width: '100%',
+    maxWidth: 640,
     height: '78%',
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,

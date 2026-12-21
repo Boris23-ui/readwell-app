@@ -199,7 +199,13 @@ export default function SessionSummaryScreen() {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingTop: topPad, paddingBottom: botPad + 20 }}
+      contentContainerStyle={{
+        paddingTop: topPad,
+        paddingBottom: botPad + 20,
+        width: '100%',
+        maxWidth: 680,
+        alignSelf: 'center',
+      }}
       showsVerticalScrollIndicator={false}
     >
       <Animated.View style={{ opacity: fadeAnim, transform: [{ scale: scaleAnim }] }}>
@@ -356,7 +362,9 @@ export default function SessionSummaryScreen() {
             <TouchableOpacity
               testID="summary-continue-btn"
               onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                if (Platform.OS !== 'web') {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
                 router.replace(`/reader/${book.id}`);
               }}
               style={[styles.primaryBtn, { backgroundColor: colors.honey }]}
@@ -370,7 +378,9 @@ export default function SessionSummaryScreen() {
           <TouchableOpacity
             testID="summary-coach-btn"
             onPress={() => {
-              Haptics.selectionAsync();
+              if (Platform.OS !== 'web') {
+                Haptics.selectionAsync();
+              }
               router.replace('/(tabs)/messages' as any);
             }}
             style={[styles.secondaryBtn, { backgroundColor: colors.card, borderColor: `${colors.primary}55` }]}

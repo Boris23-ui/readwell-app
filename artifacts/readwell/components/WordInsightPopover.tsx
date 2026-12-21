@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -27,7 +28,7 @@ export function WordInsightPopover({
   if (!insight) return null;
 
   return (
-    <Modal visible={Boolean(insight)} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={Boolean(insight)} transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay} testID="word-insight-popover">
         <View
           style={[
@@ -35,6 +36,7 @@ export function WordInsightPopover({
             { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.shadow },
           ]}
         >
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.cardScroll}>
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.word, { color: colors.foreground }]}>
@@ -93,6 +95,7 @@ export function WordInsightPopover({
               </Text>
             </TouchableOpacity>
           </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -110,14 +113,17 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '85%',
     borderRadius: 22,
     borderWidth: 1.5,
     padding: 20,
-    gap: 12,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.16,
     shadowRadius: 16,
     elevation: 8,
+  },
+  cardScroll: {
+    gap: 12,
   },
   header: {
     flexDirection: 'row',

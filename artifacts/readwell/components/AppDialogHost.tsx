@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import {
   registerDialogHost,
   registerToastHost,
@@ -17,6 +18,7 @@ import {
 
 export function AppDialogHost() {
   const colors = useColors();
+  const { tabBar } = useResponsive();
   const [dialog, setDialog] = useState<AlertDialogRequest | null>(null);
   const [toast, setToast] = useState<ToastRequest | null>(null);
 
@@ -50,7 +52,7 @@ export function AppDialogHost() {
       {toast && (
         <View
           pointerEvents="box-none"
-          style={styles.toastWrap}
+          style={[styles.toastWrap, { bottom: tabBar.clearance + 14 }]}
           testID="app-toast"
         >
           <View
@@ -85,6 +87,7 @@ export function AppDialogHost() {
       <Modal
         visible={Boolean(dialog)}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => handleResolve(false)}
       >

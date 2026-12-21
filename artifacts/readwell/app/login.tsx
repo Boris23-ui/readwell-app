@@ -12,10 +12,12 @@ import {
   Image,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { showAlert } from '@/utils/alert';
 import { supabase } from '@/utils/supabase';
 import { APP_ART } from '@/constants/appArt';
@@ -56,6 +58,8 @@ function AppleIcon({ size = 20, color = '#FFFFFF' }: { size?: number; color?: st
 
 export default function LoginScreen() {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { horizontalPadding } = useResponsive();
   const params = useLocalSearchParams<{ mode?: string; redirect?: string }>();
   const initialIsSignup = params.mode === 'signup';
   const safeRedirect =
@@ -197,7 +201,14 @@ export default function LoginScreen() {
       style={[styles.container, { backgroundColor: colors.background }]}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Platform.OS === 'web' ? 24 : Math.max(24, insets.top + 16),
+            paddingBottom: Platform.OS === 'web' ? 24 : Math.max(24, insets.bottom + 16),
+            paddingHorizontal: horizontalPadding,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >

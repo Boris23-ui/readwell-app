@@ -7,11 +7,16 @@ node_modules/
 .expo/
 dist/
 web-build/
+/static-build/
 expo-env.d.ts
 
-# Native
-ios/
-android/
+# Native (anchored so local Expo modules under modules/*/ios and modules/*/android stay tracked for EAS builds)
+/ios/
+/android/
+modules/**/android/.gradle/
+modules/**/android/build/
+modules/**/ios/build/
+modules/**/ios/Pods/
 *.orig.*
 *.jks
 *.p8

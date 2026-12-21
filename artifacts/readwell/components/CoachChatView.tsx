@@ -15,6 +15,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, FadeInUp, Layout, ZoomIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
@@ -66,6 +67,7 @@ function FormattedCoachText({
 
 export function CoachChatView({ initialBookContext, onClose, isModal = false }: Props) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   const { books } = useApp();
   const { hasFeature, openUpgradeModal } = useEntitlements();
   const {
@@ -107,7 +109,9 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
     const textToSend = (customText || inputText).trim();
     if (!textToSend || isSending) return;
 
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
     setInputText('');
     await sendMessage(textToSend, initialBookContext);
   };
@@ -187,7 +191,15 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
       keyboardVerticalOffset={Platform.OS === 'ios' ? (isModal ? 20 : 64) : 0}
     >
       {/* Top Header & Strategy Bar */}
-      <View style={[styles.topBar, { borderBottomColor: colors.border }]}>
+      <View
+        style={[
+          styles.topBar,
+          {
+            borderBottomColor: colors.border,
+            paddingTop: isModal && Platform.OS === 'android' ? Math.max(10, insets.top + 6) : 10,
+          },
+        ]}
+      >
         <View style={styles.topBarLeft}>
           {isModal && onClose && (
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -298,80 +310,105 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
       />
 
       {/* Input Area */}
-      <View style={[styles.inputContainer, { backgroundColor: colors.card, borderTopColor: colors.border }]}>
-        <TextInput
-          testID="coach-input"
-          style={[
-            styles.input,
-            { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background },
-            Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
-          ]}
-          placeholder="Ask or reflect on your reading..."
-          placeholderTextColor={colors.mutedForeground}
-          value={inputText}
-          onChangeText={setInputText}
-          multiline
-          maxLength={600}
-        />
-        <TouchableOpacity
-          testID="coach-send-btn"
-          style={[
-            styles.sendBtn,
-            { backgroundColor: inputText.trim() && !isSending ? colors.primary : colors.muted },
-          ]}
-          onPress={() => handleSend()}
-          disabled={!inputText.trim() || isSending}
-          activeOpacity={0.8}
-        >
-          {isSending ? (
-            <ActivityIndicator size="small" color="#FFF" />
-          ) : (
-            <Feather name="arrow-up" size={20} color="#FFF" />
-          )}
-        </TouchableOpacity>
+      <View
+        style={[
+          styles.inputContainer,
+          {
+            backgroundColor: colors.card,
+            borderTopColor: colors.border,
+            paddingBottom: isModal && Platform.OS !== 'web' ? Math.max(12, insets.bottom + 8) : 12,
+          },
+        ]}
+      >
+        <View style={styles.inputInner}>
+          <TextInput
+            testID="coach-input"
+            style={[
+              styles.input,
+              { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background },
+              Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
+            ]}
+            placeholder="Ask or reflect on your reading..."
+            placeholderTextColor={colors.mutedForeground}
+            value={inputText}
+            onChangeText={setInputText}
+            multiline
+            maxLength={600}
+          />
+          <TouchableOpacity
+            testID="coach-send-btn"
+            style={[
+              styles.sendBtn,
+              { backgroundColor: inputText.trim() && !isSending ? colors.primary : colors.muted },
+            ]}
+            onPress={() => handleSend()}
+            disabled={!inputText.trim() || isSending}
+            activeOpacity={0.8}
+          >
+            {isSending ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Feather name="arrow-up" size={20} color="#FFF" />
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Flashcard Review Modal */}
       <FlashcardDeckModal visible={showFlashcardModal} onClose={() => setShowFlashcardModal(false)} />
 
       {/* Book Picker Modal */}
-      <Modal visible={showBookPicker} animationType="fade" transparent onRequestClose={() => setShowBookPicker(false)}>
+      <Modal
+        visible={showBookPicker}
+        animationType="fade"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setShowBookPicker(false)}
+      >
         <TouchableOpacity style={styles.pickerOverlay} activeOpacity={1} onPress={() => setShowBookPicker(false)}>
           <View style={[styles.pickerCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.pickerTitle, { color: colors.foreground }]}>Select Book Context</Text>
-            <TouchableOpacity
-              onPress={() => {
-                setSelectedBook(null);
-                setShowBookPicker(false);
-              }}
-              style={[styles.pickerOption, !selectedBook && { backgroundColor: `${colors.primary}15` }]}
-            >
-              <Feather name="globe" size={16} color={colors.primary} />
-              <Text style={[styles.pickerOptionText, { color: colors.foreground }]}>General Reading Conversation</Text>
-            </TouchableOpacity>
-
-            {books.map(b => (
+            <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
               <TouchableOpacity
-                key={b.id}
                 onPress={() => {
-                  setSelectedBook(b);
+                  setSelectedBook(null);
                   setShowBookPicker(false);
                 }}
-                style={[styles.pickerOption, selectedBook?.id === b.id && { backgroundColor: `${colors.primary}15` }]}
+                style={[styles.pickerOption, !selectedBook && { backgroundColor: `${colors.primary}15` }]}
               >
-                <Feather name="book" size={16} color={b.coverColor || colors.primary} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.pickerOptionText, { color: colors.foreground }]} numberOfLines={1}>{b.title}</Text>
-                  <Text style={[styles.pickerOptionSub, { color: colors.mutedForeground }]}>{b.author || 'Unknown'}</Text>
-                </View>
+                <Feather name="globe" size={16} color={colors.primary} />
+                <Text style={[styles.pickerOptionText, { color: colors.foreground }]}>General Reading Conversation</Text>
               </TouchableOpacity>
-            ))}
+
+              {books.map(b => (
+                <TouchableOpacity
+                  key={b.id}
+                  onPress={() => {
+                    setSelectedBook(b);
+                    setShowBookPicker(false);
+                  }}
+                  style={[styles.pickerOption, selectedBook?.id === b.id && { backgroundColor: `${colors.primary}15` }]}
+                >
+                  <Feather name="book" size={16} color={b.coverColor || colors.primary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.pickerOptionText, { color: colors.foreground }]} numberOfLines={1}>{b.title}</Text>
+                    <Text style={[styles.pickerOptionSub, { color: colors.mutedForeground }]}>{b.author || 'Unknown'}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
           </View>
         </TouchableOpacity>
       </Modal>
 
       {/* Coaching Style Inspector Modal */}
-      <Modal visible={showEvolutionModal} animationType="slide" transparent onRequestClose={() => setShowEvolutionModal(false)}>
+      <Modal
+        visible={showEvolutionModal}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setShowEvolutionModal(false)}
+      >
         <View style={styles.pickerOverlay}>
           <View style={[styles.evolutionModal, { backgroundColor: colors.background, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
@@ -563,6 +600,9 @@ const styles = StyleSheet.create({
     padding: 6,
   },
   chatList: {
+    width: '100%',
+    maxWidth: 820,
+    alignSelf: 'center',
     padding: 16,
     paddingBottom: 24,
     gap: 14,
@@ -708,12 +748,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderTopWidth: 1,
+  },
+  inputInner: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     gap: 10,
+    width: '100%',
+    maxWidth: 820,
+    alignSelf: 'center',
   },
   input: {
     flex: 1,
@@ -772,7 +817,8 @@ const styles = StyleSheet.create({
   },
   evolutionModal: {
     width: '100%',
-    height: '85%',
+    maxWidth: 640,
+    maxHeight: '85%',
     borderRadius: 28,
     borderWidth: 1,
     paddingTop: 16,

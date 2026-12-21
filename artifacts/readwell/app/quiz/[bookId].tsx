@@ -8,6 +8,7 @@ import {
   TextInput,
   ActivityIndicator,
   Animated,
+  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -470,7 +471,10 @@ export default function QuizScreen() {
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom + 12;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       {/* Header */}
       <View style={[styles.header, { paddingTop: topPad }]}>
         <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -708,7 +712,7 @@ export default function QuizScreen() {
           </TouchableOpacity>
         )}
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -732,6 +736,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
     paddingHorizontal: 20,
     paddingBottom: 12,
   },
@@ -753,9 +760,17 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   qNum: { fontSize: 14, fontFamily: 'Inter_500Medium' },
-  dots: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, marginBottom: 24 },
+  dots: {
+    flexDirection: 'row',
+    gap: 8,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    marginBottom: 24,
+  },
   dot: { flex: 1, height: 5, borderRadius: 2.5 },
-  scrollContent: { paddingHorizontal: 20, gap: 16 },
+  scrollContent: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, gap: 16 },
   typeTag: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8, marginBottom: 8 },
   typeTagText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', textTransform: 'uppercase', letterSpacing: 0.5 },
   questionText: { fontSize: 20, fontFamily: 'Newsreader_700Bold', lineHeight: 30, marginBottom: 16 },
@@ -804,12 +819,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: 'Inter_600SemiBold',
   },
-  footer: { padding: 16, borderTopWidth: 1 },
+  footer: { padding: 16, borderTopWidth: 1, alignItems: 'center' },
   footerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    width: '100%',
+    maxWidth: 680,
     borderRadius: 14,
     paddingVertical: 16,
   },

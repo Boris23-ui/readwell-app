@@ -72,6 +72,7 @@ function ZoomOverlay({
   onClose: () => void;
 }) {
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [zoomPct, setZoomPct] = useState(100);
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
@@ -157,7 +158,7 @@ function ZoomOverlay({
   const imgH = imgW / safeAspect;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.overlayRoot}>
         <View style={styles.overlayBg}>
           <GestureDetector gesture={composed}>
@@ -171,12 +172,23 @@ function ZoomOverlay({
           </GestureDetector>
           <TouchableOpacity
             onPress={onClose}
-            style={styles.overlayClose}
+            style={[
+              styles.overlayClose,
+              {
+                top: Platform.OS === 'web' ? 24 : Math.max(20, insets.top + 12),
+                right: Platform.OS === 'web' ? 20 : Math.max(20, insets.right + 12),
+              },
+            ]}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <Feather name="x" size={26} color="#FFF" />
           </TouchableOpacity>
-          <View style={styles.zoomControlsBar}>
+          <View
+            style={[
+              styles.zoomControlsBar,
+              { bottom: Platform.OS === 'web' ? 84 : Math.max(68, insets.bottom + 48) },
+            ]}
+          >
             <TouchableOpacity
               testID="pdf-zoom-out"
               onPress={() => applyScale(savedScale.value - 0.5)}
