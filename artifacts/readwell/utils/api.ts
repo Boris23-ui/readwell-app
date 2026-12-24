@@ -1073,3 +1073,45 @@ export async function sendFamilyRewardApi(payload: {
   }
   return response.json();
 }
+
+export interface ParentAiDigestResponse {
+  headline: string;
+  summary: string;
+  discussionQuestions: string[];
+  source: 'gemini' | 'fallback';
+}
+
+export async function fetchParentAiDigestApi(): Promise<ParentAiDigestResponse> {
+  const response = await fetch(`${getBaseUrl()}/api/family/ai-parent-digest`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({}),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to load AI family digest');
+  }
+  return response.json();
+}
+
+export interface KidStorySparkResponse {
+  spark: string;
+  curiosityQuestion: string;
+  badgeIdea: string;
+  source: 'gemini' | 'fallback';
+}
+
+export async function fetchKidStorySparkApi(payload: {
+  bookTitle: string;
+  kidName?: string;
+  recentScore?: number;
+}): Promise<KidStorySparkResponse> {
+  const response = await fetch(`${getBaseUrl()}/api/family/ai-kid-spark`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to generate story spark');
+  }
+  return response.json();
+}

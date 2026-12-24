@@ -403,8 +403,8 @@ export default function LoginScreen() {
             ]}
           >
             {([
-              { key: 'individual', label: 'Individual', icon: 'user' as const },
-              { key: 'parent', label: 'Parent', icon: 'users' as const },
+              { key: 'individual', label: 'Individual', art: APP_ART.individualFocus },
+              { key: 'parent', label: 'Parent', art: APP_ART.parentHub },
             ]).map((option) => {
               const active = selectedRole === option.key;
               return (
@@ -422,11 +422,9 @@ export default function LoginScreen() {
                     },
                   ]}
                 >
-                  <Feather
-                    name={option.icon}
-                    size={15}
-                    color={active ? colors.terracotta : colors.mutedForeground}
-                  />
+                  <View style={{ width: 22, height: 22, borderRadius: 7, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: active ? `${colors.terracotta}44` : colors.border }}>
+                    <Image source={option.art} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  </View>
                   <Text
                     style={[
                       styles.roleOptionText,
@@ -764,7 +762,9 @@ export default function LoginScreen() {
               ]}
               activeOpacity={0.8}
             >
-              <Feather name="key" size={13} color={colors.sageDeep} />
+              <View style={{ width: 20, height: 20, borderRadius: 6, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: `${colors.sageDeep}44` }}>
+                <Image source={APP_ART.kidExplorer} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              </View>
               <Text style={[styles.kidJoinPillText, { color: colors.foreground }]}>
                 Are you a kid? Join with a parent code
               </Text>

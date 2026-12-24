@@ -27,6 +27,7 @@ import { WhileYouWereAwayCard } from '@/components/WhileYouWereAwayCard';
 import { ReviewQueueCard } from '@/components/ReviewQueueCard';
 import { ParentHomeDashboard } from '@/components/ParentHomeDashboard';
 import { KidHomeBanner } from '@/components/KidHomeBanner';
+import { KidQuestCard } from '@/components/KidQuestCard';
 import { APP_ART } from '@/constants/appArt';
 import { getXpProgressInLevel } from '@/utils/xp';
 import {
@@ -50,6 +51,7 @@ export default function HomeScreen() {
   const kidSharedBooks = effectiveRole === 'kid' && activeKidId
     ? sharedBooks.filter((sb) => sb.kidId === activeKidId)
     : [];
+  const activeKidSharedBook = kidSharedBooks[0] ?? null;
 
   if (effectiveRole === 'parent') {
     return <ParentHomeDashboard />;
@@ -613,6 +615,11 @@ export default function HomeScreen() {
     >
       {/* ── Greeting Header ── */}
       <View style={[styles.topBar, { paddingHorizontal: horizontalPadding }]}>
+        {effectiveRole !== 'kid' && (
+          <View style={{ width: 42, height: 42, borderRadius: 13, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border, marginRight: 10 }}>
+            <Image source={APP_ART.individualFocus} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          </View>
+        )}
         <View style={{ flex: 1, gap: 2 }}>
           <View style={styles.greetingMetaRow}>
             <Text style={[styles.greetingEyebrow, { color: colors.mutedForeground }]}>
@@ -647,7 +654,15 @@ export default function HomeScreen() {
       </View>
 
       {effectiveRole === 'kid' && (
-        <KidHomeBanner horizontalPadding={horizontalPadding} />
+        <>
+          <KidHomeBanner horizontalPadding={horizontalPadding} />
+          <KidQuestCard
+            kidName={displayName}
+            starBalance={activeKidProfile?.rewardStars ?? 0}
+            activeSharedBook={activeKidSharedBook}
+            horizontalPadding={horizontalPadding}
+          />
+        </>
       )}
 
       {/* ── Responsive Dashboard Area ── */}

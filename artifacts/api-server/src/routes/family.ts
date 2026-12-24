@@ -2,6 +2,7 @@ import { Router, type IRouter, type Response } from 'express';
 import { optionalAuth, type AuthenticatedRequest } from '../middlewares/auth';
 import { createRateLimiter } from '../middlewares/rateLimit';
 import { logger } from '../lib/logger';
+import { aiGateway } from '../lib/aiGateway';
 import {
   PayPalError,
   captureOrder,
@@ -627,6 +628,198 @@ router.post(
       res.status(201).json(result);
     } catch (err) {
       handleFamilyError(res, err, 'POST /family/rewards');
+    }
+  },
+);
+
+function safeParseJsonObject(raw: string): Record<string, any> | null {
+  try {
+    const cleaned = raw
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// 16. Gemini Parent AI Digest & Dinner-Table Discussion Prompts
+router.post(
+  '/family/ai-parent-digest',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const state = await getFamilyState(req.user!.id);
+      const kidNames = state.kids.map((k) => k.name).filter(Boolean);
+      const uniqueTitles = Array.from(
+        new Set(
+          state.sharedBooks
+            .map((sb) => sb.bookSnapshot?.title)
+            .filter((t): t is string => Boolean(t && t.trim())),
+        ),
+      ).slice(0, 5);
+      const quizScores = state.sharedBooks
+        .map((sb) => sb.lastQuizScore)
+        .filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
+      const avgQuiz =
+        quizScores.length > 0
+          ? Math.round(quizScores.reduce((a, b) => a + b, 0) / quizScores.length)
+          : null;
+      const readingNow = state.kids.filter((k) => k.isOnline && k.isReading).length;
+
+      const fallback = {
+        headline:
+          readingNow > 0
+            ? `${readingNow} reader${readingNow === 1 ? '' : 's'} diving into a story right now`
+            : uniqueTitles.length > 0
+              ? `Active family reads: ${uniqueTitles[0]}`
+              : 'Ready for your next family reading spark',
+        summary:
+          state.kids.length === 0
+            ? 'Add your first child profile to start sharing books, tracking live reading, and sparking dinner-table conversations.'
+            : uniqueTitles.length > 0
+              ? `${kidNames.join(' & ')} ha${kidNames.length === 1 ? 's' : 've'} ${state.sharedBooks.length} shared book${state.sharedBooks.length === 1 ? '' : 's'}${avgQuiz !== null ? ` with a ${avgQuiz}% average quiz score` : ''}. A quick question after reading helps memory stick.`
+              : `Share a short book with ${kidNames.join(' & ')} to unlock live progress updates and AI dinner-table prompts.`,
+        discussionQuestions:
+          uniqueTitles.length > 0
+            ? [
+                `What was the most surprising idea you discovered in "${uniqueTitles[0]}" today?`,
+                'If you could ask the author one curious question right now, what would it be?',
+              ]
+            : [
+                'Which story world or science mystery would you love to explore tonight?',
+                'What is one cool fact you remember from something you read this week?',
+              ],
+        source: 'fallback' as const,
+      };
+
+      const prompt = [
+        'You are ReadWell, a warm family reading assistant.',
+        'Generate a concise, encouraging parent reading digest in STRICT JSON only (no markdown, no extra text).',
+        `JSON keys: {"headline": string (max 65 chars), "summary": string (1-2 short sentences), "discussionQuestions": [string, string] (2 fun dinner-table questions for kids)}`,
+        `Kids: ${kidNames.join(', ') || 'none yet'}.`,
+        `Shared books: ${uniqueTitles.join(', ') || 'none yet'}.`,
+        `Currently reading now: ${readingNow}.`,
+        `Average quiz score: ${avgQuiz !== null ? `${avgQuiz}%` : 'no quizzes yet'}.`,
+      ].join('\n');
+
+      const aiRes = await aiGateway.generate({
+        purpose: 'coach',
+        priority: 'optional',
+        systemInstruction:
+          'You are ReadWell, a warm family reading assistant. Always reply with strict JSON only.',
+        prompt,
+        responseMimeType: 'application/json',
+        maxOutputTokens: 320,
+        temperature: 0.6,
+        cacheTtlMs: 300_000,
+        fallbackFn: () => JSON.stringify(fallback),
+      });
+
+      const parsed = safeParseJsonObject(aiRes.text);
+      if (
+        !parsed ||
+        typeof parsed.headline !== 'string' ||
+        typeof parsed.summary !== 'string' ||
+        !Array.isArray(parsed.discussionQuestions)
+      ) {
+        res.json(fallback);
+        return;
+      }
+
+      const questions = parsed.discussionQuestions
+        .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+        .slice(0, 2);
+
+      res.json({
+        headline: parsed.headline.trim().slice(0, 90) || fallback.headline,
+        summary: parsed.summary.trim().slice(0, 280) || fallback.summary,
+        discussionQuestions: questions.length > 0 ? questions : fallback.discussionQuestions,
+        source: aiRes.inputTokens > 0 || aiRes.cached ? 'gemini' : 'fallback',
+      });
+    } catch (err) {
+      handleFamilyError(res, err, 'POST /family/ai-parent-digest');
+    }
+  },
+);
+
+// 17. Gemini Kid Story Spark & Curiosity Encouragement
+router.post(
+  '/family/ai-kid-spark',
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        bookTitle?: unknown;
+        kidName?: unknown;
+        recentScore?: unknown;
+      };
+      const bookTitle =
+        typeof body.bookTitle === 'string' && body.bookTitle.trim()
+          ? body.bookTitle.trim().slice(0, 120)
+          : 'your book';
+      const kidName =
+        typeof body.kidName === 'string' && body.kidName.trim()
+          ? body.kidName.trim().slice(0, 60)
+          : 'Explorer';
+      const recentScore =
+        typeof body.recentScore === 'number' && Number.isFinite(body.recentScore)
+          ? Math.max(0, Math.min(100, Math.round(body.recentScore)))
+          : null;
+
+      const fallback = {
+        spark: `Awesome curiosity, ${kidName}! Every page you read in "${bookTitle}" powers up your imagination.`,
+        curiosityQuestion: `What clue in "${bookTitle}" makes you want to turn the very next page?`,
+        badgeIdea: recentScore !== null && recentScore >= 80 ? 'Quiz Comet' : 'Curious Explorer',
+        source: 'fallback' as const,
+      };
+
+      const prompt = [
+        'You are ReadWell, a joyful, safe, age-appropriate reading buddy for kids.',
+        'Return STRICT JSON only (no markdown, no extra text):',
+        '{"spark": string (1 enthusiastic encouraging sentence), "curiosityQuestion": string (1 playful question about the book), "badgeIdea": string (2-3 word fun badge title)}',
+        `Kid name: ${kidName}.`,
+        `Book title: ${bookTitle}.`,
+        `Recent quiz score: ${recentScore !== null ? `${recentScore}%` : 'not taken yet'}.`,
+      ].join('\n');
+
+      const aiRes = await aiGateway.generate({
+        purpose: 'coach',
+        priority: 'optional',
+        systemInstruction:
+          'You are ReadWell, a joyful, safe, age-appropriate reading buddy for kids. Always reply with strict JSON only.',
+        prompt,
+        responseMimeType: 'application/json',
+        maxOutputTokens: 240,
+        temperature: 0.7,
+        cacheTtlMs: 300_000,
+        fallbackFn: () => JSON.stringify(fallback),
+      });
+
+      const parsed = safeParseJsonObject(aiRes.text);
+      if (
+        !parsed ||
+        typeof parsed.spark !== 'string' ||
+        typeof parsed.curiosityQuestion !== 'string'
+      ) {
+        res.json(fallback);
+        return;
+      }
+
+      res.json({
+        spark: parsed.spark.trim().slice(0, 220) || fallback.spark,
+        curiosityQuestion: parsed.curiosityQuestion.trim().slice(0, 200) || fallback.curiosityQuestion,
+        badgeIdea:
+          typeof parsed.badgeIdea === 'string' && parsed.badgeIdea.trim()
+            ? parsed.badgeIdea.trim().slice(0, 40)
+            : fallback.badgeIdea,
+        source: aiRes.inputTokens > 0 || aiRes.cached ? 'gemini' : 'fallback',
+      });
+    } catch (err) {
+      handleFamilyError(res, err, 'POST /family/ai-kid-spark');
     }
   },
 );

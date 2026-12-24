@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -20,6 +21,8 @@ import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useFamily } from '@/context/FamilyContext';
+import { APP_ART } from '@/constants/appArt';
+import { fetchParentAiDigestApi, type ParentAiDigestResponse } from '@/utils/api';
 import { showToast } from '@/utils/alert';
 import { LivePresenceDot, LiveReadingBadge } from './LiveReadingBadge';
 import { ShareBookModal } from './ShareBookModal';
@@ -58,11 +61,49 @@ export function ParentHomeDashboard() {
     addKid,
     allocateTokens,
     sendReward,
+    sendMessage,
     shareInvite,
     enterKidMode,
     refreshFamily,
     isRefreshing,
   } = useFamily();
+
+  // Gemini Parent AI Digest state
+  const [aiDigest, setAiDigest] = useState<ParentAiDigestResponse | null>(null);
+  const [isLoadingDigest, setIsLoadingDigest] = useState(false);
+
+  const handleLoadAiDigest = async () => {
+    if (isLoadingDigest) return;
+    setIsLoadingDigest(true);
+    try {
+      const res = await fetchParentAiDigestApi();
+      setAiDigest(res);
+    } catch {
+      showToast('Could not generate reading pulse right now.', 'error');
+    } finally {
+      setIsLoadingDigest(false);
+    }
+  };
+
+  const handleAskQuestionInChat = async (question: string) => {
+    const targetKid = kids[0];
+    if (!targetKid) {
+      showToast('Add a child profile first to send a prompt.', 'info');
+      return;
+    }
+    try {
+      await sendMessage({
+        kidId: targetKid.id,
+        body: question,
+        senderRole: 'parent',
+        senderName: parentName,
+        messageType: 'text',
+      });
+      showToast(`Sent to ${targetKid.name}'s chat!`, 'success');
+    } catch {
+      showToast('Could not send prompt right now.', 'error');
+    }
+  };
 
   // Modals
   const [showTokenModal, setShowTokenModal] = useState(false);
@@ -277,6 +318,9 @@ export function ParentHomeDashboard() {
         {/* ── Header ── */}
         <Animated.View entering={FadeInDown.duration(280)} style={styles.header}>
           <View style={styles.headerTopRow}>
+            <View style={{ width: 46, height: 46, borderRadius: 15, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: `${colors.terracotta}44`, marginRight: 12 }}>
+              <Image source={APP_ART.parentHub} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.eyebrow, { color: colors.mutedForeground }]}>
                 {greeting} · Family Hub
@@ -321,8 +365,8 @@ export function ParentHomeDashboard() {
                 },
               ]}
             >
-              <View style={[styles.tokenIconDot, { backgroundColor: `${colors.honey}44` }]}>
-                <Feather name="disc" size={14} color={colors.honeyDeep} />
+              <View style={{ width: 24, height: 24, borderRadius: 8, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: `${colors.honeyDeep}44` }}>
+                <Image source={APP_ART.tokenVault} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               </View>
               <Text style={[styles.tokenVaultText, { color: colors.foreground }]}>
                 {vaultBalance} Tokens
@@ -346,6 +390,96 @@ export function ParentHomeDashboard() {
         </Animated.View>
 
         {/* ── Live Family Reading Pulse ── */}
+        <Animated.View entering={FadeInDown.delay(40).duration(280)} style={styles.section}>
+          <View
+            testID="parent-ai-digest-card"
+            style={{
+              backgroundColor: colors.card,
+              borderColor: `${colors.terracotta}45`,
+              borderWidth: 1.5,
+              borderRadius: 22,
+              padding: 16,
+              gap: 10,
+              shadowColor: colors.shadow,
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.08,
+              shadowRadius: 12,
+              elevation: 2,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={{ width: 38, height: 38, borderRadius: 12, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border }}>
+                <Image source={APP_ART.familyChat} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.9, color: colors.terracotta }}>
+                  AI FAMILY DIGEST
+                </Text>
+                <Text style={{ fontSize: 16, fontFamily: 'Newsreader_600SemiBold', color: colors.foreground }}>
+                  {aiDigest ? aiDigest.headline : 'Dinner-table reading prompts'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                testID="parent-ai-digest-btn"
+                onPress={handleLoadAiDigest}
+                disabled={isLoadingDigest}
+                activeOpacity={0.85}
+                style={{ backgroundColor: colors.honey, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 5 }}
+              >
+                {isLoadingDigest ? (
+                  <ActivityIndicator size="small" color="#1F1C18" />
+                ) : (
+                  <>
+                    <Feather name="zap" size={12} color="#1F1C18" />
+                    <Text style={{ color: '#1F1C18', fontSize: 12, fontFamily: 'Inter_700Bold' }}>
+                      {aiDigest ? 'Refresh' : 'Generate'}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 19, color: colors.mutedForeground }}>
+              {aiDigest
+                ? aiDigest.summary
+                : 'Generate an AI summary of your kids’ reading activity plus 2 fun questions you can send straight to Family Chat.'}
+            </Text>
+
+            {aiDigest && aiDigest.discussionQuestions.length > 0 && (
+              <View style={{ gap: 8, marginTop: 2 }}>
+                {aiDigest.discussionQuestions.map((q, idx) => (
+                  <View
+                    key={`dq-${idx}`}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      backgroundColor: colors.cardFelt,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                      borderRadius: 14,
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                    }}
+                  >
+                    <Text style={{ flex: 1, fontSize: 12.5, fontFamily: 'Inter_500Medium', color: colors.foreground, lineHeight: 18 }}>
+                      “{q}”
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => handleAskQuestionInChat(q)}
+                      style={{ backgroundColor: `${colors.sage}28`, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}
+                    >
+                      <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.sageDeep }}>
+                        Ask in Chat
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        </Animated.View>
+
         <Animated.View entering={FadeInDown.delay(60).duration(300)} style={styles.section}>
           <View style={styles.sectionHeaderRow}>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
@@ -553,8 +687,8 @@ export function ParentHomeDashboard() {
                         style={[styles.kidActionBtn, { backgroundColor: `${colors.honey}33` }]}
                         activeOpacity={0.8}
                       >
-                        <Feather name="award" size={13} color={colors.honeyDeep} />
-                        <Text style={[styles.kidActionText, { color: '#1F1C18' }]}>
+                        <Image source={APP_ART.rewardStar} style={{ width: 15, height: 15, borderRadius: 4 }} resizeMode="cover" />
+                        <Text style={[styles.kidActionText, { color: colors.honeyDeep }]}>
                           Reward
                         </Text>
                       </TouchableOpacity>

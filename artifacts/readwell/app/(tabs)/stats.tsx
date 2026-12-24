@@ -6,6 +6,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   Platform,
+  Image,
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, Layout, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,7 +14,9 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
+import { useFamily } from '@/context/FamilyContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { APP_ART } from '@/constants/appArt';
 import { StatCard } from '@/components/StatCard';
 import { BadgeItem } from '@/components/BadgeItem';
 import { WeeklyChart } from '@/components/WeeklyChart';
@@ -30,6 +33,7 @@ export default function StatsScreen() {
   const insets = useSafeAreaInsets();
   const { tabBar, horizontalPadding, maxContentWidth } = useResponsive();
   const { profile, books, sessions, dailyActivities } = useApp();
+  const { effectiveRole, kids, sharedBooks, activeKidProfile } = useFamily();
   const { hasFeature, openUpgradeModal } = useEntitlements();
   const freezeCount = profile?.streakFreezeCount ?? 0;
   const hasFreezeFeature = hasFeature('streakFreeze');
@@ -72,16 +76,98 @@ export default function StatsScreen() {
       <View style={[styles.header, { paddingTop: topPad, paddingHorizontal: horizontalPadding }]}>
         <View style={[styles.circuitPill, { borderColor: `${colors.honeyDeep}66`, backgroundColor: `${colors.honey}18` }]}>
           <Text style={[styles.circuitPillText, { color: colors.honeyDeep }]}>
-            YOUR PROGRESS
+            {effectiveRole === 'parent'
+              ? 'FAMILY PROGRESS'
+              : effectiveRole === 'kid'
+                ? 'MY READING JOURNEY'
+                : 'YOUR PROGRESS'}
           </Text>
         </View>
         <Text style={[styles.title, { color: colors.foreground }]}>
-          Reading Stats
+          {effectiveRole === 'parent'
+            ? 'Family Stats'
+            : effectiveRole === 'kid'
+              ? 'My Star Jar & Stats'
+              : 'Reading Stats'}
         </Text>
         <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          Track your daily habit, comprehension growth, and milestones over time.
+          {effectiveRole === 'parent'
+            ? 'See your family’s shared books, rewards, live reading, and quiz scores.'
+            : effectiveRole === 'kid'
+              ? 'Watch your stars, tokens, and reading streak grow every day!'
+              : 'Track your daily habit, comprehension growth, and milestones over time.'}
         </Text>
       </View>
+
+      {effectiveRole === 'parent' && (
+        <View
+          testID="stats-parent-overview"
+          style={[
+            styles.section,
+            styles.feltCard,
+            { backgroundColor: colors.card, borderColor: `${colors.terracotta}55`, shadowColor: colors.shadow, gap: 12 },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ width: 46, height: 46, borderRadius: 14, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border }}>
+              <Image source={APP_ART.parentHub} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.cardTitle, { color: colors.foreground }]}>Family Reading Overview</Text>
+              <Text style={{ fontSize: 12.5, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+                {kids.length} reader{kids.length === 1 ? '' : 's'} · {kids.filter((k) => k.isOnline && k.isReading).length} reading now
+              </Text>
+            </View>
+            <Image source={APP_ART.rewardStar} style={{ width: 32, height: 32, borderRadius: 10 }} resizeMode="cover" />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1, backgroundColor: colors.cardFelt, borderRadius: 14, padding: 12, alignItems: 'center' }}>
+              <Text style={{ fontSize: 20, fontFamily: 'Newsreader_600SemiBold', color: colors.honeyDeep }}>
+                {kids.reduce((sum, k) => sum + (k.rewardStars || 0), 0)}
+              </Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>TOTAL STARS</Text>
+            </View>
+            <View style={{ flex: 1, backgroundColor: colors.cardFelt, borderRadius: 14, padding: 12, alignItems: 'center' }}>
+              <Text style={{ fontSize: 20, fontFamily: 'Newsreader_600SemiBold', color: colors.sageDeep }}>
+                {sharedBooks.length}
+              </Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>SHARED BOOKS</Text>
+            </View>
+            <View style={{ flex: 1, backgroundColor: colors.cardFelt, borderRadius: 14, padding: 12, alignItems: 'center' }}>
+              <Text style={{ fontSize: 20, fontFamily: 'Newsreader_600SemiBold', color: colors.terracotta }}>
+                {kids.reduce((sum, k) => sum + (k.tokenBalance || 0), 0)}
+              </Text>
+              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>KID TOKENS</Text>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {effectiveRole === 'kid' && (
+        <View
+          testID="stats-kid-starjar"
+          style={[
+            styles.section,
+            styles.feltCard,
+            { backgroundColor: colors.card, borderColor: `${colors.honeyDeep}55`, shadowColor: colors.shadow, flexDirection: 'row', alignItems: 'center', gap: 12 },
+          ]}
+        >
+          <View style={{ width: 52, height: 52, borderRadius: 16, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border }}>
+            <Image source={APP_ART.rewardStar} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.cardTitle, { color: colors.foreground }]}>
+              {activeKidProfile?.rewardStars ?? 0} Stars Earned
+            </Text>
+            <Text style={{ fontSize: 12.5, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
+              {activeKidProfile?.tokenBalance ?? 0} tokens ready for new books & quizzes
+            </Text>
+          </View>
+          <View style={{ width: 42, height: 42, borderRadius: 13, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border }}>
+            <Image source={APP_ART.tokenVault} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          </View>
+        </View>
+      )}
 
       {/* Stat cards */}
       <Animated.View entering={ZoomIn.springify()} layout={Layout.springify()} style={styles.section}>

@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useFamily } from '@/context/FamilyContext';
+import { APP_ART } from '@/constants/appArt';
 import { LiveReadingBadge } from './LiveReadingBadge';
 
 export interface KidHomeBannerProps {
@@ -76,14 +77,14 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
           <LiveReadingBadge isOnline isReading={false} compact />
 
           <View style={[styles.statPill, { backgroundColor: `${colors.honey}2E` }]}>
-            <Feather name="disc" size={12} color={colors.honeyDeep} />
+            <Image source={APP_ART.tokenVault} style={{ width: 16, height: 16, borderRadius: 5 }} resizeMode="cover" />
             <Text style={[styles.statPillText, { color: colors.honeyDeep }]}>
               {tokenBalance} Tokens
             </Text>
           </View>
 
           <View style={[styles.statPill, { backgroundColor: `${colors.terracotta}1A` }]}>
-            <Feather name="star" size={12} color={colors.terracotta} />
+            <Image source={APP_ART.rewardStar} style={{ width: 16, height: 16, borderRadius: 5 }} resizeMode="cover" />
             <Text style={[styles.statPillText, { color: colors.terracotta }]}>
               {starBalance} Stars
             </Text>

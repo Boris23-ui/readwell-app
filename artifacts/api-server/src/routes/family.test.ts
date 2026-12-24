@@ -602,4 +602,32 @@ describe('Family Hub API & Store', () => {
       .set(asUser('stranger_x'))
       .expect(403);
   });
+
+  it('returns Gemini/fallback parent digest and kid story spark payloads', async () => {
+    const setupRes = await request(app)
+      .post('/api/family/setup')
+      .set(asUser('parent_ai'))
+      .send({ parentName: 'Mom', kids: [{ name: 'Maya' }] })
+      .expect(200);
+    expect(setupRes.body.kids).toHaveLength(1);
+
+    const digestRes = await request(app)
+      .post('/api/family/ai-parent-digest')
+      .set(asUser('parent_ai'))
+      .send({})
+      .expect(200);
+    expect(typeof digestRes.body.headline).toBe('string');
+    expect(typeof digestRes.body.summary).toBe('string');
+    expect(Array.isArray(digestRes.body.discussionQuestions)).toBe(true);
+    expect(digestRes.body.discussionQuestions.length).toBeGreaterThan(0);
+
+    const sparkRes = await request(app)
+      .post('/api/family/ai-kid-spark')
+      .set(asUser('kid_maya'))
+      .send({ bookTitle: 'The Golden Sunrise Book', kidName: 'Maya', recentScore: 95 })
+      .expect(200);
+    expect(typeof sparkRes.body.spark).toBe('string');
+    expect(typeof sparkRes.body.curiosityQuestion).toBe('string');
+    expect(typeof sparkRes.body.badgeIdea).toBe('string');
+  });
 });

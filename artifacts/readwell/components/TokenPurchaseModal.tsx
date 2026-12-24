@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -16,6 +17,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useColors } from '@/hooks/useColors';
 import { useFamily } from '@/context/FamilyContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { APP_ART } from '@/constants/appArt';
 import type { FamilyTokenPack } from '@/types';
 
 const FALLBACK_PACKS: FamilyTokenPack[] = [
@@ -170,6 +172,9 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
         >
           {/* Header */}
           <View style={styles.header}>
+            <View style={{ width: 46, height: 46, borderRadius: 14, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: `${colors.honeyDeep}55`, marginRight: 10 }}>
+              <Image source={APP_ART.tokenVault} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            </View>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={[styles.eyebrow, { color: colors.honeyDeep }]}>
                 FAMILY TOKEN VAULT
