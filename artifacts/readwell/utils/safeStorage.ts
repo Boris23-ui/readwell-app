@@ -349,6 +349,13 @@ export function sanitizeProfile(raw: unknown, defaultProfile: UserProfile): User
     totalMinutesRead: typeof p.totalMinutesRead === 'number' && Number.isFinite(p.totalMinutesRead) ? Math.max(0, p.totalMinutesRead) : 0,
     totalBooksFinished: typeof p.totalBooksFinished === 'number' && Number.isFinite(p.totalBooksFinished) ? Math.max(0, p.totalBooksFinished) : 0,
     email: typeof p.email === 'string' ? p.email : defaultProfile.email,
+    accountRole:
+      p.accountRole === 'parent' || p.accountRole === 'kid' || p.accountRole === 'individual'
+        ? p.accountRole
+        : defaultProfile.accountRole,
+    familyId: typeof p.familyId === 'string' && p.familyId.trim() ? p.familyId.trim() : defaultProfile.familyId,
+    kidId: typeof p.kidId === 'string' && p.kidId.trim() ? p.kidId.trim() : defaultProfile.kidId,
+    parentName: typeof p.parentName === 'string' && p.parentName.trim() ? p.parentName.trim() : defaultProfile.parentName,
     createdAt: typeof p.createdAt === 'string' ? p.createdAt : defaultProfile.createdAt,
   };
 }

@@ -1,6 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { UserProfile, Book, ReadingSession, DailyActivity, Segment, Bookmark, Highlight, BadgeKey, BADGE_INFO } from '@/types';
+import {
+  UserProfile,
+  AccountRole,
+  Book,
+  OriginalFileFormat,
+  ReadingSession,
+  DailyActivity,
+  Segment,
+  Bookmark,
+  Highlight,
+  BadgeKey,
+  BADGE_INFO,
+} from '@/types';
 import {
   parseStoredJson,
   isArray,
@@ -108,10 +120,70 @@ export function mergeBadgeKeys(
   return Array.from(merged);
 }
 
+const VALID_ACCOUNT_ROLES: AccountRole[] = ['individual', 'parent', 'kid'];
+const VALID_ORIGINAL_FORMATS: OriginalFileFormat[] = ['pdf', 'html', 'markdown', 'text', 'image'];
+
+function pickAccountRole(value: unknown): AccountRole | undefined {
+  return typeof value === 'string' && VALID_ACCOUNT_ROLES.includes(value as AccountRole)
+    ? (value as AccountRole)
+    : undefined;
+}
+
+function pickOriginalFormat(value: unknown): OriginalFileFormat | undefined {
+  return typeof value === 'string' && VALID_ORIGINAL_FORMATS.includes(value as OriginalFileFormat)
+    ? (value as OriginalFileFormat)
+    : undefined;
+}
+
+function preserveProfileFamilyFields(raw: Record<string, any> | null | undefined, profile: UserProfile): UserProfile {
+  if (!raw || typeof raw !== 'object') return profile;
+  const accountRole = pickAccountRole(raw.accountRole ?? raw.account_role) ?? profile.accountRole;
+  const familyId =
+    typeof raw.familyId === 'string' && raw.familyId.trim()
+      ? raw.familyId.trim()
+      : typeof raw.family_id === 'string' && raw.family_id.trim()
+      ? raw.family_id.trim()
+      : profile.familyId;
+  const kidId =
+    typeof raw.kidId === 'string' && raw.kidId.trim()
+      ? raw.kidId.trim()
+      : typeof raw.kid_id === 'string' && raw.kid_id.trim()
+      ? raw.kid_id.trim()
+      : profile.kidId;
+  const parentName =
+    typeof raw.parentName === 'string' && raw.parentName.trim()
+      ? raw.parentName.trim()
+      : typeof raw.parent_name === 'string' && raw.parent_name.trim()
+      ? raw.parent_name.trim()
+      : profile.parentName;
+
+  return {
+    ...profile,
+    ...(accountRole ? { accountRole } : {}),
+    ...(familyId ? { familyId } : {}),
+    ...(kidId ? { kidId } : {}),
+    ...(parentName ? { parentName } : {}),
+  };
+}
+
 export function mergeSupabaseUserProfile(
   localProfile: UserProfile,
   row: Record<string, any>,
 ): UserProfile {
+  const accountRole = pickAccountRole(row.account_role) ?? localProfile.accountRole;
+  const familyId =
+    typeof row.family_id === 'string' && row.family_id.trim()
+      ? row.family_id.trim()
+      : localProfile.familyId;
+  const kidId =
+    typeof row.kid_id === 'string' && row.kid_id.trim()
+      ? row.kid_id.trim()
+      : localProfile.kidId;
+  const parentName =
+    typeof row.parent_name === 'string' && row.parent_name.trim()
+      ? row.parent_name.trim()
+      : localProfile.parentName;
+
   return {
     ...localProfile,
     name: row.display_name || localProfile.name,
@@ -132,6 +204,10 @@ export function mergeSupabaseUserProfile(
     ),
     onboardingComplete: Boolean(row.display_name || localProfile.onboardingComplete),
     email: row.email || localProfile.email,
+    ...(accountRole ? { accountRole } : {}),
+    ...(familyId ? { familyId } : {}),
+    ...(kidId ? { kidId } : {}),
+    ...(parentName ? { parentName } : {}),
   };
 }
 
@@ -269,7 +345,11 @@ export function mergeLocalAndRemoteBooks(
 
     const effectiveSegments =
       book.segments && book.segments.length > 0
-        ? book.segments
+        ? book.segments.map((seg, i) => {
+            const remoteSeg = remoteSegments?.[i];
+            if (seg.rawContent !== undefined || !remoteSeg?.rawContent) return seg;
+            return { ...seg, rawContent: remoteSeg.rawContent };
+          })
         : hasRemoteSegments
         ? remoteSegments
         : book.segments;
@@ -300,6 +380,29 @@ export function mergeLocalAndRemoteBooks(
     const mergedBookmarks = mergeById<Bookmark>(book.bookmarks, remote?.bookmarks);
     const mergedHighlights = mergeById<Highlight>(book.highlights, remote?.highlights);
 
+    // Never overwrite defined local original-file metadata with undefined from remote rows.
+    const originalFileUrl =
+      book.originalFileUrl ??
+      (typeof remote?.original_file_url === 'string' && remote.original_file_url.trim()
+        ? remote.original_file_url.trim()
+        : undefined);
+    const originalFileName =
+      book.originalFileName ??
+      (typeof remote?.original_file_name === 'string' && remote.original_file_name.trim()
+        ? remote.original_file_name.trim()
+        : undefined);
+    const originalFormat = book.originalFormat ?? pickOriginalFormat(remote?.original_format);
+    const originalMimeType =
+      book.originalMimeType ??
+      (typeof remote?.original_mime_type === 'string' && remote.original_mime_type.trim()
+        ? remote.original_mime_type.trim()
+        : undefined);
+    const originalContent =
+      book.originalContent ??
+      (typeof remote?.original_content === 'string' && remote.original_content.length > 0
+        ? remote.original_content
+        : undefined);
+
     return {
       ...book,
       title: book.title || remote?.title || 'Untitled',
@@ -311,6 +414,11 @@ export function mergeLocalAndRemoteBooks(
       highlights: mergedHighlights.length > 0 ? mergedHighlights : book.highlights,
       currentSegmentIndex: mergedIndex,
       status: mergedStatus,
+      ...(originalFileUrl !== undefined ? { originalFileUrl } : {}),
+      ...(originalFileName !== undefined ? { originalFileName } : {}),
+      ...(originalFormat !== undefined ? { originalFormat } : {}),
+      ...(originalMimeType !== undefined ? { originalMimeType } : {}),
+      ...(originalContent !== undefined ? { originalContent } : {}),
     };
   });
 
@@ -349,6 +457,11 @@ export function mergeLocalAndRemoteBooks(
           ? 'finished'
           : 'in_progress',
       createdAt: row.created_at || new Date().toISOString(),
+      originalFileUrl: typeof row.original_file_url === 'string' ? row.original_file_url : undefined,
+      originalFileName: typeof row.original_file_name === 'string' ? row.original_file_name : undefined,
+      originalFormat: pickOriginalFormat(row.original_format),
+      originalMimeType: typeof row.original_mime_type === 'string' ? row.original_mime_type : undefined,
+      originalContent: typeof row.original_content === 'string' ? row.original_content : undefined,
     });
 
     if (reconstructed) {
@@ -525,7 +638,10 @@ export async function getProfileFromDb(
     defaultProfile,
     isPlainObject,
   );
-  const localProfile: UserProfile = sanitizeProfile(rawProfile, defaultProfile);
+  const localProfile: UserProfile = preserveProfileFamilyFields(
+    rawProfile,
+    sanitizeProfile(rawProfile, defaultProfile),
+  );
 
   if (canSyncCloud(userId)) {
     try {
@@ -587,7 +703,21 @@ export async function saveProfileToDb(userId: string, profile: UserProfile): Pro
 
   if (canSyncCloud(userId)) {
     try {
-      const { error } = await supabase.from('users').upsert(toSupabaseUserUpsert(userId, profile));
+      const baseUpsert = toSupabaseUserUpsert(userId, profile);
+      const extendedUpsert = {
+        ...baseUpsert,
+        ...(profile.accountRole ? { account_role: profile.accountRole } : {}),
+        ...(profile.familyId ? { family_id: profile.familyId } : {}),
+      };
+      // Try syncing family columns if migration 007 is applied; fall back cleanly otherwise.
+      let { error } =
+        profile.accountRole || profile.familyId
+          ? await supabase.from('users').upsert(extendedUpsert)
+          : await supabase.from('users').upsert(baseUpsert);
+      if (error && (profile.accountRole || profile.familyId)) {
+        const fallbackRes = await supabase.from('users').upsert(baseUpsert);
+        error = fallbackRes.error;
+      }
       if (!error) {
         ensuredRemoteUsers.add(userId);
       }
@@ -719,9 +849,21 @@ export async function saveBookToDb(userId: string, book: Book): Promise<void> {
         bookmarks: Array.isArray(sanitized.bookmarks) ? sanitized.bookmarks : [],
         highlights: Array.isArray(sanitized.highlights) ? sanitized.highlights : [],
         pages: Array.isArray(sanitized.pages) ? sanitized.pages : null,
+        ...(sanitized.originalFileUrl ? { original_file_url: sanitized.originalFileUrl } : {}),
+        ...(sanitized.originalFileName ? { original_file_name: sanitized.originalFileName } : {}),
+        ...(sanitized.originalFormat ? { original_format: sanitized.originalFormat } : {}),
+        ...(sanitized.originalMimeType ? { original_mime_type: sanitized.originalMimeType } : {}),
       });
       if (richContentRes.error) {
-        await supabase.from('contents').upsert(baseContentRow);
+        const midContentRes = await supabase.from('contents').upsert({
+          ...baseContentRow,
+          bookmarks: Array.isArray(sanitized.bookmarks) ? sanitized.bookmarks : [],
+          highlights: Array.isArray(sanitized.highlights) ? sanitized.highlights : [],
+          pages: Array.isArray(sanitized.pages) ? sanitized.pages : null,
+        });
+        if (midContentRes.error) {
+          await supabase.from('contents').upsert(baseContentRow);
+        }
       }
 
       const segmentRows = toSupabaseSegmentRows(sanitized);

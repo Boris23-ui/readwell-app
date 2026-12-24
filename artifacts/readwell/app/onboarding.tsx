@@ -9,16 +9,34 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  ActivityIndicator,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import {
+  PENDING_KID_INVITE_KEY,
+  clearPendingParentSetup,
+  generateLocalInviteCode,
+  loadPendingParentSetup,
+  useFamily,
+} from '@/context/FamilyContext';
 import { APP_ART } from '@/constants/appArt';
 import { useAuth } from '@/context/AuthContext';
 import { UserProfile } from '@/types';
+
+const KID_BADGE_COLORS = [
+  '#CF6D4D',
+  '#6A9862',
+  '#52789F',
+  '#B98F2F',
+  '#8B5CF6',
+  '#DB2777',
+];
 
 const READING_LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
 const GOAL_OPTIONS = [10, 15, 20, 30, 45, 60];
@@ -29,13 +47,13 @@ export default function Onboarding() {
   const insets = useSafeAreaInsets();
   const { saveProfile, profile, isLoading: appLoading } = useApp();
   const { user, loading: authLoading } = useAuth();
+  const { family, kids: familyKids, setupParentFamily, shareInvite } = useFamily();
 
-  useEffect(() => {
-    if (!authLoading && !appLoading && profile.onboardingComplete) {
-      router.replace('/(tabs)');
-    }
-  }, [authLoading, appLoading, profile.onboardingComplete]);
-
+  const [flowMode, setFlowMode] = useState<'individual' | 'parent' | 'kid'>(() => {
+    if (profile.accountRole === 'parent') return 'parent';
+    if (profile.accountRole === 'kid') return 'kid';
+    return 'individual';
+  });
   const [step, setStep] = useState(0);
   const [name, setName] = useState(profile.name || user?.displayName || '');
   const [isNameFocused, setIsNameFocused] = useState(false);
@@ -46,12 +64,100 @@ export default function Onboarding() {
   const [dailyGoal, setDailyGoal] = useState(profile.dailyGoalMinutes || 15);
   const [interests, setInterests] = useState<string[]>(profile.interests || []);
 
-  const totalSteps = 4;
+  // Parent onboarding state
+  const [parentInviteCode, setParentInviteCode] = useState<string>(
+    family?.inviteCode || generateLocalInviteCode(6),
+  );
+  const [parentKids, setParentKids] = useState<Array<{ name: string; ageBand?: string; readingLevel?: string }>>(() =>
+    familyKids.length > 0
+      ? familyKids.map((k) => ({ name: k.name, ageBand: k.ageBand, readingLevel: k.readingLevel }))
+      : [{ name: 'Kid 1', ageBand: '8-12', readingLevel: 'beginner' }],
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [inviteShared, setInviteShared] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && !appLoading && profile.onboardingComplete) {
+      router.replace('/(tabs)');
+    }
+  }, [authLoading, appLoading, profile.onboardingComplete]);
+
+  useEffect(() => {
+    let mounted = true;
+    const detectRoleFlow = async () => {
+      if (profile.accountRole === 'parent' || family) {
+        if (mounted) {
+          setFlowMode('parent');
+          if (family?.inviteCode) setParentInviteCode(family.inviteCode);
+          if (familyKids.length > 0) {
+            setParentKids(
+              familyKids.map((k) => ({
+                name: k.name,
+                ageBand: k.ageBand,
+                readingLevel: k.readingLevel,
+              })),
+            );
+          }
+        }
+        return;
+      }
+
+      const pendingParent = await loadPendingParentSetup();
+      if (pendingParent && mounted) {
+        setFlowMode('parent');
+        setParentInviteCode(pendingParent.inviteCode);
+        if (pendingParent.parentName && !name) {
+          setName(pendingParent.parentName);
+        }
+        if (pendingParent.kids.length > 0) {
+          setParentKids(pendingParent.kids);
+        }
+        return;
+      }
+
+      const pendingKidCode = await AsyncStorage.getItem(PENDING_KID_INVITE_KEY);
+      if ((profile.accountRole === 'kid' || (pendingKidCode && pendingKidCode.trim())) && mounted) {
+        setFlowMode('kid');
+      }
+    };
+    detectRoleFlow();
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.accountRole, family?.id]);
+
+  const totalSteps = flowMode === 'parent' ? 2 : flowMode === 'kid' ? 1 : 4;
 
   const toggleInterest = (interest: string) => {
     setInterests((prev) =>
       prev.includes(interest) ? prev.filter((i) => i !== interest) : [...prev, interest],
     );
+  };
+
+  const updateParentKidName = (idx: number, value: string) => {
+    setParentKids((prev) => prev.map((k, i) => (i === idx ? { ...k, name: value } : k)));
+  };
+
+  const addParentKidRow = () => {
+    if (parentKids.length >= 6) return;
+    setParentKids((prev) => [
+      ...prev,
+      { name: '', ageBand: '8-12', readingLevel: 'beginner' },
+    ]);
+  };
+
+  const removeParentKidRow = (idx: number) => {
+    if (parentKids.length <= 1) return;
+    setParentKids((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleShareParentInvite = async () => {
+    const res = await shareInvite();
+    if (res.shared) {
+      setInviteShared(true);
+      setTimeout(() => setInviteShared(false), 3000);
+    }
   };
 
   const handleNext = () => {
@@ -64,21 +170,91 @@ export default function Onboarding() {
   };
 
   const handleFinish = async () => {
-    const newProfile: UserProfile = {
-      ...profile,
-      name: name.trim() || 'Reader',
-      ageGroup,
-      readingLevel,
-      interests,
-      dailyGoalMinutes: dailyGoal,
-      onboardingComplete: true,
-      createdAt: profile.createdAt || new Date().toISOString(),
-    };
-    await saveProfile(newProfile);
-    router.replace('/(tabs)');
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      if (flowMode === 'parent') {
+        const parentName = name.trim() || 'Parent';
+        const cleanedKids = parentKids
+          .map((k, idx) => ({
+            name: k.name.trim() || `Kid ${idx + 1}`,
+            ageBand: k.ageBand || '8-12',
+            readingLevel: k.readingLevel || 'beginner',
+          }));
+        let familyId = family?.id;
+        try {
+          const snapshot = await setupParentFamily({
+            parentName,
+            inviteCode: parentInviteCode,
+            kids: cleanedKids,
+          });
+          familyId = snapshot.family?.id || familyId;
+        } catch (err) {
+          console.warn('setupParentFamily during onboarding failed:', err);
+        }
+        await clearPendingParentSetup();
+        const newProfile: UserProfile = {
+          ...profile,
+          name: parentName,
+          parentName,
+          accountRole: 'parent',
+          ...(familyId ? { familyId } : {}),
+          ageGroup: 'adult',
+          readingLevel,
+          interests,
+          dailyGoalMinutes: dailyGoal,
+          onboardingComplete: true,
+          createdAt: profile.createdAt || new Date().toISOString(),
+        };
+        await saveProfile(newProfile);
+        router.replace('/(tabs)');
+        return;
+      }
+
+      if (flowMode === 'kid') {
+        const newProfile: UserProfile = {
+          ...profile,
+          name: name.trim() || 'Reader',
+          accountRole: 'kid',
+          ageGroup: 'teen',
+          readingLevel,
+          dailyGoalMinutes: 15,
+          onboardingComplete: true,
+          createdAt: profile.createdAt || new Date().toISOString(),
+        };
+        await saveProfile(newProfile);
+        router.replace('/(tabs)');
+        return;
+      }
+
+      const newProfile: UserProfile = {
+        ...profile,
+        name: name.trim() || 'Reader',
+        ageGroup,
+        readingLevel,
+        interests,
+        dailyGoalMinutes: dailyGoal,
+        onboardingComplete: true,
+        createdAt: profile.createdAt || new Date().toISOString(),
+      };
+      await saveProfile(newProfile);
+      router.replace('/(tabs)');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const canProceed = step === 0 ? name.trim().length > 0 : true;
+  const ctaLabel =
+    flowMode === 'parent'
+      ? step === totalSteps - 1
+        ? 'Enter Parent Hub'
+        : 'Continue'
+      : flowMode === 'kid'
+      ? 'Start Reading'
+      : step === totalSteps - 1
+      ? 'Start Reading'
+      : 'Continue';
 
   return (
     <KeyboardAvoidingView
@@ -117,7 +293,204 @@ export default function Onboarding() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {step === 0 && (
+          {flowMode === 'parent' && step === 0 && (
+            <View style={styles.stepContent}>
+              <View
+                style={[
+                  styles.logoCircle,
+                  { backgroundColor: '#FFFDF8', borderColor: `${colors.primary}55`, overflow: 'hidden' },
+                ]}
+              >
+                <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              </View>
+              <Text style={[styles.heroTitle, { color: colors.foreground }]}>
+                Welcome, <Text style={{ color: colors.primary }}>Parent</Text>
+              </Text>
+              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
+                Let's finish setting up your Family Hub so you can share books, track live reading, and send rewards.
+              </Text>
+              <View style={styles.nameSection}>
+                <Text style={[styles.label, { color: colors.foreground }]}>
+                  Your Parent Name
+                </Text>
+                <TextInput
+                  testID="onboarding-parent-name-input"
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: isNameFocused ? colors.primary : colors.border,
+                      color: colors.foreground,
+                    },
+                    Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
+                  ]}
+                  placeholder="e.g., Sarah"
+                  placeholderTextColor={colors.mutedForeground}
+                  value={name}
+                  onChangeText={setName}
+                  onFocus={() => setIsNameFocused(true)}
+                  onBlur={() => setIsNameFocused(false)}
+                  autoFocus
+                  returnKeyType="next"
+                  onSubmitEditing={canProceed ? handleNext : undefined}
+                />
+              </View>
+            </View>
+          )}
+
+          {flowMode === 'parent' && step === 1 && (
+            <View style={styles.stepContent}>
+              <Text style={[styles.stepTitle, { color: colors.foreground }]}>
+                Confirm your kids & share invite
+              </Text>
+              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
+                Share code <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>{parentInviteCode}</Text> so your kids can join right away.
+              </Text>
+
+              <View style={styles.optionsCol}>
+                {parentKids.map((kid, idx) => {
+                  const badgeColor = KID_BADGE_COLORS[idx % KID_BADGE_COLORS.length];
+                  const initial = (kid.name.trim()[0] || String(idx + 1)).toUpperCase();
+                  return (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.kidConfirmRow,
+                        { backgroundColor: colors.card, borderColor: colors.border },
+                      ]}
+                    >
+                      <View style={[styles.kidBadge, { backgroundColor: badgeColor }]}>
+                        <Text style={styles.kidBadgeText}>{initial}</Text>
+                      </View>
+                      <TextInput
+                        style={[
+                          styles.kidConfirmInput,
+                          { color: colors.foreground },
+                          Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
+                        ]}
+                        placeholder={`Kid ${idx + 1} name`}
+                        placeholderTextColor={colors.mutedForeground}
+                        value={kid.name}
+                        onChangeText={(t) => updateParentKidName(idx, t)}
+                      />
+                      {parentKids.length > 1 && (
+                        <TouchableOpacity onPress={() => removeParentKidRow(idx)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                          <Feather name="x" size={16} color={colors.mutedForeground} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  );
+                })}
+                {parentKids.length < 6 && (
+                  <TouchableOpacity
+                    onPress={addParentKidRow}
+                    style={[styles.addKidRowBtn, { borderColor: colors.border }]}
+                  >
+                    <Feather name="plus" size={15} color={colors.primary} />
+                    <Text style={[styles.addKidRowText, { color: colors.primary }]}>
+                      Add another kid
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <TouchableOpacity
+                testID="onboarding-parent-share-btn"
+                onPress={handleShareParentInvite}
+                activeOpacity={0.85}
+                style={[
+                  styles.shareInviteBtn,
+                  {
+                    backgroundColor: inviteShared ? '#22C55E' : `${colors.honey}33`,
+                    borderColor: inviteShared ? '#22C55E' : `${colors.honeyDeep}66`,
+                  },
+                ]}
+              >
+                <Feather
+                  name={inviteShared ? 'check-circle' : 'share-2'}
+                  size={16}
+                  color={inviteShared ? '#FFFFFF' : colors.honeyDeep}
+                />
+                <Text
+                  style={[
+                    styles.shareInviteBtnText,
+                    { color: inviteShared ? '#FFFFFF' : colors.foreground },
+                  ]}
+                >
+                  {inviteShared ? 'Invite ready to share!' : `Share Invite Code (${parentInviteCode})`}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {flowMode === 'kid' && (
+            <View style={styles.stepContent}>
+              <View
+                style={[
+                  styles.logoCircle,
+                  { backgroundColor: '#FFFDF8', borderColor: `${colors.sageDeep}55`, overflow: 'hidden' },
+                ]}
+              >
+                <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              </View>
+              <Text style={[styles.heroTitle, { color: colors.foreground }]}>
+                Hey <Text style={{ color: colors.sageDeep }}>Reader!</Text>
+              </Text>
+              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
+                Confirm your name and reading comfort so your books and quizzes feel just right.
+              </Text>
+              <View style={styles.nameSection}>
+                <Text style={[styles.label, { color: colors.foreground }]}>Your Name</Text>
+                <TextInput
+                  testID="onboarding-kid-name-input"
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: isNameFocused ? colors.sageDeep : colors.border,
+                      color: colors.foreground,
+                    },
+                    Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
+                  ]}
+                  placeholder="Your name"
+                  placeholderTextColor={colors.mutedForeground}
+                  value={name}
+                  onChangeText={setName}
+                  onFocus={() => setIsNameFocused(true)}
+                  onBlur={() => setIsNameFocused(false)}
+                />
+                <Text style={[styles.label, { color: colors.mutedForeground, marginTop: 4 }]}>
+                  Reading Level
+                </Text>
+                <View style={styles.optionsCol}>
+                  {READING_LEVELS.map((lvl) => (
+                    <TouchableOpacity
+                      key={lvl}
+                      onPress={() => setReadingLevel(lvl)}
+                      style={[
+                        styles.bigChip,
+                        {
+                          backgroundColor: readingLevel === lvl ? `${colors.sage}28` : colors.card,
+                          borderColor: readingLevel === lvl ? colors.sageDeep : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.bigChipTitle,
+                          { color: readingLevel === lvl ? colors.sageDeep : colors.foreground },
+                        ]}
+                      >
+                        {lvl.charAt(0).toUpperCase() + lvl.slice(1)}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </View>
+          )}
+
+          {flowMode === 'individual' && step === 0 && (
             <View style={styles.stepContent}>
               <View
                 style={[
@@ -189,7 +562,7 @@ export default function Onboarding() {
             </View>
           )}
 
-          {step === 1 && (
+          {flowMode === 'individual' && step === 1 && (
             <View style={styles.stepContent}>
               <Text style={[styles.stepTitle, { color: colors.foreground }]}>
                 How would you describe your reading?
@@ -231,7 +604,7 @@ export default function Onboarding() {
             </View>
           )}
 
-          {step === 2 && (
+          {flowMode === 'individual' && step === 2 && (
             <View style={styles.stepContent}>
               <Text style={[styles.stepTitle, { color: colors.foreground }]}>
                 Set your daily reading goal
@@ -267,7 +640,7 @@ export default function Onboarding() {
             </View>
           )}
 
-          {step === 3 && (
+          {flowMode === 'individual' && step === 3 && (
             <View style={styles.stepContent}>
               <Text style={[styles.stepTitle, { color: colors.foreground }]}>
                 What do you enjoy reading?
@@ -328,7 +701,7 @@ export default function Onboarding() {
           <TouchableOpacity
             testID="onboarding-next-btn"
             onPress={handleNext}
-            disabled={!canProceed}
+            disabled={!canProceed || isSubmitting}
             style={[
               styles.nextBtn,
               { backgroundColor: canProceed ? colors.honey : colors.muted },
@@ -336,14 +709,20 @@ export default function Onboarding() {
             ]}
             activeOpacity={0.85}
           >
-            <Text style={[styles.nextText, { color: canProceed ? '#1F1C18' : colors.mutedForeground }]}>
-              {step === totalSteps - 1 ? 'Start Reading' : 'Continue'}
-            </Text>
-            <Feather
-              name={step === totalSteps - 1 ? 'check' : 'arrow-right'}
-              size={18}
-              color={canProceed ? '#1F1C18' : colors.mutedForeground}
-            />
+            {isSubmitting ? (
+              <ActivityIndicator color="#1F1C18" size="small" />
+            ) : (
+              <>
+                <Text style={[styles.nextText, { color: canProceed ? '#1F1C18' : colors.mutedForeground }]}>
+                  {ctaLabel}
+                </Text>
+                <Feather
+                  name={step === totalSteps - 1 ? 'check' : 'arrow-right'}
+                  size={18}
+                  color={canProceed ? '#1F1C18' : colors.mutedForeground}
+                />
+              </>
+            )}
           </TouchableOpacity>
         </View>
       </View>
@@ -425,4 +804,58 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   nextText: { fontSize: 16, fontFamily: 'Inter_700Bold' },
+  kidConfirmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  kidBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kidBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  kidConfirmInput: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: 'Inter_500Medium',
+    paddingVertical: 4,
+  },
+  addKidRowBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+  },
+  addKidRowText: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  shareInviteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+  },
+  shareInviteBtnText: {
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
 });

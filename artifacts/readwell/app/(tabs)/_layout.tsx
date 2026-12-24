@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useFamily } from '@/context/FamilyContext';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -11,6 +12,9 @@ import { Icon, Label, NativeTabs } from 'expo-router/unstable-native-tabs';
 import { SymbolView } from 'expo-symbols';
 
 function NativeTabLayout() {
+  const { effectiveRole } = useFamily();
+  const isFamily = effectiveRole === 'parent' || effectiveRole === 'kid';
+
   return (
     <NativeTabs>
       <NativeTabs.Trigger name="index">
@@ -26,8 +30,13 @@ function NativeTabLayout() {
         <Label>Stats</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="messages">
-        <Icon sf={{ default: 'sparkles', selected: 'sparkles' }} />
-        <Label>Coach</Label>
+        <Icon
+          sf={{
+            default: isFamily ? 'bubble.left.and.bubble.right' : 'sparkles',
+            selected: isFamily ? 'bubble.left.and.bubble.right.fill' : 'sparkles',
+          }}
+        />
+        <Label>{isFamily ? 'Family' : 'Coach'}</Label>
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="profile">
@@ -41,6 +50,8 @@ function NativeTabLayout() {
 function ClassicTabLayout() {
   const colors = useColors();
   const { isDark } = useThemeMode();
+  const { effectiveRole, unreadCount } = useFamily();
+  const isFamily = effectiveRole === 'parent' || effectiveRole === 'kid';
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
   // Floating bar on tablets / wide web; full-width bar on phones that extends
@@ -155,11 +166,23 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="messages"
         options={{
-          title: 'Coach',
+          title: isFamily ? 'Family' : 'Coach',
           tabBarButtonTestID: 'tab-coach',
+          tabBarBadge:
+            isFamily && unreadCount > 0 ? (unreadCount > 9 ? '9+' : unreadCount) : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: colors.primary,
+            color: '#FFFDF8',
+            fontSize: 10,
+            fontFamily: 'Inter_600SemiBold',
+          },
           tabBarIcon: ({ color }) =>
             isIOS ? (
-              <SymbolView name="sparkles" tintColor={color} size={24} />
+              <SymbolView
+                name={isFamily ? 'bubble.left.and.bubble.right' : 'sparkles'}
+                tintColor={color}
+                size={24}
+              />
             ) : (
               <Feather name="message-circle" size={22} color={color} />
             ),

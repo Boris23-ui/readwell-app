@@ -55,6 +55,49 @@ const LOCAL_CONTENT_TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+const SAVED_MARKER_FILENAME = 'saved.marker';
+
+export type ParsedByteRange =
+  | { kind: 'range'; start: number; end: number }
+  | { kind: 'unsatisfiable' };
+
+export function parseByteRange(
+  rangeHeader: string | undefined,
+  totalSize: number,
+): ParsedByteRange | null {
+  if (typeof rangeHeader !== 'string' || !Number.isFinite(totalSize) || totalSize <= 0) {
+    return null;
+  }
+  const rangeMatch = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
+  if (!rangeMatch || (!rangeMatch[1] && !rangeMatch[2])) {
+    return null;
+  }
+
+  let start = rangeMatch[1] ? parseInt(rangeMatch[1], 10) : 0;
+  let end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : totalSize - 1;
+  if (!rangeMatch[1] && rangeMatch[2]) {
+    // Suffix byte range: bytes=-N
+    const suffixLen = parseInt(rangeMatch[2], 10);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) {
+      return { kind: 'unsatisfiable' };
+    }
+    start = Math.max(0, totalSize - suffixLen);
+    end = totalSize - 1;
+  }
+
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    start < 0 ||
+    start >= totalSize ||
+    end < start
+  ) {
+    return { kind: 'unsatisfiable' };
+  }
+
+  return { kind: 'range', start, end: Math.min(end, totalSize - 1) };
+}
+
 function inferContentTypeFromPath(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   return LOCAL_CONTENT_TYPES[ext] || 'application/octet-stream';
@@ -162,24 +205,55 @@ export class ObjectStorageService {
   async downloadObject(
     file: File,
     cacheTtlSec: number = 3600,
+    rangeHeader?: string,
   ): Promise<Response> {
     const [metadata] = await file.getMetadata();
     const aclPolicy = await getObjectAclPolicy(file);
     const isPublic = aclPolicy?.visibility === 'public';
 
-    const nodeStream = file.createReadStream();
-    const webStream = Readable.toWeb(nodeStream) as ReadableStream;
-
     const headers: Record<string, string> = {
       'Content-Type':
         (metadata.contentType as string) || 'application/octet-stream',
       'Cache-Control': `${isPublic ? 'public' : 'private'}, max-age=${cacheTtlSec}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Disposition': 'inline',
     };
-    if (metadata.size) {
-      headers['Content-Length'] = String(metadata.size);
+
+    const totalSize =
+      metadata.size !== undefined && metadata.size !== null
+        ? Number(metadata.size)
+        : Number.NaN;
+
+    const parsedRange = Number.isFinite(totalSize)
+      ? parseByteRange(rangeHeader, totalSize)
+      : null;
+
+    if (parsedRange?.kind === 'unsatisfiable') {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          'Content-Range': `bytes */${totalSize}`,
+          'Accept-Ranges': 'bytes',
+        },
+      });
     }
 
-    return new Response(webStream, { headers });
+    if (parsedRange?.kind === 'range') {
+      const { start, end } = parsedRange;
+      const nodeStream = file.createReadStream({ start, end });
+      const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+      headers['Content-Range'] = `bytes ${start}-${end}/${totalSize}`;
+      headers['Content-Length'] = String(end - start + 1);
+      return new Response(webStream, { status: 206, headers });
+    }
+
+    const nodeStream = file.createReadStream();
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+    if (Number.isFinite(totalSize) && totalSize >= 0) {
+      headers['Content-Length'] = String(totalSize);
+    }
+
+    return new Response(webStream, { status: 200, headers });
   }
 
   async getObjectEntityUploadURL(): Promise<string> {
@@ -254,7 +328,11 @@ export class ObjectStorageService {
         throw new ObjectNotFoundError();
       }
       const normalizedRel = normalizeRelativeEntityPath(objectPath.slice('/objects/'.length));
-      if (normalizedRel.endsWith('.meta.json')) {
+      if (
+        normalizedRel.endsWith('.meta.json') ||
+        normalizedRel === SAVED_MARKER_FILENAME ||
+        normalizedRel.endsWith(`/${SAVED_MARKER_FILENAME}`)
+      ) {
         throw new ObjectNotFoundError();
       }
       const baseDir = this.getLocalStorageDir();
@@ -287,36 +365,19 @@ export class ObjectStorageService {
         'Content-Disposition': 'inline',
       };
 
-      const rangeMatch =
-        typeof opts.rangeHeader === 'string'
-          ? opts.rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i)
-          : null;
+      const parsedRange = parseByteRange(opts.rangeHeader, totalSize);
+      if (parsedRange?.kind === 'unsatisfiable') {
+        return new Response(null, {
+          status: 416,
+          headers: {
+            'Content-Range': `bytes */${totalSize}`,
+            'Accept-Ranges': 'bytes',
+          },
+        });
+      }
 
-      if (rangeMatch && totalSize > 0) {
-        let start = rangeMatch[1] ? parseInt(rangeMatch[1], 10) : 0;
-        let end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : totalSize - 1;
-        if (!rangeMatch[1] && rangeMatch[2]) {
-          // Suffix byte range: bytes=-N
-          const suffixLen = parseInt(rangeMatch[2], 10);
-          start = Math.max(0, totalSize - suffixLen);
-          end = totalSize - 1;
-        }
-        if (
-          !Number.isFinite(start) ||
-          !Number.isFinite(end) ||
-          start < 0 ||
-          start >= totalSize ||
-          end < start
-        ) {
-          return new Response(null, {
-            status: 416,
-            headers: {
-              'Content-Range': `bytes */${totalSize}`,
-              'Accept-Ranges': 'bytes',
-            },
-          });
-        }
-        end = Math.min(end, totalSize - 1);
+      if (parsedRange?.kind === 'range') {
+        const { start, end } = parsedRange;
         const chunkLength = end - start + 1;
         const nodeStream = fs.createReadStream(targetPath, { start, end });
         const webStream = Readable.toWeb(nodeStream) as ReadableStream;
@@ -332,7 +393,7 @@ export class ObjectStorageService {
     }
 
     const file = await this.getObjectEntityFile(objectPath);
-    return this.downloadObject(file, cacheTtlSec);
+    return this.downloadObject(file, cacheTtlSec, opts.rangeHeader);
   }
 
   async getObjectEntityFile(objectPath: string): Promise<File> {
@@ -396,6 +457,19 @@ export class ObjectStorageService {
     return normalizedPath;
   }
 
+  // Writes a tiny saved.marker file inside pdf-pages/<bookId>/ so orphan
+  // cleanup never deletes a book that has been confirmed saved.
+  async markPdfFolderSaved(bookId: string): Promise<void> {
+    const markerEntityPath = normalizeRelativeEntityPath(
+      `pdf-pages/${bookId}/${SAVED_MARKER_FILENAME}`,
+    );
+    const payload = Buffer.from(
+      JSON.stringify({ savedAt: new Date().toISOString() }),
+      'utf-8',
+    );
+    await this.uploadBuffer(markerEntityPath, payload, 'application/json');
+  }
+
   // Deletes all page images stored under pdf-pages/<bookId>/ in the private dir.
   async deletePdfPages(bookId: string): Promise<void> {
     if (this.isLocalFallbackEnabled()) {
@@ -417,18 +491,35 @@ export class ObjectStorageService {
     await Promise.all(files.map(f => f.delete({ ignoreNotFound: true })));
   }
 
-  // Lists all bookIds whose pdf-pages folder has files older than ttlMs,
-  // then deletes each one. Best-effort: errors per-folder are swallowed.
-  async deleteOrphanedPdfPageFolders(ttlMs: number): Promise<void> {
+  // Lists all bookIds whose pdf-pages folder has files older than maxAgeMs,
+  // then deletes each unprotected one. Skips any folder containing a saved.marker
+  // file or where isProtectedBookId(bookId) returns true or throws (fail closed).
+  // Best-effort: errors per-folder are swallowed.
+  async deleteOrphanedPdfPageFolders(
+    maxAgeMs: number,
+    isProtectedBookId?: (bookId: string) => Promise<boolean>,
+  ): Promise<number> {
+    const isProtected = async (bookId: string): Promise<boolean> => {
+      if (!isProtectedBookId) return false;
+      try {
+        return Boolean(await isProtectedBookId(bookId));
+      } catch {
+        // Fail closed: never delete when protection check fails.
+        return true;
+      }
+    };
+
+    let deletedCount = 0;
+
     if (this.isLocalFallbackEnabled()) {
       const pdfPagesRoot = resolveContainedLocalPath(this.getLocalStorageDir(), 'pdf-pages');
       let entries: fs.Dirent[];
       try {
         entries = await fsp.readdir(pdfPagesRoot, { withFileTypes: true });
       } catch {
-        return;
+        return 0;
       }
-      const cutoff = Date.now() - ttlMs;
+      const cutoff = Date.now() - maxAgeMs;
       await Promise.all(
         entries
           .filter((entry) => entry.isDirectory())
@@ -436,8 +527,15 @@ export class ObjectStorageService {
             try {
               const folderPath = resolveContainedLocalPath(pdfPagesRoot, entry.name);
               const files = await fsp.readdir(folderPath);
+              if (files.includes(SAVED_MARKER_FILENAME)) {
+                return;
+              }
+              if (await isProtected(entry.name)) {
+                return;
+              }
               if (files.length === 0) {
                 await fsp.rm(folderPath, { recursive: true, force: true });
+                deletedCount += 1;
                 return;
               }
               let latestTime = 0;
@@ -447,13 +545,14 @@ export class ObjectStorageService {
               }
               if (latestTime > 0 && latestTime < cutoff) {
                 await fsp.rm(folderPath, { recursive: true, force: true });
+                deletedCount += 1;
               }
             } catch {
               // best-effort: ignore per-folder errors
             }
           }),
       );
-      return;
+      return deletedCount;
     }
 
     let entityDir = this.getPrivateObjectDir();
@@ -464,16 +563,23 @@ export class ObjectStorageService {
     const { bucketName, objectName: prefixObject } = parseObjectPath(prefix);
     const bucket = objectStorageClient.bucket(bucketName);
     const [files] = await bucket.getFiles({ prefix: prefixObject });
-    if (files.length === 0) return;
+    if (files.length === 0) return 0;
 
     // Group files by bookId (the path component immediately after pdf-pages/)
     const bookIdToLatestTime = new Map<string, number>();
     const bookIdsWithIncompleteMetadata = new Set<string>();
+    const savedBookIds = new Set<string>();
     for (const file of files) {
       // objectName looks like: <entityDir>/pdf-pages/<bookId>/<page>.jpg
       const afterPrefix = file.name.slice(prefixObject.length);
-      const bookId = afterPrefix.split('/')[0];
+      const slashIdx = afterPrefix.indexOf('/');
+      const bookId = slashIdx === -1 ? afterPrefix : afterPrefix.slice(0, slashIdx);
+      const fileName = slashIdx === -1 ? '' : afterPrefix.slice(slashIdx + 1);
       if (!bookId) continue;
+      if (fileName === SAVED_MARKER_FILENAME) {
+        savedBookIds.add(bookId);
+        continue;
+      }
       const rawTimeCreated = file.metadata?.timeCreated;
       const timeCreated = rawTimeCreated
         ? new Date(rawTimeCreated as string).getTime()
@@ -492,21 +598,30 @@ export class ObjectStorageService {
       }
     }
 
-    const cutoff = Date.now() - ttlMs;
+    const cutoff = Date.now() - maxAgeMs;
     const deletions: Promise<void>[] = [];
     for (const [bookId, latestTime] of bookIdToLatestTime) {
-      if (bookIdsWithIncompleteMetadata.has(bookId)) {
+      if (savedBookIds.has(bookId) || bookIdsWithIncompleteMetadata.has(bookId)) {
         continue;
       }
       if (latestTime < cutoff) {
         deletions.push(
-          this.deletePdfPages(bookId).catch(() => {
-            // best-effort: ignore per-folder errors
-          }),
+          (async () => {
+            try {
+              if (await isProtected(bookId)) {
+                return;
+              }
+              await this.deletePdfPages(bookId);
+              deletedCount += 1;
+            } catch {
+              // best-effort: ignore per-folder errors
+            }
+          })(),
         );
       }
     }
     await Promise.all(deletions);
+    return deletedCount;
   }
 
   async canAccessObjectEntity({

@@ -38,6 +38,7 @@ import {
   renderPdf,
   RenderPdfResult,
   deletePdfPages,
+  confirmPdfSaved,
   isAbortError,
   isUpgradeRequiredError,
   type UploadFile,
@@ -398,6 +399,7 @@ function FileBadge({
   filename,
   charCount,
   isPdf,
+  isImage,
   pageCount,
   onClear,
   colors,
@@ -405,6 +407,7 @@ function FileBadge({
   filename: string;
   charCount: number;
   isPdf?: boolean;
+  isImage?: boolean;
   pageCount?: number;
   onClear: () => void;
   colors: ReturnType<typeof useColors>;
@@ -415,7 +418,7 @@ function FileBadge({
       layout={Layout.springify()}
       style={[styles.fileBadge, { backgroundColor: `${colors.primary}12`, borderColor: `${colors.primary}30` }]}
     >
-      <Feather name={isPdf ? 'file-text' : 'file'} size={18} color={colors.primary} />
+      <Feather name={isPdf ? 'file-text' : isImage ? 'image' : 'file'} size={18} color={colors.primary} />
       <View style={styles.fileBadgeInfo}>
         <Text style={[styles.fileBadgeName, { color: colors.foreground }]} numberOfLines={1}>
           {filename}
@@ -423,6 +426,8 @@ function FileBadge({
         <Text style={[styles.fileBadgeMeta, { color: colors.mutedForeground }]}>
           {isPdf && pageCount
             ? `${pageCount} page${pageCount !== 1 ? 's' : ''} rendered`
+            : isImage && charCount === 0
+            ? 'Original image preserved'
             : `${(charCount / 1000).toFixed(1)}k characters extracted`}
         </Text>
       </View>
@@ -459,6 +464,7 @@ export default function ImportScreen() {
     mimeType?: string;
     content?: string;
     fileUrl?: string;
+    ocrSkipped?: boolean;
   } | null>(null);
 
   const maxBooksLimit = entitlement.limits.maxBooks;
@@ -498,9 +504,14 @@ export default function ImportScreen() {
   const importAbortRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef(true);
 
+  const isStandaloneImage =
+    originalMeta?.format === 'image' && Boolean(originalMeta.fileUrl);
+
   const canProcess =
     title.trim().length > 0 &&
-    (pdfData ? pdfData.pages.length > 0 : content.trim().length > 50);
+    (pdfData
+      ? pdfData.pages.length > 0
+      : isStandaloneImage || content.trim().length > 50);
   const topPad = Platform.OS === 'web' ? 20 : insets.top + 12;
 
   const contentWordCount = useMemo(() => (content ? countWords(content) : 0), [content]);
@@ -554,6 +565,7 @@ export default function ImportScreen() {
       mimeType?: string;
       content?: string;
       fileUrl?: string;
+      ocrSkipped?: boolean;
     } | null,
   ) => {
     setPdfData(null);
@@ -569,6 +581,7 @@ export default function ImportScreen() {
             mimeType: original.mimeType,
             content: original.content,
             fileUrl: original.fileUrl,
+            ocrSkipped: original.ocrSkipped,
           }
         : null,
     );
@@ -639,7 +652,19 @@ export default function ImportScreen() {
           }
         },
       });
-      applyExtractedText(result.text, result.suggestedTitle, filename);
+      applyExtractedText(
+        result.text,
+        result.suggestedTitle,
+        result.originalFileName || filename,
+        result.originalFileUrl
+          ? {
+              format: result.originalFormat || 'pdf',
+              mimeType: result.originalMimeType || 'application/pdf',
+              fileUrl: result.originalFileUrl,
+              ocrSkipped: result.ocrSkipped,
+            }
+          : null,
+      );
       setStatusMsg('');
       setUploadProgress(null);
     }
@@ -668,25 +693,45 @@ export default function ImportScreen() {
         await handlePdfFile(file, file.name, controller.signal);
       } else if (ext === 'html' || ext === 'htm') {
         setStatusMsg('Extracting text & preserving original HTML…');
-        const [rawHtml, result] = await Promise.all([
-          file.text(),
-          extractTextFromFile(file, {
-            signal: controller.signal,
-            language,
-          }),
-        ]);
-        applyExtractedText(result.text, result.suggestedTitle, file.name, {
-          format: 'html',
-          mimeType: file.type || 'text/html',
-          content: result.originalHtml || sanitizeHtmlForPreview(rawHtml).slice(0, 500_000),
-        });
-      } else if (isImage) {
-        setStatusMsg('Scanning page image…');
         const result = await extractTextFromFile(file, {
           signal: controller.signal,
           language,
         });
-        applyExtractedText(result.text, result.suggestedTitle, file.name);
+        const preservedHtml =
+          result.originalHtml ||
+          sanitizeHtmlForPreview(await file.text()).slice(0, 500_000);
+        applyExtractedText(
+          result.text,
+          result.suggestedTitle,
+          result.originalFileName || file.name,
+          {
+            format: 'html',
+            mimeType: result.originalMimeType || file.type || 'text/html',
+            content: preservedHtml,
+            fileUrl: result.originalFileUrl,
+          },
+        );
+      } else if (isImage) {
+        setStatusMsg('Saving image & scanning text…');
+        const result = await extractTextFromFile(file, {
+          signal: controller.signal,
+          language,
+        });
+        const fallbackTitle = file.name
+          .replace(/\.[^.]+$/, '')
+          .replace(/[-_]/g, ' ')
+          .trim();
+        applyExtractedText(
+          result.text || '',
+          result.suggestedTitle || fallbackTitle,
+          result.originalFileName || file.name,
+          {
+            format: result.originalFormat || 'image',
+            mimeType: result.originalMimeType || file.type || 'image/jpeg',
+            fileUrl: result.originalFileUrl,
+            ocrSkipped: result.ocrSkipped,
+          },
+        );
       } else {
         // Plain text / Markdown → read verbatim in browser to preserve exact visual formatting
         const text = await file.text();
@@ -751,16 +796,50 @@ export default function ImportScreen() {
         const isHtml = mimeType === 'text/html' || ext === 'html' || ext === 'htm';
         const isMarkdown = mimeType === 'text/markdown' || ext === 'md' || ext === 'markdown';
         const isTxt = mimeType === 'text/plain' || ext === 'txt';
+        const isImage =
+          mimeType.startsWith('image/') ||
+          ['png', 'jpg', 'jpeg', 'webp'].includes(ext);
+        const fallbackTitle = name
+          .replace(/\.[^.]+$/, '')
+          .replace(/[-_]/g, ' ')
+          .trim();
         applyExtractedText(
-          result.text,
-          result.suggestedTitle,
-          name,
-          isHtml && result.originalHtml
-            ? { format: 'html', mimeType: 'text/html', content: result.originalHtml }
+          result.text || '',
+          result.suggestedTitle || fallbackTitle,
+          result.originalFileName || name,
+          isImage
+            ? {
+                format: result.originalFormat || 'image',
+                mimeType: result.originalMimeType || mimeType || 'image/jpeg',
+                fileUrl: result.originalFileUrl,
+                ocrSkipped: result.ocrSkipped,
+              }
+            : isHtml
+            ? {
+                format: 'html',
+                mimeType: result.originalMimeType || 'text/html',
+                content: result.originalHtml,
+                fileUrl: result.originalFileUrl,
+              }
             : isMarkdown
-            ? { format: 'markdown', mimeType: 'text/markdown', content: result.text }
+            ? {
+                format: 'markdown',
+                mimeType: result.originalMimeType || 'text/markdown',
+                content: result.text,
+              }
             : isTxt
-            ? { format: 'text', mimeType: 'text/plain', content: result.text }
+            ? {
+                format: 'text',
+                mimeType: result.originalMimeType || 'text/plain',
+                content: result.text,
+              }
+            : result.originalFileUrl || result.originalFormat
+            ? {
+                format: result.originalFormat || 'text',
+                mimeType: result.originalMimeType || mimeType,
+                fileUrl: result.originalFileUrl,
+                ocrSkipped: result.ocrSkipped,
+              }
             : null,
         );
       }
@@ -796,15 +875,25 @@ export default function ImportScreen() {
     setError('');
     try {
       const result = await extractUrlArticle(trimmed);
-      setPdfData(null);
-      setPdfQualityWarning(null);
-      setOriginalMeta(null);
-      setContent(result.text);
-      if (!title.trim() && result.title) setTitle(result.title);
+      applyExtractedText(
+        result.text,
+        result.title,
+        result.sourceUrl || trimmed,
+        result.originalHtml
+          ? {
+              format: result.originalFormat || 'html',
+              mimeType: 'text/html',
+              content: result.originalHtml,
+            }
+          : result.originalFormat
+          ? {
+              format: result.originalFormat,
+              mimeType: 'text/html',
+            }
+          : null,
+      );
       if (!author.trim() && result.author) setAuthor(result.author);
-      setSourceFile({ name: result.sourceUrl || trimmed, chars: result.text.length });
       refreshEntitlements().catch(() => {});
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e: any) {
       setError(e?.message || 'Could not extract article text from that URL.');
     } finally {
@@ -827,7 +916,13 @@ export default function ImportScreen() {
     setError('');
 
     try {
-      const bookId = Date.now().toString() + Math.random().toString(36).substring(2, 9);
+      const serverPdfBookId =
+        pdfData && typeof pdfData.bookId === 'string' && pdfData.bookId.trim().length > 0
+          ? pdfData.bookId.trim()
+          : null;
+      const bookId =
+        serverPdfBookId ||
+        Date.now().toString() + Math.random().toString(36).substring(2, 9);
       let book: Book;
 
       if (pdfData) {
@@ -862,13 +957,16 @@ export default function ImportScreen() {
         };
       } else {
         const paragraphs = splitIntoParagraphs(content.trim());
-        if (paragraphs.length < 2) {
+        if (paragraphs.length < 2 && !isStandaloneImage) {
           setError('Not enough content. Please add at least a few paragraphs.');
           setProcessing(false);
           return;
         }
 
-        const rawSegments = groupIntoSegments(paragraphs, 5);
+        const rawSegments =
+          paragraphs.length > 0
+            ? groupIntoSegments(paragraphs, 5)
+            : [[content.trim() || originalMeta?.fileName || title.trim()]];
         const rawOriginalSlices =
           originalMeta &&
           (originalMeta.format === 'markdown' || originalMeta.format === 'text') &&
@@ -905,9 +1003,12 @@ export default function ImportScreen() {
       }
 
       await addBook(book);
-      // Book is now persisted — remove it from the orphan-cleanup watchlist.
+      // Book is now persisted — remove it from the orphan-cleanup watchlist and confirm server ownership.
       if (pdfData) {
         clearPendingPdfImport(pdfData.bookId).catch(() => {});
+        if (serverPdfBookId) {
+          confirmPdfSaved(serverPdfBookId).catch(() => {});
+        }
       }
       if (Platform.OS !== 'web') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -1119,24 +1220,40 @@ export default function ImportScreen() {
 
             {/* Extracted file badge */}
             {sourceFile && !extracting && (
-              <FileBadge
-                filename={sourceFile.name}
-                charCount={sourceFile.chars}
-                isPdf={!!pdfData}
-                pageCount={pdfData?.pageCount}
-                onClear={() => {
-                  // Clean up rendered page images that were never saved as a book
-                  if (pdfData) {
-                    discardPdfPages(pdfData.bookId);
-                  }
-                  setSourceFile(null);
-                  setOriginalMeta(null);
-                  setContent('');
-                  setPdfData(null);
-                  setPdfQualityWarning(null);
-                }}
-                colors={colors}
-              />
+              <>
+                <FileBadge
+                  filename={sourceFile.name}
+                  charCount={sourceFile.chars}
+                  isPdf={!!pdfData}
+                  isImage={originalMeta?.format === 'image'}
+                  pageCount={pdfData?.pageCount}
+                  onClear={() => {
+                    // Clean up rendered page images that were never saved as a book
+                    if (pdfData) {
+                      discardPdfPages(pdfData.bookId);
+                    }
+                    setSourceFile(null);
+                    setOriginalMeta(null);
+                    setContent('');
+                    setPdfData(null);
+                    setPdfQualityWarning(null);
+                  }}
+                  colors={colors}
+                />
+                {originalMeta?.format === 'image' && originalMeta.ocrSkipped && (
+                  <View
+                    style={[
+                      styles.previewBox,
+                      { backgroundColor: `${colors.honey}22`, borderColor: `${colors.honeyDeep}44` },
+                    ]}
+                  >
+                    <Feather name="info" size={14} color={colors.honeyDeep} />
+                    <Text style={[styles.previewText, { color: colors.foreground, flex: 1 }]}>
+                      Original image saved! Text recognition was skipped, so you can read the original image now and optionally add notes below.
+                    </Text>
+                  </View>
+                )}
+              </>
             )}
           </View>
           )}

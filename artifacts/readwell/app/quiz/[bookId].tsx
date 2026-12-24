@@ -19,6 +19,7 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useFamily } from '@/context/FamilyContext';
 import { generateQuiz, evaluateReflection } from '@/utils/api';
 import { Question, Quiz } from '@/types';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
@@ -84,6 +85,7 @@ export default function QuizScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { openUpgradeModal, refreshEntitlements } = useEntitlements();
+  const { effectiveRole, activeKidProfile, sharedBooks, reportReadingProgress } = useFamily();
   const currentUserId = user?.uid || 'guest_user';
   const { getBookById, profile, cacheSegmentQuiz, updateBook, getTodayActivity } = useApp();
   const book = getBookById(bookId ?? '');
@@ -252,6 +254,32 @@ export default function QuizScreen() {
         willMeetGoal,
         isBookFinished,
       );
+
+      // Report quiz completion to parent's Family Chat & Dashboard (fire-and-forget)
+      if (effectiveRole === 'kid' && activeKidProfile) {
+        const scorePct = mcqCount > 0 ? Math.round((score / mcqCount) * 100) : 100;
+        const totalSegs = Math.max(1, book.segments.length);
+        const progressPct = isBookFinished
+          ? 100
+          : Math.min(99, Math.round(((segmentIndex + 1) / totalSegs) * 100));
+        const matchingSharedBook =
+          sharedBooks.find(
+            (sb) =>
+              sb.kidId === activeKidProfile.id &&
+              (sb.bookId === book.id || sb.bookSnapshot?.id === book.id),
+          ) ||
+          sharedBooks.find(
+            (sb) => sb.bookId === book.id || sb.bookSnapshot?.id === book.id,
+          );
+        if (matchingSharedBook) {
+          reportReadingProgress(matchingSharedBook.id, {
+            progressPct,
+            quizScore: scorePct,
+            completed: isBookFinished,
+            kidId: activeKidProfile.id,
+          }).catch(() => {});
+        }
+      }
 
       const breakdown = questions
         .map((q, i) => `${q.type}:${q.isOpenEnded ? 1 : answers[i] === q.correctIndex ? 1 : 0}`)

@@ -18,7 +18,10 @@ import { useApp } from '@/context/CloudAppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useFamily } from '@/context/FamilyContext';
 import { useThemeMode, type ThemePreference } from '@/context/ThemeContext';
+import { LivePresenceDot } from '@/components/LiveReadingBadge';
+import { TokenPurchaseModal } from '@/components/TokenPurchaseModal';
 import { confirmAction, showAlert, showToast } from '@/utils/alert';
 import { exportReaderNotes } from '@/utils/exportNotes';
 import {
@@ -54,6 +57,26 @@ export default function ProfileScreen() {
   const { user, isGuest, signOut } = useAuth();
   const { flashcards } = useCoach();
   const { isPro, entitlement, getQuota, hasFeature, openUpgradeModal } = useEntitlements();
+  const {
+    effectiveRole,
+    family,
+    kids,
+    activeKidPreviewId,
+    activeKidProfile,
+    addKid,
+    shareInvite,
+    enterKidMode,
+    exitKidMode,
+    setupParentFamily,
+  } = useFamily();
+  const [showTokenModal, setShowTokenModal] = useState(false);
+  const [showAddKidForm, setShowAddKidForm] = useState(false);
+  const [newKidName, setNewKidName] = useState('');
+  const [isAddingKid, setIsAddingKid] = useState(false);
+  const [showParentSetup, setShowParentSetup] = useState(false);
+  const [setupParentName, setSetupParentName] = useState(profile?.name || '');
+  const [setupKidName, setSetupKidName] = useState('');
+  const [isSettingUpParent, setIsSettingUpParent] = useState(false);
   const { themePreference, setThemePreference } = useThemeMode();
   const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
@@ -182,6 +205,43 @@ export default function ProfileScreen() {
     }
     updateProfile({ name: trimmed });
     showToast('Profile name updated', 'success');
+  };
+
+  const handleProfileAddKid = async () => {
+    const clean = newKidName.trim();
+    if (!clean || isAddingKid) return;
+    setIsAddingKid(true);
+    try {
+      const created = await addKid({ name: clean });
+      setNewKidName('');
+      setShowAddKidForm(false);
+      if (created) showToast(`${created.name} added to your Family Hub!`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not add child profile', 'error');
+    } finally {
+      setIsAddingKid(false);
+    }
+  };
+
+  const handleSwitchToParent = async () => {
+    if (isSettingUpParent) return;
+    setIsSettingUpParent(true);
+    try {
+      const cleanParent = setupParentName.trim() || profile?.name || 'Parent';
+      const cleanKid = setupKidName.trim();
+      await setupParentFamily({
+        parentName: cleanParent,
+        kids: cleanKid ? [{ name: cleanKid }] : [],
+      });
+      setShowParentSetup(false);
+      setSetupKidName('');
+      showToast('Parent Mode enabled!', 'success');
+      router.replace('/(tabs)');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not enable Parent Mode', 'error');
+    } finally {
+      setIsSettingUpParent(false);
+    }
   };
 
   const quizQuota = getQuota('dailyQuizzes');
@@ -368,6 +428,286 @@ export default function ProfileScreen() {
             color={isPro ? colors.foreground : '#1F1C18'}
           />
         </TouchableOpacity>
+      </Animated.View>
+
+      {/* Family Hub — role-aware */}
+      <Animated.View
+        testID="profile-family-hub-card"
+        entering={FadeInDown.delay(270).springify()}
+        layout={Layout.springify()}
+        style={[
+          styles.section,
+          styles.feltCard,
+          {
+            backgroundColor: colors.card,
+            borderColor:
+              effectiveRole === 'parent'
+                ? `${colors.sageDeep}66`
+                : effectiveRole === 'kid'
+                ? `${colors.honeyDeep}66`
+                : colors.border,
+            shadowColor: colors.shadow,
+            gap: 12,
+          },
+        ]}
+      >
+        <View style={styles.xpHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Feather name="users" size={17} color={colors.sageDeep} />
+            <Text style={[styles.xpLabel, { color: colors.foreground }]}>Family Hub</Text>
+          </View>
+          {effectiveRole === 'parent' && (
+            <View style={[styles.planBadge, { backgroundColor: `${colors.sage}28` }]}>
+              <Text style={[styles.planBadgeText, { color: colors.sageDeep }]}>
+                {family?.tokenBalance ?? 0} TOKENS
+              </Text>
+            </View>
+          )}
+          {effectiveRole === 'kid' && (
+            <View style={[styles.planBadge, { backgroundColor: `${colors.honey}33` }]}>
+              <Text style={[styles.planBadgeText, { color: colors.honeyDeep }]}>
+                KID MODE
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {effectiveRole === 'parent' && (
+          <View style={{ gap: 10 }}>
+            {kids.length === 0 ? (
+              <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
+                No children added yet. Add a reader below to share books and tokens.
+              </Text>
+            ) : (
+              kids.map((kid) => {
+                const kidInitials =
+                  kid.name
+                    .split(' ')
+                    .filter(Boolean)
+                    .map((w) => w[0])
+                    .join('')
+                    .toUpperCase()
+                    .slice(0, 2) || 'K';
+                return (
+                  <View
+                    key={kid.id}
+                    style={[
+                      styles.familyKidRow,
+                      { backgroundColor: colors.cardFelt, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={{ position: 'relative' }}>
+                      <View
+                        style={[
+                          styles.familyKidAvatar,
+                          { backgroundColor: kid.avatarColor || colors.terracotta },
+                        ]}
+                      >
+                        <Text style={styles.familyKidInitials}>{kidInitials}</Text>
+                      </View>
+                      <View style={{ position: 'absolute', right: -2, bottom: -2 }}>
+                        <LivePresenceDot
+                          isOnline={kid.isOnline}
+                          isReading={kid.isReading}
+                          size={12}
+                          borderColor={colors.cardFelt}
+                        />
+                      </View>
+                    </View>
+                    <View style={{ flex: 1, gap: 1 }}>
+                      <Text style={[styles.familyKidName, { color: colors.foreground }]} numberOfLines={1}>
+                        {kid.name}
+                      </Text>
+                      <Text style={[styles.familyKidMeta, { color: colors.mutedForeground }]}>
+                        {kid.tokenBalance} tokens · {kid.rewardStars} stars
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={async () => {
+                        const res = await shareInvite(kid);
+                        showToast(
+                          res.shared
+                            ? res.method === 'clipboard'
+                              ? 'Invite link copied!'
+                              : 'Invite shared!'
+                            : `Code: ${kid.inviteCode}`,
+                          'success',
+                        );
+                      }}
+                      style={[
+                        styles.familyRowBtn,
+                        { backgroundColor: colors.card, borderColor: colors.border },
+                      ]}
+                      activeOpacity={0.8}
+                    >
+                      <Feather name="share-2" size={12} color={colors.foreground} />
+                      <Text style={[styles.familyRowBtnText, { color: colors.foreground }]}>
+                        Invite
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      testID={`profile-preview-kid-${kid.id}`}
+                      onPress={() => {
+                        enterKidMode(kid.id);
+                        router.replace('/(tabs)');
+                      }}
+                      style={[styles.familyRowBtn, { backgroundColor: `${colors.honey}35`, borderColor: `${colors.honeyDeep}55` }]}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.familyRowBtnText, { color: '#1F1C18' }]}>
+                        Preview
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })
+            )}
+
+            {showAddKidForm && (
+              <View style={styles.nameRow}>
+                <TextInput
+                  testID="profile-add-kid-input"
+                  value={newKidName}
+                  onChangeText={setNewKidName}
+                  placeholder="Child's name"
+                  placeholderTextColor={colors.mutedForeground}
+                  onSubmitEditing={handleProfileAddKid}
+                  style={[
+                    styles.nameInput,
+                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                />
+                <TouchableOpacity
+                  onPress={handleProfileAddKid}
+                  disabled={isAddingKid || !newKidName.trim()}
+                  style={[styles.nameSaveBtn, { backgroundColor: colors.terracotta }]}
+                >
+                  <Text style={styles.nameSaveBtnText}>{isAddingKid ? '...' : 'Add'}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TouchableOpacity
+                testID="profile-add-kid-toggle"
+                onPress={() => setShowAddKidForm((v) => !v)}
+                style={[
+                  styles.familyFooterBtn,
+                  { backgroundColor: colors.muted, borderColor: colors.border },
+                ]}
+                activeOpacity={0.85}
+              >
+                <Feather name={showAddKidForm ? 'x' : 'plus'} size={14} color={colors.foreground} />
+                <Text style={[styles.familyFooterBtnText, { color: colors.foreground }]}>
+                  {showAddKidForm ? 'Cancel' : 'Add Kid'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                testID="profile-buy-tokens-btn"
+                onPress={() => setShowTokenModal(true)}
+                style={[
+                  styles.familyFooterBtn,
+                  { backgroundColor: colors.honey, borderColor: colors.honeyDeep },
+                ]}
+                activeOpacity={0.85}
+              >
+                <Feather name="disc" size={14} color="#1F1C18" />
+                <Text style={[styles.familyFooterBtnText, { color: '#1F1C18' }]}>
+                  Buy Tokens
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {effectiveRole === 'kid' && (
+          <View style={{ gap: 10 }}>
+            <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
+              Connected to{' '}
+              <Text style={{ fontFamily: 'Inter_700Bold', color: colors.foreground }}>
+                {family?.parentName || profile?.parentName || 'your family'}
+              </Text>
+              {activeKidProfile ? ` as ${activeKidProfile.name}` : ''}.
+            </Text>
+            {activeKidPreviewId && (
+              <TouchableOpacity
+                testID="profile-switch-back-parent-btn"
+                onPress={() => {
+                  exitKidMode();
+                  router.replace('/(tabs)');
+                }}
+                style={[styles.billingCtaBtn, { backgroundColor: colors.honey }]}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.billingCtaText, { color: '#1F1C18' }]}>
+                  Switch back to Parent
+                </Text>
+                <Feather name="arrow-right" size={15} color="#1F1C18" />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {effectiveRole === 'individual' && (
+          <View style={{ gap: 10 }}>
+            <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
+              Have kids? Switch to Parent Mode to share books, send reading tokens, and track live reading progress.
+            </Text>
+            {showParentSetup ? (
+              <View style={{ gap: 8 }}>
+                <TextInput
+                  value={setupParentName}
+                  onChangeText={setSetupParentName}
+                  placeholder="Your name (e.g., Alex)"
+                  placeholderTextColor={colors.mutedForeground}
+                  style={[
+                    styles.nameInput,
+                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                />
+                <TextInput
+                  value={setupKidName}
+                  onChangeText={setSetupKidName}
+                  placeholder="First child's name (optional)"
+                  placeholderTextColor={colors.mutedForeground}
+                  style={[
+                    styles.nameInput,
+                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                  ]}
+                />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    onPress={() => setShowParentSetup(false)}
+                    style={[styles.familyFooterBtn, { backgroundColor: colors.muted, borderColor: colors.border }]}
+                  >
+                    <Text style={[styles.familyFooterBtnText, { color: colors.foreground }]}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleSwitchToParent}
+                    disabled={isSettingUpParent}
+                    style={[styles.familyFooterBtn, { backgroundColor: colors.honey, borderColor: colors.honeyDeep }]}
+                  >
+                    <Text style={[styles.familyFooterBtnText, { color: '#1F1C18' }]}>
+                      {isSettingUpParent ? 'Switching...' : 'Start Parent Mode'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity
+                testID="profile-switch-parent-mode-btn"
+                onPress={() => setShowParentSetup(true)}
+                style={[styles.billingCtaBtn, { backgroundColor: colors.muted }]}
+                activeOpacity={0.85}
+              >
+                <Text style={[styles.billingCtaText, { color: colors.foreground }]}>
+                  Switch to Parent Mode
+                </Text>
+                <Feather name="arrow-right" size={15} color={colors.foreground} />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       </Animated.View>
 
       {/* Settings */}
@@ -1015,6 +1355,11 @@ export default function ProfileScreen() {
           })()}
         </Text>
       </Animated.View>
+
+      <TokenPurchaseModal
+        visible={showTokenModal}
+        onClose={() => setShowTokenModal(false)}
+      />
     </ScrollView>
   );
 }
@@ -1177,5 +1522,60 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     letterSpacing: 1.1,
     opacity: 0.6,
+  },
+  familyKidRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 10,
+  },
+  familyKidAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  familyKidInitials: {
+    color: '#FFFDF8',
+    fontSize: 13,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  familyKidName: {
+    fontSize: 14,
+    fontFamily: 'Inter_700Bold',
+  },
+  familyKidMeta: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_400Regular',
+  },
+  familyRowBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+  },
+  familyRowBtnText: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  familyFooterBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  familyFooterBtnText: {
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
   },
 });

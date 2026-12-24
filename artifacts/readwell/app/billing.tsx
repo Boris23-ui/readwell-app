@@ -14,6 +14,7 @@ import { Feather } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import { useColors } from '@/hooks/useColors';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useFamily } from '@/context/FamilyContext';
 import { getProPlan, parsePayPalReturnParams } from '@/context/entitlementHelpers';
 import {
   ApiRequestError,
@@ -55,6 +56,7 @@ export default function BillingScreen() {
     subscriptionId?: string;
     orderId?: string;
     token?: string;
+    tokenPack?: string;
     ba_token?: string;
     PayerID?: string;
   }>();
@@ -69,6 +71,138 @@ export default function BillingScreen() {
     applyEntitlementSnapshot,
     getQuota,
   } = useEntitlements();
+
+  const {
+    effectiveRole,
+    family,
+    tokenPacks,
+    startTokenCheckout,
+    purchaseTokens,
+  } = useFamily();
+  const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
+  const handledTokenReturnRef = useRef<string | null>(null);
+
+  const handleBuyTokenPack = async (packId: string, packName: string, tokens: number) => {
+    if (buyingPackId) return;
+    setBuyingPackId(packId);
+    setNotice(null);
+    try {
+      const webOrigin =
+        Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : null;
+      const isHttpOrigin = Boolean(webOrigin && /^https?:\/\//i.test(webOrigin));
+
+      const session = await startTokenCheckout(
+        packId,
+        isHttpOrigin
+          ? {
+              returnUrl: `${webOrigin}/billing?tokenPack=${encodeURIComponent(packId)}&status=success`,
+              cancelUrl: `${webOrigin}/billing?tokenPack=${encodeURIComponent(packId)}&cancel=1`,
+            }
+          : undefined,
+      );
+
+      if (session.mode === 'paypal') {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.location.assign(session.approvalUrl);
+          return;
+        }
+        const authRes = await WebBrowser.openAuthSessionAsync(session.approvalUrl);
+        if (authRes.type !== 'success') {
+          setNotice({
+            kind: 'warning',
+            title: 'PayPal checkout cancelled',
+            body: 'No payment was taken for the token pack.',
+          });
+          return;
+        }
+        let returnedOrderId = session.orderId;
+        if (authRes.url) {
+          try {
+            const parsedUrl = new URL(authRes.url);
+            returnedOrderId =
+              parsedUrl.searchParams.get('token') ||
+              parsedUrl.searchParams.get('orderId') ||
+              session.orderId;
+          } catch {
+            // keep session.orderId
+          }
+        }
+        await purchaseTokens({ packId, paypalOrderId: returnedOrderId });
+        setNotice({
+          kind: 'success',
+          title: `+${tokens} Family Tokens added`,
+          body: `${packName} is now available in your Family Token Vault to share with your kids.`,
+        });
+        showToast(`+${tokens} tokens added!`, 'success');
+      } else {
+        await purchaseTokens({ packId });
+        setNotice({
+          kind: 'success',
+          title: `+${tokens} Family Tokens added`,
+          body: `${packName} is now available in your Family Token Vault to share with your kids. (Test credit added in sandbox mode.)`,
+        });
+        showToast(`+${tokens} tokens added!`, 'success');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to purchase tokens right now.';
+      setNotice({
+        kind: 'error',
+        title: 'Token purchase failed',
+        body: msg,
+      });
+    } finally {
+      setBuyingPackId(null);
+    }
+  };
+
+  useEffect(() => {
+    const tokenPackId = typeof params.tokenPack === 'string' ? params.tokenPack.trim() : '';
+    if (!tokenPackId) return;
+    const isCancel = params.cancel === '1' || params.status === 'cancelled';
+    const orderId =
+      (typeof params.token === 'string' && params.token.trim()) ||
+      (typeof params.orderId === 'string' && params.orderId.trim()) ||
+      '';
+    const returnKey = `${tokenPackId}:${isCancel ? 'cancel' : orderId}`;
+    if (handledTokenReturnRef.current === returnKey) return;
+
+    if (isCancel) {
+      handledTokenReturnRef.current = returnKey;
+      setNotice({
+        kind: 'warning',
+        title: 'Token checkout cancelled',
+        body: 'No payment was taken. Your Family Token Vault was not changed.',
+      });
+      return;
+    }
+
+    if (!orderId) return;
+    handledTokenReturnRef.current = returnKey;
+    setIsConfirming(true);
+    purchaseTokens({ packId: tokenPackId, paypalOrderId: orderId })
+      .then(() => {
+        const pack = tokenPacks.find((p) => p.id === tokenPackId);
+        setNotice({
+          kind: 'success',
+          title: pack ? `+${pack.tokens} Family Tokens added` : 'Family Tokens added',
+          body: 'Your PayPal payment was verified and tokens are ready to share with your kids.',
+        });
+        showToast('Family tokens added!', 'success');
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Could not verify PayPal token order.';
+        setNotice({
+          kind: 'error',
+          title: 'Token verification pending',
+          body: msg,
+        });
+      })
+      .finally(() => {
+        setIsConfirming(false);
+      });
+  }, [params.tokenPack, params.cancel, params.status, params.token, params.orderId, purchaseTokens, tokenPacks]);
 
   const parsedReturn = parsePayPalReturnParams(params as Record<string, string | undefined>);
   const [cycle, setCycle] = useState<BillingCycle>(parsedReturn.cycle);
@@ -383,6 +517,93 @@ export default function BillingScreen() {
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={[styles.noticeTitle, { color: colors.foreground }]}>{notice.title}</Text>
               <Text style={[styles.noticeBody, { color: colors.mutedForeground }]}>{notice.body}</Text>
+            </View>
+          </View>
+        )}
+
+        {/* Family Book Tokens (Parent Mode) */}
+        {effectiveRole === 'parent' && (
+          <View
+            testID="billing-family-tokens-card"
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.card,
+                borderColor: `${colors.honeyDeep}77`,
+                shadowColor: colors.shadow,
+              },
+            ]}
+          >
+            <View style={styles.planTopRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Feather name="disc" size={17} color={colors.honeyDeep} />
+                <Text style={[styles.familyTokensTitle, { color: colors.foreground }]}>
+                  Family Book Tokens
+                </Text>
+              </View>
+              <View
+                style={[styles.tierPill, { backgroundColor: `${colors.honey}33` }]}
+              >
+                <Text style={[styles.tierPillText, { color: colors.honeyDeep }]}>
+                  {family?.tokenBalance ?? 0} IN VAULT
+                </Text>
+              </View>
+            </View>
+            <Text style={[styles.noticeBody, { color: colors.mutedForeground }]}>
+              Buy reading tokens and share them with your kids to unlock books & AI quizzes.
+            </Text>
+            <View style={styles.tokenPacksList}>
+              {(tokenPacks || []).map((pack) => {
+                const isBusy = buyingPackId === pack.id;
+                return (
+                  <View
+                    key={pack.id}
+                    style={[
+                      styles.tokenPackRow,
+                      {
+                        backgroundColor: colors.background,
+                        borderColor: pack.badge ? colors.honeyDeep : colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Text style={[styles.tokenPackName, { color: colors.foreground }]}>
+                          {pack.name}
+                        </Text>
+                        {pack.badge && (
+                          <View style={[styles.savePill, { backgroundColor: `${colors.honey}38` }]}>
+                            <Text style={[styles.savePillText, { color: colors.honeyDeep }]}>
+                              {pack.badge}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={[styles.tokenPackMeta, { color: colors.mutedForeground }]}>
+                        {pack.tokens} tokens · {pack.description}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      testID={`billing-buy-token-${pack.id}`}
+                      onPress={() => handleBuyTokenPack(pack.id, pack.name, pack.tokens)}
+                      disabled={Boolean(buyingPackId)}
+                      style={[
+                        styles.tokenPackBtn,
+                        { backgroundColor: pack.badge ? colors.honey : colors.secondary },
+                      ]}
+                      activeOpacity={0.85}
+                    >
+                      {isBusy ? (
+                        <ActivityIndicator size="small" color={pack.badge ? '#1F1C18' : colors.foreground} />
+                      ) : (
+                        <Text style={[styles.tokenPackBtnText, { color: pack.badge ? '#1F1C18' : colors.foreground }]}>
+                          ${pack.priceUsd.toFixed(2)}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
             </View>
           </View>
         )}
@@ -973,5 +1194,43 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: 'Inter_400Regular',
     textAlign: 'center',
+  },
+  familyTokensTitle: {
+    fontSize: 18,
+    fontFamily: 'Newsreader_700Bold',
+  },
+  tokenPacksList: {
+    gap: 10,
+    marginTop: 2,
+  },
+  tokenPackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    padding: 12,
+  },
+  tokenPackName: {
+    fontSize: 14.5,
+    fontFamily: 'Inter_700Bold',
+  },
+  tokenPackMeta: {
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 16,
+  },
+  tokenPackBtn: {
+    minWidth: 74,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tokenPackBtnText: {
+    fontSize: 13.5,
+    fontFamily: 'Inter_700Bold',
   },
 });

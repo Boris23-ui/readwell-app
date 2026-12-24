@@ -1,7 +1,9 @@
 import { Router, type Response } from "express";
+import { randomUUID } from "crypto";
 import multer from "multer";
 import { logger } from "../lib/logger";
 import { aiGateway } from "../lib/aiGateway";
+import { ObjectStorageService } from "../lib/objectStorage";
 import { optionalAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import {
   buildUpgradeRequiredPayload,
@@ -11,6 +13,24 @@ import {
 import { assertSafeUrl, UrlSafetyError } from "../lib/urlSafety";
 
 const router = Router();
+const objectStorage = new ObjectStorageService();
+
+const MAX_EXTRACTED_HTML_BYTES = 300 * 1024; // 300 KB
+
+function resolveImageExtension(mimeType: string, filename: string): string {
+  const mimeLower = mimeType.toLowerCase();
+  if (mimeLower === "image/png") return "png";
+  if (mimeLower === "image/webp") return "webp";
+  if (mimeLower === "image/jpeg" || mimeLower === "image/jpg") return "jpg";
+  const extMatch = filename.toLowerCase().match(/\.(png|jpg|jpeg|webp)$/);
+  if (extMatch) return extMatch[1] === "jpeg" ? "jpg" : extMatch[1];
+  return "png";
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+}
 
 export function renderPageWithParagraphs(pageData: any): Promise<string> {
   return pageData
@@ -156,6 +176,94 @@ router.post(
   try {
     let text = "";
     let originalHtml: string | undefined;
+    const isImageUpload =
+      mimetype.startsWith("image/") || /\.(png|jpg|jpeg|webp)$/i.test(originalname);
+
+    if (isImageUpload) {
+      const imgExt = resolveImageExtension(mimetype, originalname);
+      const normalizedMime =
+        mimetype && mimetype.startsWith("image/")
+          ? mimetype.toLowerCase() === "image/jpg"
+            ? "image/jpeg"
+            : mimetype.toLowerCase()
+          : imgExt === "jpg"
+            ? "image/jpeg"
+            : `image/${imgExt}`;
+
+      const originalFileUrl = await objectStorage.uploadBuffer(
+        `uploads/images/${randomUUID()}.${imgExt}`,
+        buffer,
+        normalizedMime,
+      );
+
+      const textOnly =
+        typeof aiGateway.getModelConfig === "function"
+          ? aiGateway.getModelConfig().textOnly
+          : true;
+
+      let ocrSkipped = false;
+      let ocrText = "";
+
+      if (textOnly) {
+        ocrSkipped = true;
+      } else {
+        try {
+          const base64Data = buffer.toString("base64");
+          const aiResponse = await aiGateway.generate({
+            purpose: "ocr",
+            priority: "standard",
+            prompt:
+              "Extract all the text from this image exactly as it is written. Only return the text, no other comments.",
+            systemInstruction:
+              "You are an OCR expert. Extract the text perfectly from the image.",
+            maxOutputTokens: 2048,
+            image: {
+              mimeType: normalizedMime,
+              data: base64Data,
+            },
+            fallbackFn: () => {
+              throw new Error("Cannot extract text from image without AI");
+            },
+          });
+          ocrText = (aiResponse.text ?? "")
+            .replace(/\r\n/g, "\n")
+            .replace(/\r/g, "\n")
+            .replace(/[ \t]{3,}/g, "  ")
+            .replace(/\n{4,}/g, "\n\n\n")
+            .trim();
+          if (!ocrText) {
+            ocrSkipped = true;
+          }
+        } catch (ocrErr) {
+          logger.warn({ err: ocrErr, filename: originalname }, "Image OCR failed; preserving original image");
+          ocrSkipped = true;
+        }
+      }
+
+      const finalText = ocrSkipped
+        ? `[Image document: ${originalname}]\n\nView the original image in full fidelity using Original View.`
+        : ocrText;
+
+      const rawName = originalname.replace(/\.[^.]+$/, "");
+      const suggestedTitle = rawName.replace(/[-_]/g, " ").replace(/\s{2,}/g, " ").trim();
+      const wordCount = countWords(finalText);
+
+      await consumeUsage(userId, "extracts", 1);
+
+      res.status(200).json({
+        text: finalText,
+        wordCount,
+        chars: finalText.length,
+        title: suggestedTitle,
+        suggestedTitle,
+        originalFileUrl,
+        originalFormat: "image",
+        originalMimeType: normalizedMime,
+        originalFileName: originalname,
+        ...(ocrSkipped ? { ocrSkipped: true } : {}),
+      });
+      return;
+    }
 
     if (mimetype === "application/pdf" || originalname.toLowerCase().endsWith(".pdf")) {
       try {
@@ -209,34 +317,6 @@ router.post(
         .replace(/&gt;/g, ">")
         .replace(/&quot;/g, '"')
         .replace(/&#39;/g, "'");
-    } else if (mimetype.startsWith("image/") || /\.(png|jpg|jpeg|webp)$/i.test(originalname)) {
-      const textOnly =
-        typeof aiGateway.getModelConfig === "function"
-          ? aiGateway.getModelConfig().textOnly
-          : true;
-      if (textOnly) {
-        res.status(422).json({
-          error:
-            "Image OCR is disabled in free-tier text-only mode. Please upload a PDF, TXT, Markdown, or HTML file, or paste text directly.",
-          code: "IMAGE_OCR_DISABLED",
-        });
-        return;
-      }
-
-      const base64Data = buffer.toString("base64");
-      const aiResponse = await aiGateway.generate({
-        purpose: 'ocr',
-        priority: 'standard',
-        prompt: 'Extract all the text from this image exactly as it is written. Only return the text, no other comments.',
-        systemInstruction: 'You are an OCR expert. Extract the text perfectly from the image.',
-        maxOutputTokens: 2048,
-        image: {
-          mimeType: mimetype,
-          data: base64Data
-        },
-        fallbackFn: () => { throw new Error('Cannot extract text from image without AI'); }
-      });
-      text = aiResponse.text;
     } else {
       // Plain text / markdown — decode directly
       text = buffer.toString("utf-8");
@@ -353,11 +433,230 @@ function stripTagsToReadableText(fragment: string): string {
     .trim();
 }
 
+const ALLOWED_ARTICLE_TAGS = new Set([
+  "h1", "h2", "h3", "h4", "h5", "h6",
+  "p", "figure", "img", "figcaption", "blockquote",
+  "ul", "ol", "li",
+  "table", "thead", "tbody", "tr", "th", "td",
+  "pre", "code", "br", "hr",
+  "a", "strong", "b", "em", "i",
+  "picture", "source",
+]);
+
+const VOID_ARTICLE_TAGS = new Set(["br", "hr", "img", "source"]);
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function isPlaceholderOrBlockedUrl(raw: string): boolean {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return true;
+  if (
+    trimmed.startsWith("javascript:") ||
+    trimmed.startsWith("vbscript:") ||
+    trimmed.startsWith("data:") ||
+    trimmed.startsWith("blob:")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function resolveSafeHttpUrl(raw: string | undefined, baseUrl: string): string | null {
+  if (!raw) return null;
+  const decoded = decodeHtmlEntities(raw).trim();
+  if (isPlaceholderOrBlockedUrl(decoded)) return null;
+  try {
+    const resolved = new URL(decoded, baseUrl);
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+      return null;
+    }
+    return resolved.toString();
+  } catch {
+    return null;
+  }
+}
+
+function resolveSafeSrcset(raw: string | undefined, baseUrl: string): string | null {
+  if (!raw) return null;
+  const decoded = decodeHtmlEntities(raw).trim();
+  if (!decoded) return null;
+  const candidates = decoded
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const resolvedParts: string[] = [];
+  for (const part of candidates) {
+    const match = part.match(/^(\S+)(\s+\S+)?$/);
+    if (!match) continue;
+    const absUrl = resolveSafeHttpUrl(match[1], baseUrl);
+    if (!absUrl) continue;
+    resolvedParts.push(match[2] ? `${absUrl}${match[2]}` : absUrl);
+  }
+  return resolvedParts.length > 0 ? resolvedParts.join(", ") : null;
+}
+
+function parseTagAttributes(attrString: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  const attrRegex = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let match: RegExpExecArray | null;
+  while ((match = attrRegex.exec(attrString)) !== null) {
+    const key = match[1].toLowerCase();
+    // Never retain inline event handlers
+    if (key.startsWith("on")) continue;
+    const value = match[2] ?? match[3] ?? match[4] ?? "";
+    if (!attrs.has(key)) {
+      attrs.set(key, value);
+    }
+  }
+  return attrs;
+}
+
+function truncateUtf8Safe(html: string, maxBytes: number): string {
+  if (Buffer.byteLength(html, "utf-8") <= maxBytes) return html;
+  let sliced = Buffer.from(html, "utf-8").subarray(0, maxBytes).toString("utf-8");
+  // Drop a potentially half-decoded trailing replacement char or open tag
+  sliced = sliced.replace(/\uFFFD+$/, "").replace(/<[^>]*$/, "");
+  return sliced.trim();
+}
+
+export function sanitizeArticleHtml(
+  fragment: string,
+  baseUrl: string,
+  maxBytes: number = MAX_EXTRACTED_HTML_BYTES,
+): string {
+  const withoutDangerous = fragment
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(
+      /<(script|style|iframe|object|embed|form|noscript|applet|template)\b[^>]*>[\s\S]*?<\/\1>/gi,
+      "",
+    )
+    .replace(
+      /<(script|style|iframe|object|embed|form|noscript|applet|template|base|meta|link)\b[^>]*\/?>/gi,
+      "",
+    );
+
+  const sanitized = withoutDangerous.replace(
+    /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g,
+    (_full, closingSlash: string, rawTag: string, attrString: string) => {
+      const tag = rawTag.toLowerCase();
+      if (!ALLOWED_ARTICLE_TAGS.has(tag)) {
+        return "";
+      }
+
+      if (closingSlash) {
+        return VOID_ARTICLE_TAGS.has(tag) ? "" : `</${tag}>`;
+      }
+
+      const attrs = parseTagAttributes(attrString);
+      const outAttrs: string[] = [];
+
+      if (tag === "img") {
+        const rawSrc = attrs.get("src");
+        let resolvedSrc = resolveSafeHttpUrl(rawSrc, baseUrl);
+        if (!resolvedSrc) {
+          for (const lazyAttr of ["data-src", "data-lazy-src", "data-original", "data-url"]) {
+            resolvedSrc = resolveSafeHttpUrl(attrs.get(lazyAttr), baseUrl);
+            if (resolvedSrc) break;
+          }
+        }
+        if (!resolvedSrc) {
+          return "";
+        }
+        outAttrs.push(`src="${escapeHtmlAttr(resolvedSrc)}"`);
+        for (const safeAttr of ["alt", "title", "width", "height"]) {
+          const val = attrs.get(safeAttr);
+          if (val !== undefined && val !== "") {
+            outAttrs.push(`${safeAttr}="${escapeHtmlAttr(decodeHtmlEntities(val))}"`);
+          }
+        }
+        outAttrs.push(`loading="lazy"`);
+      } else if (tag === "source") {
+        const resolvedSrc = resolveSafeHttpUrl(attrs.get("src"), baseUrl);
+        const resolvedSrcset = resolveSafeSrcset(
+          attrs.get("srcset") || attrs.get("data-srcset"),
+          baseUrl,
+        );
+        if (!resolvedSrc && !resolvedSrcset) {
+          return "";
+        }
+        if (resolvedSrc) {
+          outAttrs.push(`src="${escapeHtmlAttr(resolvedSrc)}"`);
+        }
+        if (resolvedSrcset) {
+          outAttrs.push(`srcset="${escapeHtmlAttr(resolvedSrcset)}"`);
+        }
+        for (const safeAttr of ["type", "media"]) {
+          const val = attrs.get(safeAttr);
+          if (val) {
+            outAttrs.push(`${safeAttr}="${escapeHtmlAttr(decodeHtmlEntities(val))}"`);
+          }
+        }
+      } else if (tag === "a") {
+        const resolvedHref = resolveSafeHttpUrl(attrs.get("href"), baseUrl);
+        if (resolvedHref) {
+          outAttrs.push(`href="${escapeHtmlAttr(resolvedHref)}"`);
+          outAttrs.push(`rel="noopener noreferrer"`);
+        }
+        const title = attrs.get("title");
+        if (title) {
+          outAttrs.push(`title="${escapeHtmlAttr(decodeHtmlEntities(title))}"`);
+        }
+      } else if (tag === "td" || tag === "th") {
+        for (const numAttr of ["colspan", "rowspan"]) {
+          const val = attrs.get(numAttr);
+          if (val && /^\d+$/.test(val.trim())) {
+            outAttrs.push(`${numAttr}="${val.trim()}"`);
+          }
+        }
+        const scope = attrs.get("scope");
+        if (scope && /^(row|col|rowgroup|colgroup)$/i.test(scope.trim())) {
+          outAttrs.push(`scope="${scope.trim().toLowerCase()}"`);
+        }
+      } else if (tag === "ol") {
+        const start = attrs.get("start");
+        if (start && /^\d+$/.test(start.trim())) {
+          outAttrs.push(`start="${start.trim()}"`);
+        }
+        const type = attrs.get("type");
+        if (type && /^[1aAiI]$/.test(type.trim())) {
+          outAttrs.push(`type="${type.trim()}"`);
+        }
+      }
+
+      const attrSuffix = outAttrs.length > 0 ? ` ${outAttrs.join(" ")}` : "";
+      if (VOID_ARTICLE_TAGS.has(tag)) {
+        return `<${tag}${attrSuffix} />`;
+      }
+      return `<${tag}${attrSuffix}>`;
+    },
+  );
+
+  const normalized = sanitized
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return truncateUtf8Safe(normalized, maxBytes);
+}
+
 export function extractArticleFromHtml(
   rawContent: string,
   sourceUrl: string,
   contentType = "text/html",
-): { title: string; author: string | null; text: string; wordCount: number } {
+): {
+  title: string;
+  author: string | null;
+  text: string;
+  wordCount: number;
+  originalHtml?: string;
+} {
   const normalizedType = contentType.split(";")[0].trim().toLowerCase();
   const hostnameFallback = (() => {
     try {
@@ -410,21 +709,31 @@ export function extractArticleFromHtml(
   const bodyMatch = withoutHead.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
 
   let text = "";
+  let selectedFragment = "";
   if (articleMatch?.[1]) {
     const candidate = stripTagsToReadableText(articleMatch[1]);
     if (candidate.length >= 200) {
       text = candidate;
+      selectedFragment = articleMatch[1];
     }
   }
   if (!text && mainMatch?.[1]) {
     const candidate = stripTagsToReadableText(mainMatch[1]);
     if (candidate.length >= 200) {
       text = candidate;
+      selectedFragment = mainMatch[1];
     }
   }
   if (!text) {
-    text = stripTagsToReadableText(bodyMatch?.[1] ?? withoutHead);
+    selectedFragment = bodyMatch?.[1] ?? withoutHead;
+    text = stripTagsToReadableText(selectedFragment);
   }
+
+  const originalHtml = sanitizeArticleHtml(
+    selectedFragment,
+    sourceUrl,
+    MAX_EXTRACTED_HTML_BYTES,
+  );
 
   const wordCount = text ? text.split(/\s+/).filter(Boolean).length : 0;
   return {
@@ -432,6 +741,7 @@ export function extractArticleFromHtml(
     author,
     text,
     wordCount,
+    originalHtml,
   };
 }
 
@@ -657,6 +967,9 @@ router.post(
         text: extracted.text,
         wordCount: extracted.wordCount,
         sourceUrl: currentUrl,
+        ...(extracted.originalHtml !== undefined
+          ? { originalFormat: "html", originalHtml: extracted.originalHtml }
+          : {}),
       });
     } catch (err: any) {
       if (err instanceof UrlSafetyError) {

@@ -9,6 +9,7 @@ import {
   Animated,
   Platform,
   Modal,
+  AppState,
   useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -21,6 +22,7 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useFamily } from '@/context/FamilyContext';
 import PdfReader from '@/components/PdfReader';
 import { CoachChatView } from '@/components/CoachChatView';
 import { OwlMascot } from '@/components/OwlMascot';
@@ -67,6 +69,7 @@ export default function ReaderScreen() {
   } = useApp();
   const { addCard } = useCoach();
   const { isPro, getQuota, hasFeature, openUpgradeModal, refreshEntitlements } = useEntitlements();
+  const { effectiveRole, activeKidProfile, sendPresenceHeartbeat } = useFamily();
   const book = getBookById(bookId ?? '');
 
   const [showFinishCard, setShowFinishCard] = useState(false);
@@ -286,6 +289,54 @@ export default function ReaderScreen() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const isPdfBook = Boolean(book?.sourceType === 'pdf' && book?.pages && book.pages.length > 0);
+  const currentPageRef = useRef(segmentIndex + 1);
+  currentPageRef.current = segmentIndex + 1;
+
+  // Send live kid reading presence heartbeat immediately & every 20s (pausing when backgrounded)
+  useEffect(() => {
+    if (effectiveRole !== 'kid' || !activeKidProfile || !book || isPdfBook) return;
+    const isActive = () => {
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        return document.visibilityState === 'visible';
+      }
+      return AppState.currentState === 'active';
+    };
+
+    const ping = () => {
+      if (!isActive()) return;
+      sendPresenceHeartbeat({
+        isOnline: true,
+        isReading: true,
+        bookId: book.id,
+        bookTitle: book.title,
+        currentPage: currentPageRef.current,
+      }).catch(() => {});
+    };
+
+    ping();
+    const interval = setInterval(ping, 20_000);
+    const appStateSub =
+      Platform.OS !== 'web'
+        ? AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active') ping();
+          })
+        : null;
+
+    return () => {
+      clearInterval(interval);
+      appStateSub?.remove();
+    };
+  }, [effectiveRole, activeKidProfile?.id, book?.id, book?.title, isPdfBook, segmentIndex, sendPresenceHeartbeat]);
+
+  // Clear reading status only when leaving the reader screen
+  useEffect(() => {
+    if (effectiveRole !== 'kid' || !activeKidProfile || !book || isPdfBook) return;
+    return () => {
+      sendPresenceHeartbeat({ isOnline: true, isReading: false }).catch(() => {});
+    };
+  }, [effectiveRole, activeKidProfile?.id, book?.id, isPdfBook, sendPresenceHeartbeat]);
 
   useEffect(() => {
     if (!ttsPlaying) {

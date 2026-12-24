@@ -9,7 +9,15 @@ import {
 import type {
   BillingCycle,
   BillingPlansResponse,
+  Book,
   EntitlementSnapshot,
+  FamilyGroup,
+  FamilyMessage,
+  FamilyStateSnapshot,
+  FamilyTokenPack,
+  FamilyTokenTransaction,
+  KidProfile,
+  OriginalFileFormat,
   Question,
 } from '@/types';
 
@@ -351,7 +359,16 @@ export function getBaseUrl(): string {
 export async function extractTextFromFile(
   file: UploadFile,
   options: MultipartRequestOptions = {},
-): Promise<{ text: string; suggestedTitle: string; originalHtml?: string }> {
+): Promise<{
+  text: string;
+  suggestedTitle: string;
+  originalHtml?: string;
+  originalFileUrl?: string;
+  originalFormat?: OriginalFileFormat;
+  originalMimeType?: string;
+  originalFileName?: string;
+  ocrSkipped?: boolean;
+}> {
   return requestMultipartJson(`${getBaseUrl()}/api/extract-text`, file, options);
 }
 
@@ -361,6 +378,8 @@ export interface ExtractUrlResult {
   text: string;
   wordCount: number;
   sourceUrl: string;
+  originalHtml?: string;
+  originalFormat?: OriginalFileFormat;
 }
 
 export async function extractUrlArticle(url: string): Promise<ExtractUrlResult> {
@@ -418,6 +437,23 @@ export function resolveStorageUrl(objectPath: string): string {
   if (!objectPath) return '';
   if (/^https?:\/\//i.test(objectPath)) return objectPath;
   return `${getBaseUrl()}/api/storage${objectPath}`;
+}
+
+/**
+ * Confirm that a rendered PDF has been saved locally/to the user's library so
+ * the server won't clean up its rendered page images as orphaned.
+ */
+export async function confirmPdfSaved(bookId: string): Promise<void> {
+  const res = await fetch(`${getBaseUrl()}/api/pdf/confirm/${encodeURIComponent(bookId)}`, {
+    method: 'POST',
+    headers: await getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw await buildApiError(
+      res,
+      `confirmPdfSaved: server returned ${res.status} for bookId ${bookId}`,
+    );
+  }
 }
 
 /**
@@ -772,6 +808,268 @@ export async function cancelPayPalSubscription(reason?: string): Promise<Entitle
   });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to cancel subscription');
+  }
+  return response.json();
+}
+
+// ── Family Mode Client API ───────────────────────────────────────────────────
+
+export async function fetchFamilyState(opts?: {
+  kidInviteCode?: string;
+  kidId?: string;
+}): Promise<FamilyStateSnapshot> {
+  const params = new URLSearchParams();
+  if (opts?.kidInviteCode) params.set('kidInviteCode', opts.kidInviteCode);
+  if (opts?.kidId) params.set('kidId', opts.kidId);
+  const qs = params.toString();
+  const response = await fetch(`${getBaseUrl()}/api/family/state${qs ? `?${qs}` : ''}`, {
+    headers: await getAuthHeaders(),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to fetch family state');
+  }
+  return response.json();
+}
+
+export async function setupFamilyApi(payload: {
+  parentName?: string;
+  inviteCode?: string;
+  kids: Array<{ name: string; ageBand?: string; readingLevel?: string }>;
+}): Promise<FamilyStateSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/family/setup`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to set up family');
+  }
+  return response.json();
+}
+
+export async function addFamilyKidApi(payload: {
+  name: string;
+  ageBand?: string;
+  readingLevel?: string;
+}): Promise<{ kid: KidProfile; state: FamilyStateSnapshot }> {
+  const response = await fetch(`${getBaseUrl()}/api/family/kids`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to add kid profile');
+  }
+  return response.json();
+}
+
+export async function removeFamilyKidApi(kidId: string): Promise<FamilyStateSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/family/kids/${encodeURIComponent(kidId)}`, {
+    method: 'DELETE',
+    headers: await getAuthHeaders(),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to remove kid profile');
+  }
+  return response.json();
+}
+
+export async function joinFamilyAsKidApi(inviteCode: string): Promise<{
+  kid: KidProfile;
+  family: FamilyGroup;
+  state: FamilyStateSnapshot;
+}> {
+  const response = await fetch(`${getBaseUrl()}/api/family/join`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ inviteCode: inviteCode.trim().toUpperCase() }),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Invalid or expired invite code');
+  }
+  return response.json();
+}
+
+export async function createFamilyTokenOrderApi(payload: {
+  packId: string;
+  returnUrl?: string;
+  cancelUrl?: string;
+}): Promise<
+  | { mode: 'sandbox'; pack: FamilyTokenPack }
+  | { mode: 'paypal'; orderId: string; status: string; approvalUrl: string; pack: FamilyTokenPack }
+> {
+  const response = await fetch(`${getBaseUrl()}/api/family/tokens/create-order`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to start token checkout');
+  }
+  return response.json();
+}
+
+export async function purchaseFamilyTokensApi(payload: {
+  packId: string;
+  paypalOrderId?: string;
+}): Promise<{
+  family: FamilyGroup;
+  transaction: FamilyTokenTransaction;
+  pack: FamilyTokenPack;
+  mode: 'paypal' | 'sandbox';
+}> {
+  const response = await fetch(`${getBaseUrl()}/api/family/tokens/purchase`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to purchase family tokens');
+  }
+  return response.json();
+}
+
+export async function allocateFamilyTokensApi(payload: {
+  kidId: string;
+  amount: number;
+  note?: string;
+}): Promise<FamilyStateSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/family/tokens/allocate`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to allocate tokens');
+  }
+  return response.json();
+}
+
+export async function shareBookWithKidsApi(payload: {
+  bookSnapshot: Book;
+  kidIds: string[];
+  tokensPerKid?: number;
+  rewardGoal?: string;
+  rewardStars?: number;
+}): Promise<FamilyStateSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/family/books/share`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to share book with kids');
+  }
+  return response.json();
+}
+
+export async function reportSharedBookProgressApi(
+  sharedBookId: string,
+  payload: {
+    progressPct: number;
+    quizScore?: number;
+    completed?: boolean;
+    kidId?: string;
+  },
+): Promise<FamilyStateSnapshot> {
+  const response = await fetch(
+    `${getBaseUrl()}/api/family/books/${encodeURIComponent(sharedBookId)}/progress`,
+    {
+      method: 'POST',
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to report reading progress');
+  }
+  return response.json();
+}
+
+export async function sendKidPresenceApi(payload: {
+  kidId: string;
+  isOnline: boolean;
+  isReading: boolean;
+  bookId?: string;
+  bookTitle?: string;
+  currentPage?: number;
+}): Promise<void> {
+  const response = await fetch(`${getBaseUrl()}/api/family/presence`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to send presence heartbeat');
+  }
+}
+
+export async function fetchFamilyMessagesApi(opts?: {
+  kidId?: string;
+  kidInviteCode?: string;
+}): Promise<FamilyMessage[]> {
+  const params = new URLSearchParams();
+  if (opts?.kidId) params.set('kidId', opts.kidId);
+  if (opts?.kidInviteCode) params.set('kidInviteCode', opts.kidInviteCode);
+  const qs = params.toString();
+  const response = await fetch(`${getBaseUrl()}/api/family/messages${qs ? `?${qs}` : ''}`, {
+    headers: await getAuthHeaders(),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to fetch family messages');
+  }
+  return response.json();
+}
+
+export async function sendFamilyMessageApi(payload: {
+  kidId: string;
+  senderRole: 'parent' | 'kid';
+  senderName: string;
+  body: string;
+  messageType?: FamilyMessage['messageType'];
+  metadata?: Record<string, any>;
+}): Promise<FamilyMessage> {
+  const response = await fetch(`${getBaseUrl()}/api/family/messages`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to send message');
+  }
+  return response.json();
+}
+
+export async function markFamilyMessagesReadApi(payload: {
+  kidId: string;
+  readerRole: 'parent' | 'kid';
+}): Promise<void> {
+  const response = await fetch(`${getBaseUrl()}/api/family/messages/read`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to mark messages as read');
+  }
+}
+
+export async function sendFamilyRewardApi(payload: {
+  kidId: string;
+  title: string;
+  stars?: number;
+  bonusTokens?: number;
+  bookTitle?: string;
+  quizScore?: number;
+  sharedBookId?: string;
+}): Promise<FamilyStateSnapshot> {
+  const response = await fetch(`${getBaseUrl()}/api/family/rewards`, {
+    method: 'POST',
+    headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to send reward');
   }
   return response.json();
 }

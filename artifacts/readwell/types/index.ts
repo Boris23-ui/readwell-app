@@ -1,9 +1,15 @@
 import { z } from 'zod';
 
+export type AccountRole = 'individual' | 'parent' | 'kid';
+
 export interface UserProfile {
   uid?: string;
   name: string;
   displayName?: string;
+  accountRole?: AccountRole;
+  familyId?: string;
+  kidId?: string;
+  parentName?: string;
   ageGroup: 'teen' | 'adult';
   readingLevel: 'beginner' | 'intermediate' | 'advanced';
   interests: string[];
@@ -32,6 +38,10 @@ export const UserProfileSchema = z.object({
   uid: z.string().optional(),
   name: z.string(),
   displayName: z.string().optional(),
+  accountRole: z.enum(['individual', 'parent', 'kid']).optional(),
+  familyId: z.string().optional(),
+  kidId: z.string().optional(),
+  parentName: z.string().optional(),
   ageGroup: z.enum(['teen', 'adult']),
   readingLevel: z.enum(['beginner', 'intermediate', 'advanced']),
   interests: z.array(z.string()),
@@ -402,4 +412,126 @@ export interface UpgradePromptContext {
   limit?: number | null;
   used?: number | null;
   message?: string;
+}
+
+// ── Family Mode Types ────────────────────────────────────────────────────────
+
+export interface FamilyGroup {
+  id: string;
+  parentUserId: string;
+  parentName: string;
+  inviteCode: string;
+  tokenBalance: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KidProfile {
+  id: string;
+  familyId: string;
+  parentUserId: string;
+  kidUserId?: string | null;
+  name: string;
+  avatarColor: string;
+  ageBand: string;
+  readingLevel: string;
+  inviteCode: string;
+  tokenBalance: number;
+  rewardStars: number;
+  isOnline: boolean;
+  isReading: boolean;
+  currentBookId?: string | null;
+  currentBookTitle?: string | null;
+  currentPage?: number | null;
+  lastSeenAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FamilyTokenPack {
+  id: string;
+  name: string;
+  tokens: number;
+  priceUsd: number;
+  badge?: string;
+  description: string;
+}
+
+export interface FamilyTokenTransaction {
+  id: string;
+  familyId: string;
+  parentUserId: string;
+  kidId?: string | null;
+  delta: number;
+  txType: 'purchase' | 'allocate_to_kid' | 'book_unlock' | 'quiz_spend' | 'reward_bonus';
+  description: string;
+  paypalOrderId?: string | null;
+  createdAt: string;
+}
+
+export interface SharedBookAssignment {
+  id: string;
+  familyId: string;
+  parentUserId: string;
+  kidId: string;
+  bookId: string;
+  bookSnapshot: Partial<Book> & { id: string; title: string };
+  tokensAllocated: number;
+  rewardGoal?: string | null;
+  rewardStars: number;
+  progressPct: number;
+  lastQuizScore?: number | null;
+  completedAt?: string | null;
+  rewardClaimed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FamilyMessage {
+  id: string;
+  familyId: string;
+  kidId: string;
+  senderRole: 'parent' | 'kid';
+  senderName: string;
+  messageType: 'text' | 'reward' | 'book_share' | 'quiz_update';
+  body: string;
+  metadata?: Record<string, any>;
+  readByParent: boolean;
+  readByKid: boolean;
+  createdAt: string;
+}
+
+export interface FamilyReward {
+  id: string;
+  familyId: string;
+  kidId: string;
+  parentUserId: string;
+  title: string;
+  stars: number;
+  bonusTokens: number;
+  bookTitle?: string | null;
+  quizScore?: number | null;
+  createdAt: string;
+}
+
+export interface PendingParentSetup {
+  role: 'parent';
+  parentName?: string;
+  inviteCode: string;
+  kids: Array<{ name: string; ageBand?: string; readingLevel?: string }>;
+  createdAt: string;
+}
+
+export interface FamilyStateSnapshot {
+  family: FamilyGroup | null;
+  kids: KidProfile[];
+  sharedBooks: SharedBookAssignment[];
+  messages: FamilyMessage[];
+  rewards: FamilyReward[];
+  transactions: FamilyTokenTransaction[];
+  tokenPacks: FamilyTokenPack[];
+  unreadByParent: number;
+  unreadByKid: number;
+  viewerRole: AccountRole;
+  activeKidId?: string | null;
 }

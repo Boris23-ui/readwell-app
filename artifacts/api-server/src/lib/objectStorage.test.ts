@@ -280,7 +280,7 @@ describe("ObjectStorageService.deleteOrphanedPdfPageFolders", () => {
 
     const svc = makeService();
     // Must resolve (not throw) even though one folder's deletion fails
-    await expect(svc.deleteOrphanedPdfPageFolders(TTL_MS)).resolves.toBeUndefined();
+    await expect(svc.deleteOrphanedPdfPageFolders(TTL_MS)).resolves.toBe(1);
 
     // BOOK_B's file must still be deleted despite BOOK_A's failure
     expect(mockDelete).toHaveBeenCalledOnce();

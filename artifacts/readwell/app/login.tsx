@@ -10,17 +10,35 @@ import {
   ActivityIndicator,
   ScrollView,
   Image,
+  Share,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
+import {
+  PENDING_KID_INVITE_KEY,
+  buildFamilyShareMessage,
+  generateLocalInviteCode,
+  savePendingParentSetup,
+} from '@/context/FamilyContext';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { showAlert } from '@/utils/alert';
 import { supabase } from '@/utils/supabase';
 import { APP_ART } from '@/constants/appArt';
+import type { AccountRole } from '@/types';
+
+const KID_BADGE_COLORS = [
+  '#CF6D4D',
+  '#6A9862',
+  '#52789F',
+  '#B98F2F',
+  '#8B5CF6',
+  '#DB2777',
+];
 
 function GoogleIcon({ size = 20 }: { size?: number }) {
   return (
@@ -60,8 +78,9 @@ export default function LoginScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { horizontalPadding } = useResponsive();
-  const params = useLocalSearchParams<{ mode?: string; redirect?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; redirect?: string; invite?: string }>();
   const initialIsSignup = params.mode === 'signup';
+  const initialInvite = typeof params.invite === 'string' ? params.invite.trim().toUpperCase() : '';
   const safeRedirect =
     typeof params.redirect === 'string' &&
     params.redirect.startsWith('/') &&
@@ -69,6 +88,16 @@ export default function LoginScreen() {
     !params.redirect.startsWith('/login')
       ? params.redirect
       : '/';
+
+  const [selectedRole, setSelectedRole] = useState<'individual' | 'parent'>('individual');
+  const [kidCount, setKidCount] = useState(1);
+  const [kidNames, setKidNames] = useState<string[]>(['']);
+  const [familyInviteCode] = useState<string>(() => generateLocalInviteCode(6));
+  const [shareConfirmed, setShareConfirmed] = useState(false);
+
+  const [showKidJoin, setShowKidJoin] = useState(Boolean(initialInvite));
+  const [kidInviteInput, setKidInviteInput] = useState(initialInvite);
+  const [isKidJoinLoading, setIsKidJoinLoading] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -82,7 +111,7 @@ export default function LoginScreen() {
   const [isGuestLoading, setIsGuestLoading] = useState(false);
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
   const router = useRouter();
-  const { signInWithGoogle, signInWithApple, signIn, signUp, continueAsGuest, devBypassLogin } = useAuth();
+  const { user, signInWithGoogle, signInWithApple, signIn, signUp, continueAsGuest, devBypassLogin } = useAuth();
 
   useEffect(() => {
     if (params.mode === 'signup') {
@@ -93,9 +122,137 @@ export default function LoginScreen() {
     }
   }, [params.mode]);
 
+  useEffect(() => {
+    if (typeof params.invite === 'string' && params.invite.trim()) {
+      setKidInviteInput(params.invite.trim().toUpperCase());
+      setShowKidJoin(true);
+    }
+  }, [params.invite]);
+
+  const handleSelectRole = (role: Extract<AccountRole, 'individual' | 'parent'>) => {
+    setSelectedRole(role);
+    if (role === 'parent') {
+      setIsLogin(false);
+      setShowEmailForm(true);
+    }
+  };
+
+  const adjustKidCount = (delta: number) => {
+    setKidCount((prev) => {
+      const next = Math.max(1, Math.min(6, prev + delta));
+      setKidNames((names) => {
+        const copy = names.slice(0, next);
+        while (copy.length < next) copy.push('');
+        return copy;
+      });
+      return next;
+    });
+  };
+
+  const updateKidName = (index: number, value: string) => {
+    setKidNames((prev) => {
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const persistPendingParentIfNeeded = async () => {
+    if (selectedRole !== 'parent') return;
+    const normalizedKids = kidNames
+      .slice(0, kidCount)
+      .map((name, idx) => ({
+        name: name.trim() || `Kid ${idx + 1}`,
+        ageBand: '8-12',
+        readingLevel: 'beginner',
+      }));
+    await savePendingParentSetup({
+      role: 'parent',
+      inviteCode: familyInviteCode,
+      kids: normalizedKids,
+      createdAt: new Date().toISOString(),
+    });
+  };
+
+  const handleShareKidsInvite = async () => {
+    const cleanNames = kidNames.slice(0, kidCount).map((n) => n.trim()).filter(Boolean);
+    const shareText = buildFamilyShareMessage(familyInviteCode, undefined, cleanNames);
+    let sharedOk = false;
+
+    if (Platform.OS === 'web') {
+      const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+      if (nav?.share) {
+        try {
+          await nav.share({ title: 'Join our ReadWell Family', text: shareText });
+          sharedOk = true;
+        } catch {
+          // fall back to clipboard
+        }
+      }
+      if (!sharedOk && nav?.clipboard?.writeText) {
+        try {
+          await nav.clipboard.writeText(shareText);
+          sharedOk = true;
+        } catch {
+          // fall back to execCommand copy
+        }
+      }
+      if (!sharedOk && typeof document !== 'undefined') {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = shareText;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          sharedOk = Boolean(document.execCommand?.('copy'));
+          document.body.removeChild(ta);
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      try {
+        await Share.share({ message: shareText, title: 'Join our ReadWell Family' });
+        sharedOk = true;
+      } catch {
+        // ignore
+      }
+    }
+
+    if (sharedOk) {
+      setShareConfirmed(true);
+      setTimeout(() => setShareConfirmed(false), 3500);
+    } else {
+      await showAlert('Family Invite Code', shareText);
+    }
+  };
+
+  const handleKidJoin = async () => {
+    const code = kidInviteInput.trim().toUpperCase();
+    if (code.length < 4) {
+      await showAlert('Enter Invite Code', 'Please type the invite code from your parent.');
+      return;
+    }
+    setIsKidJoinLoading(true);
+    try {
+      await AsyncStorage.setItem(PENDING_KID_INVITE_KEY, code);
+      if (!user) {
+        await continueAsGuest();
+      }
+      router.replace(safeRedirect as any);
+    } catch {
+      await showAlert('Could Not Join', 'Please check the code and try again.');
+    } finally {
+      setIsKidJoinLoading(false);
+    }
+  };
+
   const handleAppleAuth = async () => {
     setIsAppleLoading(true);
     try {
+      await persistPendingParentIfNeeded();
       await signInWithApple();
       router.replace(safeRedirect as any);
     } catch (error: any) {
@@ -113,6 +270,7 @@ export default function LoginScreen() {
   const handleGoogleAuth = async () => {
     setIsGoogleLoading(true);
     try {
+      await persistPendingParentIfNeeded();
       await signInWithGoogle();
       router.replace(safeRedirect as any);
     } catch (error: any) {
@@ -161,6 +319,7 @@ export default function LoginScreen() {
 
     setIsEmailLoading(true);
     try {
+      await persistPendingParentIfNeeded();
       if (isLogin) {
         setConfirmationMessage(null);
         await signIn(email.trim(), password);
@@ -186,6 +345,7 @@ export default function LoginScreen() {
   const handleGuestMode = async () => {
     setIsGuestLoading(true);
     try {
+      await persistPendingParentIfNeeded();
       await continueAsGuest();
       router.replace(safeRedirect as any);
     } catch (error: any) {
@@ -235,6 +395,189 @@ export default function LoginScreen() {
             </Text>
           </View>
 
+          {/* Account Role Segmented Selector */}
+          <View
+            style={[
+              styles.roleSegment,
+              { backgroundColor: colors.cardFelt, borderColor: colors.border },
+            ]}
+          >
+            {([
+              { key: 'individual', label: 'Individual', icon: 'user' as const },
+              { key: 'parent', label: 'Parent', icon: 'users' as const },
+            ]).map((option) => {
+              const active = selectedRole === option.key;
+              return (
+                <TouchableOpacity
+                  key={option.key}
+                  testID={`login-role-${option.key}`}
+                  onPress={() => handleSelectRole(option.key as 'individual' | 'parent')}
+                  activeOpacity={0.85}
+                  style={[
+                    styles.roleOption,
+                    active && {
+                      backgroundColor: colors.card,
+                      borderColor: `${colors.terracotta}55`,
+                      borderWidth: 1,
+                    },
+                  ]}
+                >
+                  <Feather
+                    name={option.icon}
+                    size={15}
+                    color={active ? colors.terracotta : colors.mutedForeground}
+                  />
+                  <Text
+                    style={[
+                      styles.roleOptionText,
+                      { color: active ? colors.foreground : colors.mutedForeground },
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* Parent Setup Card */}
+          {selectedRole === 'parent' && (
+            <View
+              style={[
+                styles.parentSetupCard,
+                { backgroundColor: colors.cardFelt, borderColor: `${colors.honeyDeep}45` },
+              ]}
+            >
+              <View style={styles.parentSetupHeader}>
+                <View>
+                  <Text style={[styles.parentSetupTitle, { color: colors.foreground }]}>
+                    Set up your kids
+                  </Text>
+                  <Text style={[styles.parentSetupSub, { color: colors.mutedForeground }]}>
+                    Add readers & share your family invite code
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.inviteCodePill,
+                    { backgroundColor: `${colors.honey}33`, borderColor: `${colors.honeyDeep}55` },
+                  ]}
+                >
+                  <Text style={[styles.inviteCodeLabel, { color: colors.honeyDeep }]}>
+                    {familyInviteCode}
+                  </Text>
+                </View>
+              </View>
+
+              {/* How many kids stepper */}
+              <View style={styles.stepperRow}>
+                <Text style={[styles.stepperLabel, { color: colors.foreground }]}>
+                  How many kids?
+                </Text>
+                <View style={styles.stepperControls}>
+                  <TouchableOpacity
+                    testID="login-kid-count-dec"
+                    onPress={() => adjustKidCount(-1)}
+                    disabled={kidCount <= 1}
+                    style={[
+                      styles.stepperBtn,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                        opacity: kidCount <= 1 ? 0.45 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather name="minus" size={14} color={colors.foreground} />
+                  </TouchableOpacity>
+                  <View
+                    style={[
+                      styles.stepperCountPill,
+                      { backgroundColor: `${colors.terracotta}1A` },
+                    ]}
+                  >
+                    <Text style={[styles.stepperCountText, { color: colors.terracotta }]}>
+                      {kidCount}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    testID="login-kid-count-inc"
+                    onPress={() => adjustKidCount(1)}
+                    disabled={kidCount >= 6}
+                    style={[
+                      styles.stepperBtn,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                        opacity: kidCount >= 6 ? 0.45 : 1,
+                      },
+                    ]}
+                  >
+                    <Feather name="plus" size={14} color={colors.foreground} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Kid Names */}
+              <View style={styles.kidNamesList}>
+                {Array.from({ length: kidCount }).map((_, idx) => {
+                  const val = kidNames[idx] || '';
+                  const initial = (val.trim()[0] || String(idx + 1)).toUpperCase();
+                  const badgeColor = KID_BADGE_COLORS[idx % KID_BADGE_COLORS.length];
+                  return (
+                    <View key={idx} style={styles.kidNameRow}>
+                      <View style={[styles.kidInitialBadge, { backgroundColor: badgeColor }]}>
+                        <Text style={styles.kidInitialText}>{initial}</Text>
+                      </View>
+                      <TextInput
+                        testID={`login-kid-name-${idx}`}
+                        style={[
+                          styles.kidNameInput,
+                          {
+                            backgroundColor: colors.card,
+                            borderColor: colors.border,
+                            color: colors.foreground,
+                          },
+                        ]}
+                        placeholder={`Kid ${idx + 1} name`}
+                        placeholderTextColor={colors.mutedForeground}
+                        value={val}
+                        onChangeText={(t) => updateKidName(idx, t)}
+                        autoCapitalize="words"
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+
+              {/* Share Button */}
+              <TouchableOpacity
+                testID="login-share-kids-btn"
+                onPress={handleShareKidsInvite}
+                activeOpacity={0.85}
+                style={[
+                  styles.shareKidsBtn,
+                  {
+                    backgroundColor: shareConfirmed ? '#22C55E' : colors.honey,
+                  },
+                ]}
+              >
+                <Feather
+                  name={shareConfirmed ? 'check-circle' : 'share-2'}
+                  size={15}
+                  color={shareConfirmed ? '#FFFFFF' : '#1F1C18'}
+                />
+                <Text
+                  style={[
+                    styles.shareKidsBtnText,
+                    { color: shareConfirmed ? '#FFFFFF' : '#1F1C18' },
+                  ]}
+                >
+                  {shareConfirmed ? 'Invite copied & ready to share!' : 'Share Invite with Kids'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Social Auth Suite: Apple & Google */}
           <View style={styles.socialButtonsContainer}>
@@ -406,6 +749,75 @@ export default function LoginScreen() {
               </>
             )}
           </TouchableOpacity>
+
+          {/* Kid Invite Join Footer Pill */}
+          <View style={styles.kidJoinSection}>
+            <TouchableOpacity
+              testID="login-kid-join-toggle"
+              onPress={() => setShowKidJoin((v) => !v)}
+              style={[
+                styles.kidJoinPill,
+                {
+                  backgroundColor: showKidJoin ? `${colors.sage}22` : colors.cardFelt,
+                  borderColor: showKidJoin ? `${colors.sageDeep}55` : colors.border,
+                },
+              ]}
+              activeOpacity={0.8}
+            >
+              <Feather name="key" size={13} color={colors.sageDeep} />
+              <Text style={[styles.kidJoinPillText, { color: colors.foreground }]}>
+                Are you a kid? Join with a parent code
+              </Text>
+              <Feather
+                name={showKidJoin ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={colors.mutedForeground}
+              />
+            </TouchableOpacity>
+
+            {showKidJoin && (
+              <View
+                style={[
+                  styles.kidJoinBox,
+                  { backgroundColor: colors.cardFelt, borderColor: `${colors.sageDeep}44` },
+                ]}
+              >
+                <TextInput
+                  testID="login-kid-code-input"
+                  style={[
+                    styles.kidCodeInput,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
+                      color: colors.foreground,
+                    },
+                  ]}
+                  placeholder="6-char code"
+                  placeholderTextColor={colors.mutedForeground}
+                  value={kidInviteInput}
+                  onChangeText={(t) => setKidInviteInput(t.toUpperCase().slice(0, 8))}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={8}
+                  returnKeyType="go"
+                  onSubmitEditing={handleKidJoin}
+                />
+                <TouchableOpacity
+                  testID="login-kid-join-btn"
+                  onPress={handleKidJoin}
+                  disabled={isKidJoinLoading}
+                  activeOpacity={0.85}
+                  style={[styles.kidJoinSubmitBtn, { backgroundColor: colors.sageDeep }]}
+                >
+                  {isKidJoinLoading ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.kidJoinSubmitText}>Join Family</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
 
           {/* Developer Quick Login */}
           {__DEV__ && (
@@ -657,5 +1069,182 @@ const styles = StyleSheet.create({
   devButtonText: {
     fontSize: 12.5,
     fontFamily: 'Inter_500Medium',
+  },
+  roleSegment: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 4,
+    marginBottom: 16,
+  },
+  roleOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  roleOptionText: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  parentSetupCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    gap: 12,
+    marginBottom: 16,
+  },
+  parentSetupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  parentSetupTitle: {
+    fontSize: 15,
+    fontFamily: 'Inter_700Bold',
+  },
+  parentSetupSub: {
+    fontSize: 12,
+    fontFamily: 'Inter_400Regular',
+    marginTop: 1,
+  },
+  inviteCodePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  inviteCodeLabel: {
+    fontSize: 12,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 1.2,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  stepperLabel: {
+    fontSize: 13,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  stepperControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  stepperBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperCountPill: {
+    minWidth: 32,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    alignItems: 'center',
+  },
+  stepperCountText: {
+    fontSize: 13.5,
+    fontFamily: 'Inter_700Bold',
+  },
+  kidNamesList: {
+    gap: 8,
+  },
+  kidNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  kidInitialBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kidInitialText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
+  },
+  kidNameInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+  },
+  shareKidsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 11,
+    borderRadius: 11,
+  },
+  shareKidsBtnText: {
+    fontSize: 13.5,
+    fontFamily: 'Inter_700Bold',
+  },
+  kidJoinSection: {
+    marginTop: 12,
+    gap: 8,
+  },
+  kidJoinPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  kidJoinPillText: {
+    fontSize: 12.5,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  kidJoinBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  kidCodeInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+    letterSpacing: 1.5,
+  },
+  kidJoinSubmitBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 96,
+  },
+  kidJoinSubmitText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontFamily: 'Inter_700Bold',
   },
 });

@@ -19,11 +19,14 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useFamily } from '@/context/FamilyContext';
 import { ProgressRing } from '@/components/ProgressRing';
 import { BookCard } from '@/components/BookCard';
 import { OwlMascot } from '@/components/OwlMascot';
 import { WhileYouWereAwayCard } from '@/components/WhileYouWereAwayCard';
 import { ReviewQueueCard } from '@/components/ReviewQueueCard';
+import { ParentHomeDashboard } from '@/components/ParentHomeDashboard';
+import { KidHomeBanner } from '@/components/KidHomeBanner';
 import { APP_ART } from '@/constants/appArt';
 import { getXpProgressInLevel } from '@/utils/xp';
 import {
@@ -42,6 +45,15 @@ export default function HomeScreen() {
   const { profile, books, addBook, getTodayActivity } = useApp();
   const { dueFlashcards } = useCoach();
   const { hasFeature } = useEntitlements();
+  const { effectiveRole, activeKidId, activeKidProfile, sharedBooks } = useFamily();
+
+  const kidSharedBooks = effectiveRole === 'kid' && activeKidId
+    ? sharedBooks.filter((sb) => sb.kidId === activeKidId)
+    : [];
+
+  if (effectiveRole === 'parent') {
+    return <ParentHomeDashboard />;
+  }
 
   const todayActivity = getTodayActivity ? getTodayActivity() : null;
   const todayMinutes = Number.isFinite(todayActivity?.minutesRead)
@@ -61,7 +73,11 @@ export default function HomeScreen() {
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const displayName = (profile?.name || 'Reader').trim().split(' ')[0] || 'Reader';
+  const rawGreetingName =
+    effectiveRole === 'kid' && activeKidProfile?.name?.trim()
+      ? activeKidProfile.name
+      : profile?.name || 'Reader';
+  const displayName = rawGreetingName.trim().split(' ')[0] || 'Reader';
 
   const xp = Number.isFinite(profile?.xp) ? Math.max(0, profile.xp) : 0;
   const xpProgress = getXpProgressInLevel(xp);
@@ -523,6 +539,66 @@ export default function HomeScreen() {
     );
   };
 
+  const renderKidSharedSection = () => {
+    if (effectiveRole !== 'kid' || kidSharedBooks.length === 0) return null;
+    return (
+      <Animated.View
+        entering={FadeInDown.delay(180).springify()}
+        style={[styles.section, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}
+      >
+        <View style={styles.sectionHeaderRow}>
+          <Text style={[styles.displayHeading, { color: colors.foreground }]}>
+            From your parent
+          </Text>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/library')}>
+            <Text style={[styles.seeAllText, { color: colors.terracotta }]}>See library</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={{ marginTop: 10, gap: 10 }}>
+          {kidSharedBooks.map((item) => {
+            const bookId = item.bookSnapshot?.id || item.bookId;
+            const accent = item.bookSnapshot?.coverColor || colors.terracotta;
+            const progressPct = Math.min(100, Math.max(0, Math.round(item.progressPct || 0)));
+            return (
+              <TouchableOpacity
+                key={item.id}
+                onPress={() => {
+                  triggerHaptic(Haptics.ImpactFeedbackStyle.Light);
+                  if (bookId) router.push(`/reader/${bookId}`);
+                }}
+                activeOpacity={0.85}
+                style={[
+                  styles.starterPickCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: `${accent}55`,
+                    shadowColor: colors.shadow,
+                  },
+                ]}
+              >
+                <View style={[styles.starterCoverDot, { backgroundColor: accent }]}>
+                  <Text style={styles.starterCoverLetter}>
+                    {(item.bookSnapshot?.title || 'B')[0]?.toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={[styles.starterPickTitle, { color: colors.foreground }]} numberOfLines={1}>
+                    {item.bookSnapshot?.title || 'Shared Book'}
+                  </Text>
+                  <Text style={[styles.starterPickAuthor, { color: colors.mutedForeground }]} numberOfLines={1}>
+                    {progressPct}% read · {item.rewardStars} stars reward
+                    {item.rewardGoal ? ` · ${item.rewardGoal}` : ''}
+                  </Text>
+                </View>
+                <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </Animated.View>
+    );
+  };
+
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
@@ -570,8 +646,37 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
+      {effectiveRole === 'kid' && (
+        <KidHomeBanner horizontalPadding={horizontalPadding} />
+      )}
+
       {/* ── Responsive Dashboard Area ── */}
-      {isWide ? (
+      {effectiveRole === 'kid' ? (
+        isWide ? (
+          <View style={[styles.dashboardRow, { paddingHorizontal: horizontalPadding }]}>
+            <View style={styles.dashboardLeftCol}>
+              {renderPrimaryReadingCard()}
+              {renderKidSharedSection()}
+              {kidSharedBooks.length === 0 && renderStarterShelf()}
+              {renderUpNextSection()}
+            </View>
+
+            <View style={styles.dashboardRightCol}>
+              {renderStatsRow()}
+              {kidSharedBooks.length === 0 && renderCoachBanner()}
+            </View>
+          </View>
+        ) : (
+          <>
+            {renderPrimaryReadingCard()}
+            {renderKidSharedSection()}
+            {renderStatsRow()}
+            {kidSharedBooks.length === 0 && renderStarterShelf()}
+            {kidSharedBooks.length === 0 && renderCoachBanner()}
+            {renderUpNextSection()}
+          </>
+        )
+      ) : isWide ? (
         <View style={[styles.dashboardRow, { paddingHorizontal: horizontalPadding }]}>
           <View style={styles.dashboardLeftCol}>
             {renderPrimaryReadingCard()}

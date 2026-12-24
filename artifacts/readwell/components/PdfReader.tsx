@@ -9,6 +9,7 @@ import {
   Animated,
   Platform,
   Modal,
+  AppState,
   useWindowDimensions,
   NativeSyntheticEvent,
   NativeScrollEvent,
@@ -35,6 +36,7 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useFamily } from '@/context/FamilyContext';
 import { Book, Bookmark, Highlight } from '@/types';
 import { isUpgradeRequiredError, resolveStorageUrl, simplifyText } from '@/utils/api';
 import { type BookBlock, formatSegmentForBookReader, splitIntoParagraphs } from '@/utils/content';
@@ -232,6 +234,7 @@ export default function PdfReader({ book }: { book: Book }) {
   const { updateBook, completeSession, profile, getTodayActivity } = useApp();
   const { addCard } = useCoach();
   const { hasFeature, openUpgradeModal, refreshEntitlements } = useEntitlements();
+  const { effectiveRole, activeKidProfile, sendPresenceHeartbeat } = useFamily();
   const { width } = useWindowDimensions();
   const isCompactHeader = width < 440;
 
@@ -318,6 +321,52 @@ export default function PdfReader({ book }: { book: Book }) {
     sectionHasLowConfidencePages && lowConfidencePageCount === sectionPages.length;
 
   const [visiblePage, setVisiblePage] = useState(segment?.pageStart ?? 1);
+  const activePageRef = useRef(visiblePage);
+  activePageRef.current = visiblePage;
+
+  // Send live kid reading presence heartbeat immediately, on page change & every 20s
+  useEffect(() => {
+    if (effectiveRole !== 'kid' || !activeKidProfile || !book) return;
+    const isActive = () => {
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        return document.visibilityState === 'visible';
+      }
+      return AppState.currentState === 'active';
+    };
+
+    const ping = () => {
+      if (!isActive()) return;
+      sendPresenceHeartbeat({
+        isOnline: true,
+        isReading: true,
+        bookId: book.id,
+        bookTitle: book.title,
+        currentPage: activePageRef.current,
+      }).catch(() => {});
+    };
+
+    ping();
+    const interval = setInterval(ping, 20_000);
+    const appStateSub =
+      Platform.OS !== 'web'
+        ? AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active') ping();
+          })
+        : null;
+
+    return () => {
+      clearInterval(interval);
+      appStateSub?.remove();
+    };
+  }, [effectiveRole, activeKidProfile?.id, book?.id, book?.title, visiblePage, sendPresenceHeartbeat]);
+
+  // Clear reading status only when PdfReader unmounts
+  useEffect(() => {
+    if (effectiveRole !== 'kid' || !activeKidProfile || !book) return;
+    return () => {
+      sendPresenceHeartbeat({ isOnline: true, isReading: false }).catch(() => {});
+    };
+  }, [effectiveRole, activeKidProfile?.id, book?.id, sendPresenceHeartbeat]);
 
   const sectionParagraphs = useMemo(() => {
     const fromPages = sectionPages
@@ -406,6 +455,9 @@ export default function PdfReader({ book }: { book: Book }) {
   // Warm the disk cache for the current section so a reader can continue
   // through a brief offline period after the pages have loaded once.
   useEffect(() => {
+    // Skip prefetching rendered JPEG page images on web when PDF.js vector canvas is active.
+    if (Platform.OS === 'web' && Boolean(book.originalFileUrl)) return;
+
     const sectionUris = sectionPages
       .map(page => resolveStorageUrl(page.imageUrl))
       .filter((uri): uri is string => Boolean(uri));

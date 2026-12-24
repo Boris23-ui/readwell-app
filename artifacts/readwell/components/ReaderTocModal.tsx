@@ -39,7 +39,7 @@ export function ReaderTocModal({
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<'toc' | 'bookmarks' | 'highlights'>('toc');
 
-  const tocEntries = useMemo(() => extractBookToc(book), [book]);
+  const tocEntries = useMemo(() => (visible ? extractBookToc(book) : []), [visible, book]);
   const bookmarks: Bookmark[] = Array.isArray(book.bookmarks) ? book.bookmarks : [];
   const highlights: Highlight[] = Array.isArray(book.highlights) ? book.highlights : [];
   const bookmarkedSegments = useMemo(

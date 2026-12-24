@@ -11,6 +11,7 @@ import { AppProvider } from '@/context/CloudAppContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { CoachProvider } from '@/context/CoachContext';
 import { EntitlementProvider } from '@/context/EntitlementContext';
+import { FamilyProvider } from '@/context/FamilyContext';
 import { ThemeProvider, useThemeMode } from '@/context/ThemeContext';
 import { loadLocalAiConfig } from '@/utils/localAi';
 import { useColors } from '@/hooks/useColors';
@@ -147,13 +148,15 @@ export default function RootLayout() {
                 <AuthProvider>
                   <EntitlementProvider>
                     <AppProvider>
-                      <CoachProvider>
-                        <WebContainer>
-                          <RootLayoutNav />
-                          <UpgradeModal />
-                          <AppDialogHost />
-                        </WebContainer>
-                      </CoachProvider>
+                      <FamilyProvider>
+                        <CoachProvider>
+                          <WebContainer>
+                            <RootLayoutNav />
+                            <UpgradeModal />
+                            <AppDialogHost />
+                          </WebContainer>
+                        </CoachProvider>
+                      </FamilyProvider>
                     </AppProvider>
                   </EntitlementProvider>
                 </AuthProvider>

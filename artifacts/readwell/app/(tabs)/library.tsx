@@ -14,8 +14,10 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
+import { useFamily } from '@/context/FamilyContext';
 import { BookCard } from '@/components/BookCard';
 import { EmptyState } from '@/components/EmptyState';
+import { ShareBookModal } from '@/components/ShareBookModal';
 import { Book } from '@/types';
 import {
   createStarterBook,
@@ -34,9 +36,11 @@ export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { isTablet, horizontalPadding, tabBar } = useResponsive();
   const { books, profile, addBook, deleteBook } = useApp();
+  const { effectiveRole, activeKidId, sharedBooks } = useFamily();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ShelfFilter>('all');
   const [sortMode, setSortMode] = useState<LibrarySortMode>('recent');
+  const [shareBook, setShareBook] = useState<Book | null>(null);
 
   const normalizedQuery = (query || '').toLowerCase().trim();
   const filtered = (books || []).filter((b) => {
@@ -283,23 +287,93 @@ export default function LibraryScreen() {
             </EmptyState>
           </Animated.View>
         }
-        renderItem={({ item, index }) => (
-          <Animated.View
-            entering={FadeInUp.delay(60 + index * 40).springify()}
-            layout={Layout.springify()}
-            style={isTablet ? { flex: 1, maxWidth: '50%' } : undefined}
-          >
-            <BookCard
-              book={item}
-              onPress={() => {
-                Haptics.selectionAsync();
-                router.push(`/reader/${item.id}`);
-              }}
-              onDelete={() => handleDelete(item)}
-            />
-          </Animated.View>
-        )}
+        renderItem={({ item, index }) => {
+          const sharedMatches = sharedBooks.filter(
+            (sb) => sb.bookId === item.id || sb.bookSnapshot?.id === item.id,
+          );
+          const sharedKidCount = new Set(sharedMatches.map((sb) => sb.kidId)).size;
+          const kidAssignment =
+            effectiveRole === 'kid' && activeKidId
+              ? sharedMatches.find((sb) => sb.kidId === activeKidId)
+              : null;
+
+          return (
+            <Animated.View
+              entering={FadeInUp.delay(60 + index * 40).springify()}
+              layout={Layout.springify()}
+              style={isTablet ? { flex: 1, maxWidth: '50%' } : undefined}
+            >
+              {effectiveRole === 'parent' && (
+                <View style={styles.familyBookBar}>
+                  <View style={styles.familyBookBarLeft}>
+                    {sharedKidCount > 0 && (
+                      <View
+                        style={[
+                          styles.sharedCountPill,
+                          { backgroundColor: `${colors.sage}26`, borderColor: `${colors.sageDeep}44` },
+                        ]}
+                      >
+                        <Feather name="users" size={11} color={colors.sageDeep} />
+                        <Text style={[styles.sharedCountText, { color: colors.sageDeep }]}>
+                          Shared with {sharedKidCount} {sharedKidCount === 1 ? 'kid' : 'kids'}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <TouchableOpacity
+                    testID={`library-share-btn-${item.id}`}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      setShareBook(item);
+                    }}
+                    style={[
+                      styles.shareBookPill,
+                      { backgroundColor: `${colors.honey}35`, borderColor: `${colors.honeyDeep}55` },
+                    ]}
+                    activeOpacity={0.85}
+                  >
+                    <Feather name="share" size={12} color={colors.honeyDeep} />
+                    <Text style={[styles.shareBookPillText, { color: '#1F1C18' }]}>Share</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {effectiveRole === 'kid' && kidAssignment && (
+                <View style={styles.familyBookBar}>
+                  <View
+                    style={[
+                      styles.sharedCountPill,
+                      { backgroundColor: `${colors.honey}2E`, borderColor: `${colors.honeyDeep}55` },
+                    ]}
+                  >
+                    <Feather name="star" size={11} color={colors.honeyDeep} />
+                    <Text style={[styles.sharedCountText, { color: colors.honeyDeep }]}>
+                      From Parent · {kidAssignment.rewardStars} stars
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              <BookCard
+                book={item}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  router.push(`/reader/${item.id}`);
+                }}
+                onDelete={() => handleDelete(item)}
+              />
+            </Animated.View>
+          );
+        }}
       />
+
+      {effectiveRole === 'parent' && (
+        <ShareBookModal
+          visible={Boolean(shareBook)}
+          onClose={() => setShareBook(null)}
+          preselectedBook={shareBook}
+        />
+      )}
     </View>
   );
 }
@@ -438,5 +512,45 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     fontSize: 13.5,
     fontFamily: 'Inter_600SemiBold',
+  },
+  familyBookBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  familyBookBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  sharedCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  sharedCountText: {
+    fontSize: 11,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  shareBookPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  shareBookPillText: {
+    fontSize: 11.5,
+    fontFamily: 'Inter_700Bold',
   },
 });

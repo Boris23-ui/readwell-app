@@ -407,6 +407,79 @@ export interface CreateOrderResult {
   approvalUrl: string;
 }
 
+export interface CreateCustomOrderInput {
+  userId: string;
+  referenceId: string;
+  description: string;
+  amountUsd: number;
+  returnUrl: string;
+  cancelUrl: string;
+}
+
+export async function createCustomOrder(
+  input: CreateCustomOrderInput,
+): Promise<CreateOrderResult> {
+  if (!isPayPalConfigured()) {
+    throw new PayPalError(
+      'PayPal billing is not configured on the server.',
+      'BILLING_NOT_CONFIGURED',
+      503,
+    );
+  }
+
+  const amountValue = Number.isFinite(input.amountUsd) && input.amountUsd > 0
+    ? input.amountUsd.toFixed(2)
+    : '0.00';
+
+  const payload = {
+    intent: 'CAPTURE',
+    purchase_units: [
+      {
+        reference_id: input.referenceId.slice(0, 127),
+        custom_id: input.userId.slice(0, 127),
+        description: input.description.slice(0, 127),
+        amount: {
+          currency_code: 'USD',
+          value: amountValue,
+        },
+      },
+    ],
+    payment_source: {
+      paypal: {
+        experience_context: {
+          brand_name: 'ReadWell',
+          shipping_preference: 'NO_SHIPPING',
+          user_action: 'PAY_NOW',
+          return_url: input.returnUrl,
+          cancel_url: input.cancelUrl,
+        },
+      },
+    },
+  };
+
+  const data = await paypalRequest<any>('POST', '/v2/checkout/orders', payload);
+  const approvalUrl = Array.isArray(data?.links)
+    ? data.links.find(
+        (l: any) => l?.rel === 'payer-action' || l?.rel === 'approve',
+      )?.href
+    : undefined;
+
+  if (!data?.id || typeof approvalUrl !== 'string') {
+    throw new PayPalError(
+      'PayPal order response missing approval link.',
+      'PAYPAL_API_ERROR',
+      502,
+      data?.debug_id,
+    );
+  }
+
+  return {
+    orderId: String(data.id),
+    status: String(data.status || 'CREATED'),
+    approvalUrl,
+  };
+}
+
 export async function createOrder(
   input: CreateOrderInput,
 ): Promise<CreateOrderResult> {

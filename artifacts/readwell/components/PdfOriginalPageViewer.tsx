@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Platform,
   StyleSheet,
   Text,
@@ -9,6 +10,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Feather } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
 import Reanimated, { FadeInUp, Layout } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
 import { getBaseUrl, resolveStorageUrl } from '@/utils/api';
@@ -25,8 +27,52 @@ interface LoadedPdfJsRuntime {
   standardFontDataUrl: string;
 }
 
+const MAX_PDF_DOC_CACHE = 3;
+
+interface PdfDocCacheEntry {
+  promise: Promise<any>;
+  doc?: any;
+}
+
 let pdfJsRuntimePromise: Promise<LoadedPdfJsRuntime> | null = null;
-const pdfDocCache = new Map<string, Promise<any>>();
+const pdfDocCache = new Map<string, PdfDocCacheEntry>();
+
+function destroyPdfDocEntry(entry: PdfDocCacheEntry): void {
+  if (entry.doc && typeof entry.doc.destroy === 'function') {
+    Promise.resolve(entry.doc.destroy()).catch(() => {});
+    return;
+  }
+  entry.promise
+    .then((doc) => {
+      if (doc && typeof doc.destroy === 'function') {
+        return doc.destroy();
+      }
+    })
+    .catch(() => {});
+}
+
+function getCachedPdfEntry(pdfUrl: string): PdfDocCacheEntry | undefined {
+  const existing = pdfDocCache.get(pdfUrl);
+  if (!existing) return undefined;
+  // Move to most-recently-used position
+  pdfDocCache.delete(pdfUrl);
+  pdfDocCache.set(pdfUrl, existing);
+  return existing;
+}
+
+function setCachedPdfEntry(pdfUrl: string, entry: PdfDocCacheEntry): void {
+  if (pdfDocCache.has(pdfUrl)) {
+    pdfDocCache.delete(pdfUrl);
+  }
+  while (pdfDocCache.size >= MAX_PDF_DOC_CACHE) {
+    const oldestKey = pdfDocCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = pdfDocCache.get(oldestKey);
+    pdfDocCache.delete(oldestKey);
+    if (evicted) destroyPdfDocEntry(evicted);
+  }
+  pdfDocCache.set(pdfUrl, entry);
+}
 
 async function loadPdfJsRuntime(): Promise<LoadedPdfJsRuntime> {
   if (pdfJsRuntimePromise) return pdfJsRuntimePromise;
@@ -72,22 +118,38 @@ async function loadPdfJsRuntime(): Promise<LoadedPdfJsRuntime> {
 
 async function loadPdfDocument(pdfUrl: string): Promise<{ pdfjsLib: any; doc: any }> {
   const runtime = await loadPdfJsRuntime();
-  let docPromise = pdfDocCache.get(pdfUrl);
-  if (!docPromise) {
+  let entry = getCachedPdfEntry(pdfUrl);
+  if (!entry) {
     const loadingTask = runtime.pdfjsLib.getDocument({
       url: pdfUrl,
       cMapUrl: runtime.cMapUrl,
       cMapPacked: true,
       standardFontDataUrl: runtime.standardFontDataUrl,
     });
-    const nextPromise: Promise<any> = loadingTask.promise.catch((err: unknown) => {
-      pdfDocCache.delete(pdfUrl);
-      throw err;
-    });
-    pdfDocCache.set(pdfUrl, nextPromise);
-    docPromise = nextPromise;
+    const nextEntry: PdfDocCacheEntry = {
+      promise: undefined as unknown as Promise<any>,
+    };
+    nextEntry.promise = loadingTask.promise
+      .then((loadedDoc: any) => {
+        nextEntry.doc = loadedDoc;
+        // If this entry was already evicted while loading, release it immediately.
+        if (pdfDocCache.get(pdfUrl) !== nextEntry) {
+          if (loadedDoc && typeof loadedDoc.destroy === 'function') {
+            Promise.resolve(loadedDoc.destroy()).catch(() => {});
+          }
+        }
+        return loadedDoc;
+      })
+      .catch((err: unknown) => {
+        if (pdfDocCache.get(pdfUrl) === nextEntry) {
+          pdfDocCache.delete(pdfUrl);
+        }
+        throw err;
+      });
+    setCachedPdfEntry(pdfUrl, nextEntry);
+    entry = nextEntry;
   }
-  const doc = await docPromise;
+  const doc = await entry.promise;
   return { pdfjsLib: runtime.pdfjsLib, doc };
 }
 
@@ -109,8 +171,12 @@ function WebPdfCanvasPage({
   zoom: number;
 }) {
   const colors = useColors();
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
+  const [isNearViewport, setIsNearViewport] = useState(
+    () => typeof IntersectionObserver === 'undefined',
+  );
   const [rendering, setRendering] = useState(true);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [renderedSize, setRenderedSize] = useState<{ width: number; height: number }>(() => {
@@ -120,6 +186,31 @@ function WebPdfCanvasPage({
   });
 
   useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') {
+      setIsNearViewport(true);
+      return;
+    }
+    const el = containerRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsNearViewport(true);
+        }
+      },
+      { rootMargin: '320px', threshold: 0 },
+    );
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [page.pageNumber]);
+
+  useEffect(() => {
+    if (!isNearViewport) return;
+
     let cancelled = false;
     let renderTask: any = null;
     let textLayerInstance: any = null;
@@ -135,7 +226,7 @@ function WebPdfCanvasPage({
         const fitScale = targetWidth / Math.max(1, baseViewport.width);
         const cssScale = Math.max(0.35, fitScale * zoom);
         const viewport = pdfPage.getViewport({ scale: cssScale });
-        const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1;
+        const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
 
         const cssW = Math.round(viewport.width);
         const cssH = Math.round(viewport.height);
@@ -216,7 +307,7 @@ function WebPdfCanvasPage({
         // ignore cancel error
       }
     };
-  }, [pdfDoc, pdfjsLib, page.pageNumber, targetWidth, zoom]);
+  }, [isNearViewport, pdfDoc, pdfjsLib, page.pageNumber, targetWidth, zoom]);
 
   return (
     <View
@@ -235,6 +326,7 @@ function WebPdfCanvasPage({
       >
         {/* @ts-ignore — native DOM container on React Native Web */}
         <div
+          ref={containerRef}
           style={{
             position: 'relative',
             width: renderedSize.width,
@@ -575,6 +667,21 @@ export function PdfOriginalPageViewer({
   }
 
   // 3. Graceful fallback if original PDF cannot be loaded offline/without page images
+  const handleOpenOriginalPdf = async () => {
+    if (!resolvedPdfUrl) return;
+    try {
+      await WebBrowser.openBrowserAsync(resolvedPdfUrl);
+    } catch {
+      try {
+        await Linking.openURL(resolvedPdfUrl);
+      } catch (err) {
+        console.warn('Could not open original PDF URL:', err);
+      }
+    }
+  };
+
+  const canOpenNativePdf = Platform.OS !== 'web' && Boolean(resolvedPdfUrl);
+
   return (
     <View
       style={[
@@ -584,21 +691,57 @@ export function PdfOriginalPageViewer({
     >
       <Feather name="file-text" size={26} color={colors.mutedForeground} />
       <Text style={[styles.loadingTitle, { color: colors.foreground }]}>
-        Original PDF preview unavailable
+        {canOpenNativePdf
+          ? 'Open the original PDF'
+          : 'Original PDF preview unavailable'}
       </Text>
       <Text style={[styles.loadingSub, { color: colors.mutedForeground }]}>
-        {pdfState.error ||
-          'The original PDF pages could not be loaded right now. You can continue reading in Study View while all quizzes and progress stay synced.'}
+        {canOpenNativePdf
+          ? 'Server page images are unavailable for this document, but you can view the original PDF with all diagrams and images directly.'
+          : pdfState.error ||
+            'The original PDF pages could not be loaded right now. You can continue reading in Study View while all quizzes and progress stay synced.'}
       </Text>
-      {onSwitchToStudyView && (
-        <TouchableOpacity
-          onPress={onSwitchToStudyView}
-          style={[styles.fallbackBtn, { backgroundColor: colors.primary }]}
-        >
-          <Feather name="book-open" size={15} color="#FFF" />
-          <Text style={styles.fallbackBtnText}>Open Study View</Text>
-        </TouchableOpacity>
-      )}
+      <View style={styles.fallbackActions}>
+        {canOpenNativePdf && (
+          <TouchableOpacity
+            testID="open-original-pdf-btn"
+            onPress={handleOpenOriginalPdf}
+            style={[styles.fallbackBtn, { backgroundColor: colors.primary }]}
+          >
+            <Feather name="external-link" size={15} color="#FFF" />
+            <Text style={styles.fallbackBtnText}>Open Original PDF</Text>
+          </TouchableOpacity>
+        )}
+        {onSwitchToStudyView && (
+          <TouchableOpacity
+            onPress={onSwitchToStudyView}
+            style={[
+              styles.fallbackBtn,
+              canOpenNativePdf
+                ? {
+                    backgroundColor: colors.muted,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }
+                : { backgroundColor: colors.primary },
+            ]}
+          >
+            <Feather
+              name="book-open"
+              size={15}
+              color={canOpenNativePdf ? colors.foreground : '#FFF'}
+            />
+            <Text
+              style={[
+                styles.fallbackBtnText,
+                canOpenNativePdf ? { color: colors.foreground } : null,
+              ]}
+            >
+              Open Study View
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
     </View>
   );
 }
@@ -749,6 +892,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 19,
   },
+  fallbackActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 6,
+  },
   fallbackBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -756,7 +906,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 10,
-    marginTop: 6,
   },
   fallbackBtnText: {
     color: '#FFF',

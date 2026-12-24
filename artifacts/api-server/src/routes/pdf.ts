@@ -16,6 +16,8 @@ import { renderPageWithParagraphs } from "./extract";
 import {
   clearPdfOwner,
   getPdfOwner,
+  isPdfBookSaved,
+  markPdfSaved,
   recordPdfOwner,
 } from "../lib/pdfOwnership";
 
@@ -80,6 +82,7 @@ export function sanitizeOcrText(raw: string): string {
 
 const MAX_PAGES = 150;
 const RENDER_DPI = 150;
+const PAGE_CONCURRENCY = 4;
 
 // How often the orphaned-page cleanup may run, in milliseconds.
 // Defaults to 10 minutes; override with ORPHAN_CLEANUP_INTERVAL_MS env var.
@@ -461,12 +464,23 @@ router.post(
   // Fire-and-forget: lazily clean up orphaned pdf-pages folders older than
   // the TTL. Rate-limited to at most once per ORPHAN_CLEANUP_INTERVAL_MS so
   // that concurrent imports don't hammer storage with simultaneous scans.
+  // Fail closed: only delete folders explicitly confirmed 'unsaved'.
   const now = Date.now();
   if (now - lastOrphanCleanupAt >= ORPHAN_CLEANUP_INTERVAL_MS) {
     lastOrphanCleanupAt = now;
-    objectStorage.deleteOrphanedPdfPageFolders(PDF_PAGES_TTL_MS).catch((err) => {
-      logger.warn({ err }, "Orphaned PDF pages cleanup failed");
-    });
+    const isProtectedBookId = async (candidateBookId: string): Promise<boolean> => {
+      try {
+        const status = await isPdfBookSaved(candidateBookId);
+        return status !== "unsaved";
+      } catch {
+        return true;
+      }
+    };
+    objectStorage
+      .deleteOrphanedPdfPageFolders(PDF_PAGES_TTL_MS, isProtectedBookId)
+      .catch((err) => {
+        logger.warn({ err }, "Orphaned PDF pages cleanup failed");
+      });
   }
 
   if (!req.file) {
@@ -576,79 +590,105 @@ router.post(
       assertPdfRequestActive(req, clientAborted);
 
       if (!usePureJsFallback) {
-        for (let p = 1; p <= pageCount; p++) {
-          assertPdfRequestActive(req, clientAborted);
-          // pdftoppm zero-pads the page number to the width of the total count
-          const padWidth = String(pageCount).length;
-          const padded = String(p).padStart(padWidth, "0");
-          let imgPath = `${prefix}-${padded}.jpg`;
-          try {
-            await fs.access(imgPath);
-          } catch {
-            // Fallback: some poppler builds do not zero-pad
-            imgPath = `${prefix}-${p}.jpg`;
-          }
+        const MIN_TEXT_CHARS = 100;
+        const padWidth = String(pageCount).length;
+        const workerCount = Math.min(PAGE_CONCURRENCY, pageCount);
+        let nextPage = 1;
+        let firstError: unknown = null;
 
-          const imgBuffer = await fs.readFile(imgPath);
-          const size = readJpegSize(imgBuffer) ?? { width: 0, height: 0 };
-
-          // Extract text for this page
-          let text = "";
-          try {
-            const { stdout } = await execFileAsync("pdftotext", [
-              "-f",
-              String(p),
-              "-l",
-              String(p),
-              "-enc",
-              "UTF-8",
-              pdfPath,
-              "-",
-            ]);
-            text = stdout.replace(/\r/g, "").trim();
-          } catch (e) {
-            logger.warn({ err: e, page: p }, "Per-page text extraction failed");
-          }
-
-          // If the page has little or no text, it is likely a scanned image —
-          // run Tesseract OCR on the rendered JPEG to recover the text.
-          const MIN_TEXT_CHARS = 100;
-          let pageOcrUsed = false;
-          if (text.length < MIN_TEXT_CHARS) {
+        const worker = async (): Promise<void> => {
+          while (!firstError) {
+            const p = nextPage++;
+            if (p > pageCount) break;
             try {
-              const { stdout: ocrOut } = await execFileAsync(
-                "tesseract",
-                [imgPath, "stdout", "-l", tesseractLang, "--psm", "1"],
-                { maxBuffer: 1024 * 1024 * 8 },
-              );
-              const ocrText = sanitizeOcrText(ocrOut.replace(/\r/g, "").trim());
-              if (ocrText.length > text.length) {
-                logger.info({ page: p, chars: ocrText.length }, "OCR text used for page");
-                text = ocrText;
-                pageOcrUsed = true;
-                anyOcrUsed = true;
+              assertPdfRequestActive(req, clientAborted);
+              // pdftoppm zero-pads the page number to the width of the total count
+              const padded = String(p).padStart(padWidth, "0");
+              let imgPath = `${prefix}-${padded}.jpg`;
+              try {
+                await fs.access(imgPath);
+              } catch {
+                // Fallback: some poppler builds do not zero-pad
+                imgPath = `${prefix}-${p}.jpg`;
               }
-            } catch (e) {
-              logger.warn({ err: e, page: p }, "OCR fallback failed");
+
+              const imgBuffer = await fs.readFile(imgPath);
+              assertPdfRequestActive(req, clientAborted);
+              const size = readJpegSize(imgBuffer) ?? { width: 0, height: 0 };
+
+              // Extract text for this page
+              let text = "";
+              try {
+                const { stdout } = await execFileAsync("pdftotext", [
+                  "-f",
+                  String(p),
+                  "-l",
+                  String(p),
+                  "-enc",
+                  "UTF-8",
+                  pdfPath,
+                  "-",
+                ]);
+                text = stdout.replace(/\r/g, "").trim();
+              } catch (e) {
+                logger.warn({ err: e, page: p }, "Per-page text extraction failed");
+              }
+
+              assertPdfRequestActive(req, clientAborted);
+
+              // If the page has little or no text, it is likely a scanned image —
+              // run Tesseract OCR on the rendered JPEG to recover the text.
+              let pageOcrUsed = false;
+              if (text.length < MIN_TEXT_CHARS) {
+                try {
+                  const { stdout: ocrOut } = await execFileAsync(
+                    "tesseract",
+                    [imgPath, "stdout", "-l", tesseractLang, "--psm", "1"],
+                    { maxBuffer: 1024 * 1024 * 8 },
+                  );
+                  const ocrText = sanitizeOcrText(ocrOut.replace(/\r/g, "").trim());
+                  if (ocrText.length > text.length) {
+                    logger.info({ page: p, chars: ocrText.length }, "OCR text used for page");
+                    text = ocrText;
+                    pageOcrUsed = true;
+                    anyOcrUsed = true;
+                  }
+                } catch (e) {
+                  logger.warn({ err: e, page: p }, "OCR fallback failed");
+                }
+              }
+
+              assertPdfRequestActive(req, clientAborted);
+
+              const objectPath = await objectStorage.uploadBuffer(
+                `pdf-pages/${bookId}/${padded}.jpg`,
+                imgBuffer,
+                "image/jpeg",
+              );
+
+              assertPdfRequestActive(req, clientAborted);
+
+              pages.push({
+                pageNumber: p,
+                imageUrl: objectPath,
+                width: size.width,
+                height: size.height,
+                text,
+                ocrUsed: pageOcrUsed,
+                lowConfidence: computePageConfidence(text),
+              });
+            } catch (err) {
+              if (!firstError) firstError = err;
+              break;
             }
           }
+        };
 
-          const objectPath = await objectStorage.uploadBuffer(
-            `pdf-pages/${bookId}/${padded}.jpg`,
-            imgBuffer,
-            "image/jpeg",
-          );
-
-          pages.push({
-            pageNumber: p,
-            imageUrl: objectPath,
-            width: size.width,
-            height: size.height,
-            text,
-            ocrUsed: pageOcrUsed,
-            lowConfidence: computePageConfidence(text),
-          });
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+        if (firstError) {
+          throw firstError;
         }
+        pages.sort((a, b) => a.pageNumber - b.pageNumber);
       }
     }
 
@@ -703,6 +743,39 @@ router.post(
     await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 });
+
+// POST /pdf/confirm/:bookId — mark a PDF book's pages as saved so orphan cleanup skips them
+router.post(
+  "/pdf/confirm/:bookId",
+  optionalAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const bookId = String(req.params.bookId ?? "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookId)) {
+      res.status(400).json({ error: "Invalid bookId" });
+      return;
+    }
+
+    const requester = req.user ?? { id: "guest:session", isGuest: true };
+    const ownerId = await getPdfOwner(bookId, requester);
+    if (ownerId && ownerId !== requester.id) {
+      res.status(403).json({
+        error: "You do not have permission to confirm these PDF pages.",
+        code: "FORBIDDEN",
+      });
+      return;
+    }
+
+    try {
+      markPdfSaved(bookId, req.user?.id);
+      await objectStorage.markPdfFolderSaved(bookId);
+      logger.info({ bookId }, "Confirmed PDF book pages as saved");
+      res.json({ ok: true, bookId });
+    } catch (err) {
+      logger.error({ err, bookId }, "Failed to confirm PDF book pages");
+      res.status(500).json({ error: "Failed to confirm PDF book pages." });
+    }
+  },
+);
 
 // DELETE /pdf/pages/:bookId — remove all rendered page images for a book
 router.delete(
