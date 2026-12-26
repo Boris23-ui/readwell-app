@@ -501,7 +501,7 @@ export default function Onboarding() {
                 <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               </View>
               <Text style={[styles.heroTitle, { color: colors.foreground }]}>
-                Read<Text style={{ color: colors.primary }}>Well</Text>
+                <Text style={{ color: colors.primary }}>Lire</Text>
               </Text>
               <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
                 Turn any book into a daily reading habit.{'\n'}Understand more. Remember more.

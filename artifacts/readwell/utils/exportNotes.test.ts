@@ -57,7 +57,7 @@ describe('utils/exportNotes', () => {
       books: [SAMPLE_BOOK],
       flashcards: SAMPLE_CARDS,
     });
-    expect(md).toContain('# ReadWell Reading Notes & Flashcards');
+    expect(md).toContain('# Lire Reading Notes & Flashcards');
     expect(md).toContain('**Reader:** Alex');
     expect(md).toContain('Opening thesis');
     expect(md).toContain('> Attention needs "clear cadence".');

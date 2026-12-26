@@ -440,6 +440,7 @@ const PDF_PAGES_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 const OCR_LANGUAGES: Record<string, string> = {
   'english': 'eng',
+  'arabic': 'ara',
   'spanish': 'spa',
   'french': 'fra',
   'german': 'deu',

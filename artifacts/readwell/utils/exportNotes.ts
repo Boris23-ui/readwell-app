@@ -19,7 +19,7 @@ export function buildMarkdownExport(payload: NotesExportPayload): string {
   const lines: string[] = [];
   const dateStr = new Date().toISOString().split('T')[0];
 
-  lines.push(`# ReadWell Reading Notes & Flashcards`);
+  lines.push(`# Lire Reading Notes & Flashcards`);
   if (payload.userName) {
     lines.push(`**Reader:** ${payload.userName}`);
   }
@@ -130,7 +130,7 @@ export async function exportReaderNotes(
   const dateStr = new Date().toISOString().split('T')[0];
   const ext = format === 'markdown' ? 'md' : 'csv';
   const mime = format === 'markdown' ? 'text/markdown;charset=utf-8' : 'text/csv;charset=utf-8';
-  const filename = `readwell-notes-${dateStr}.${ext}`;
+  const filename = `lire-notes-${dateStr}.${ext}`;
   const content =
     format === 'markdown' ? buildMarkdownExport(payload) : buildCsvExport(payload);
 

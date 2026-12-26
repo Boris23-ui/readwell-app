@@ -313,7 +313,7 @@ export default function StatsScreen() {
             <Text style={[styles.freezeSub, { color: colors.mutedForeground }]}>
               {hasFreezeFeature
                 ? 'Pro earns 1 freeze every week and auto-protects 1 missed day.'
-                : 'ReadWell Pro includes 1 Streak Freeze per week to protect your streak.'}
+                : 'Lire Pro includes 1 Streak Freeze per week to protect your streak.'}
             </Text>
           </View>
           {!hasFreezeFeature && (

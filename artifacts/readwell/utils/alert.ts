@@ -35,7 +35,7 @@ export function showToast(message: string, variant: ToastRequest['variant'] = 'i
     return;
   }
   if (Platform.OS !== 'web') {
-    Alert.alert(variant === 'error' ? 'Notice' : 'ReadWell', message);
+    Alert.alert(variant === 'error' ? 'Notice' : 'Lire', message);
   }
 }
 
@@ -66,7 +66,7 @@ export function showAlert(title: string, message?: string): Promise<void> {
   if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
     window.confirm(message ? `${title}\n\n${message}` : title);
   } else {
-    console.warn(`[ReadWell Alert] ${title}${message ? `: ${message}` : ''}`);
+    console.warn(`[Lire Alert] ${title}${message ? `: ${message}` : ''}`);
   }
   return Promise.resolve();
 }

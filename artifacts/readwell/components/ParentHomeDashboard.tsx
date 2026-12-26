@@ -21,9 +21,12 @@ import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useFamily } from '@/context/FamilyContext';
+import { useThemeMode } from '@/context/ThemeContext';
 import { APP_ART } from '@/constants/appArt';
 import { fetchParentAiDigestApi, type ParentAiDigestResponse } from '@/utils/api';
 import { showToast } from '@/utils/alert';
+import { CulturalThemeModal } from './CulturalThemeModal';
+import { AmbientArtBackdrop } from './AmbientArtBackdrop';
 import { LivePresenceDot, LiveReadingBadge } from './LiveReadingBadge';
 import { ShareBookModal } from './ShareBookModal';
 import { TokenPurchaseModal } from './TokenPurchaseModal';
@@ -53,6 +56,7 @@ export function ParentHomeDashboard() {
   const isTwoCol = width >= 760;
 
   const { profile } = useApp();
+  const { culturalTheme } = useThemeMode();
   const {
     family,
     kids,
@@ -108,6 +112,7 @@ export function ParentHomeDashboard() {
   // Modals
   const [showTokenModal, setShowTokenModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showThemeModal, setShowThemeModal] = useState(false);
   const [sharePreselectedKidId, setSharePreselectedKidId] = useState<string | null>(null);
 
   // Quick Give Tokens Modal
@@ -302,9 +307,10 @@ export function ParentHomeDashboard() {
   };
 
   return (
-    <>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientArtBackdrop source={culturalTheme.parentBannerArt} />
       <ScrollView
-        style={[styles.container, { backgroundColor: colors.background }]}
+        style={[styles.container, { backgroundColor: 'transparent' }]}
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -315,36 +321,89 @@ export function ParentHomeDashboard() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Header ── */}
-        <Animated.View entering={FadeInDown.duration(280)} style={styles.header}>
-          <View style={styles.headerTopRow}>
-            <View style={{ width: 46, height: 46, borderRadius: 15, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: `${colors.terracotta}44`, marginRight: 12 }}>
-              <Image source={APP_ART.parentHub} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[styles.eyebrow, { color: colors.mutedForeground }]}>
-                {greeting} · Family Hub
-              </Text>
-              <Text style={[styles.greetingTitle, { color: colors.foreground }]} numberOfLines={1}>
-                {parentName}
-              </Text>
+        {/* ── Minimal Parent Salon Header over Ambient Backdrop ── */}
+        <Animated.View entering={FadeInDown.duration(280)} style={[styles.header, { gap: 16 }]}>
+          <View testID="parent-salon-banner" style={{ gap: 8 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
+                <View
+                  style={{
+                    backgroundColor: `${colors.honey}26`,
+                    borderColor: `${colors.honeyDeep}55`,
+                    borderWidth: 1,
+                    borderRadius: 999,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <Feather name="shield" size={11} color={colors.honeyDeep} />
+                  <Text style={{ color: colors.honeyDeep, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.9 }}>
+                    {colors.roleStyle.roleBadgeLabel} · {culturalTheme.nativeLabel}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  testID="parent-theme-picker-btn"
+                  onPress={() => setShowThemeModal(true)}
+                  activeOpacity={0.85}
+                  style={{
+                    backgroundColor: `${colors.card}E6`,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                    borderRadius: 999,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: culturalTheme.swatches[0] }} />
+                  <Text style={{ color: colors.foreground, fontSize: 11, fontFamily: 'Inter_600SemiBold' }}>
+                    {culturalTheme.shortLabel}
+                  </Text>
+                  <Feather name="chevron-down" size={12} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => refreshFamily()}
+                disabled={isRefreshing}
+                accessibilityLabel="Refresh family status"
+                style={[
+                  styles.refreshBtn,
+                  { backgroundColor: `${colors.card}E0`, borderColor: colors.border },
+                ]}
+              >
+                {isRefreshing ? (
+                  <ActivityIndicator size="small" color={colors.mutedForeground} />
+                ) : (
+                  <Feather name="refresh-cw" size={15} color={colors.mutedForeground} />
+                )}
+              </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              onPress={() => refreshFamily()}
-              disabled={isRefreshing}
-              accessibilityLabel="Refresh family status"
-              style={[
-                styles.refreshBtn,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              {isRefreshing ? (
-                <ActivityIndicator size="small" color={colors.mutedForeground} />
-              ) : (
-                <Feather name="refresh-cw" size={15} color={colors.mutedForeground} />
-              )}
-            </TouchableOpacity>
+            <View style={{ gap: 2, paddingTop: 4 }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: 12.5, fontFamily: 'Inter_500Medium' }}>
+                {culturalTheme.parentGreeting} · {greeting}
+              </Text>
+              <Text style={{ color: colors.foreground, fontSize: 28, fontFamily: 'Newsreader_700Bold', lineHeight: 34, letterSpacing: -0.3 }} numberOfLines={1}>
+                {parentName}’s Family Salon
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_400Regular' }} numberOfLines={1}>
+                {culturalTheme.title} · {culturalTheme.artTradition}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.headerActionsRow}>
@@ -1198,7 +1257,12 @@ export function ParentHomeDashboard() {
         visible={showTokenModal}
         onClose={() => setShowTokenModal(false)}
       />
-    </>
+
+      <CulturalThemeModal
+        visible={showThemeModal}
+        onClose={() => setShowThemeModal(false)}
+      />
+    </View>
   );
 }
 

@@ -41,7 +41,7 @@ const RETRYABLE_QUIZ_ERROR_CODES = new Set([
 function getQuizErrorMessage(code?: string): string {
   switch (code) {
     case 'UPGRADE_REQUIRED':
-      return "You've reached today's Free comprehension quiz limit. Upgrade to ReadWell Pro for unlimited quizzes.";
+      return "You've reached today's Free comprehension quiz limit. Upgrade to Lire Pro for unlimited quizzes.";
     case 'NETWORK_ERROR':
       return "Can't reach the quiz service. Check your internet connection and try again.";
     case 'TEXT_TOO_LONG':
@@ -443,7 +443,7 @@ export default function QuizScreen() {
               style={[styles.retryBtn, { backgroundColor: colors.honey }]}
             >
               <Text style={[styles.retryBtnText, { color: '#1F1C18' }]}>
-                Upgrade to ReadWell Pro
+                Upgrade to Lire Pro
               </Text>
             </TouchableOpacity>
             <TouchableOpacity

@@ -188,7 +188,7 @@ describe('Entitlements & Quota Engine', () => {
       tier: 'free',
       limit: 5,
       used: 5,
-      message: expect.stringContaining('Upgrade to ReadWell Pro'),
+      message: expect.stringContaining('Upgrade to Lire Pro'),
     });
   });
 

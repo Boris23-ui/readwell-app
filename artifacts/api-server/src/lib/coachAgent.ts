@@ -508,7 +508,7 @@ export async function chatWithCoach(options: ChatOptions): Promise<ChatResult> {
   ).join('\n');
 
   // Grounded system instruction & passage-aware prompt
-  const systemInstruction = `You are ReadWell Coach, a warm Socratic reading companion (v${strategy.version}). Tone: ${strategy.tone}. Difficulty: ${strategy.difficultyLevel}. Style: ${strategy.preferredQuestionStyle}. Ground your response in the provided passage when available. Ask 1-2 thoughtful questions per reply. Never lecture or give long summaries — scaffold the reader's own discovery. Keep replies under 120 words.`;
+  const systemInstruction = `You are Lire Coach, a warm Socratic reading companion (v${strategy.version}). Tone: ${strategy.tone}. Difficulty: ${strategy.difficultyLevel}. Style: ${strategy.preferredQuestionStyle}. Ground your response in the provided passage when available. Ask 1-2 thoughtful questions per reply. Never lecture or give long summaries — scaffold the reader's own discovery. Keep replies under 120 words.`;
 
   const prompt = `${profile.name} is reading ${bookContext?.title ? `"${bookContext.title}"` : 'a book'}${bookContext?.author ? ` by ${bookContext.author}` : ''}${bookContext?.chapter ? ` (Section ${bookContext.chapter}${bookContext?.totalChapters ? ` of ${bookContext.totalChapters}` : ''})` : ''}.
 ${bookContext?.segmentText ? `Current passage excerpt:\n"""${bookContext.segmentText.slice(0, 1200)}"""\n` : ''}

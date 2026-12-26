@@ -21,7 +21,7 @@ let shuttingDown = false;
 function gracefulShutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
-  logger.info({ signal }, "Shutting down ReadWell API server gracefully");
+  logger.info({ signal }, "Shutting down Lire API server gracefully");
 
   server.close((closeErr) => {
     if (closeErr) {

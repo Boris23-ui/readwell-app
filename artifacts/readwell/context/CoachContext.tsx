@@ -306,7 +306,7 @@ export function CoachProvider({ children }: { children: React.ReactNode }) {
         const upgradeNote: CoachMessage = {
           id: `upg_${Date.now()}`,
           role: 'assistant',
-          content: "You've reached today's Free Coach message limit. Upgrade to ReadWell Pro for unlimited conversations anytime.",
+          content: "You've reached today's Free Coach message limit. Upgrade to Lire Pro for unlimited conversations anytime.",
           timestamp: new Date().toISOString(),
         };
         const finalMessages = [...nextMessages, upgradeNote];

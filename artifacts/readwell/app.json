@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "ReadWell",
+    "name": "Lire",
     "slug": "readwell",
     "version": "1.0.0",
     "orientation": "default",
@@ -19,11 +19,11 @@
       "requireFullScreen": false,
       "backgroundColor": "#FFFDF8",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "Allow ReadWell to select book page photos from your library for text extraction.",
+        "NSPhotoLibraryUsageDescription": "Allow Lire to select book page photos from your library for text extraction.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
-        "NSLocalNetworkUsageDescription": "ReadWell connects to AI models running on your own computer or local network (like Ollama or LM Studio) so quizzes can be generated privately without the cloud."
+        "NSLocalNetworkUsageDescription": "Lire connects to AI models running on your own computer or local network (like Ollama or LM Studio) so quizzes can be generated privately without the cloud."
       }
     },
     "android": {
@@ -42,8 +42,8 @@
     },
     "web": {
       "bundler": "metro",
-      "name": "ReadWell",
-      "shortName": "ReadWell",
+      "name": "Lire",
+      "shortName": "Lire",
       "favicon": "./assets/images/icon.png",
       "themeColor": "#FFFDF8",
       "backgroundColor": "#FFFDF8",
@@ -63,7 +63,7 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow ReadWell to access your camera to scan book pages."
+          "cameraPermission": "Allow Lire to access your camera to scan book pages."
         }
       ]
     ],

@@ -273,7 +273,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
             <Animated.View entering={ZoomIn.springify()} style={[styles.owlCircle, { backgroundColor: `${colors.primary}18` }]}>
               <OwlMascot size={54} variant="reading" />
             </Animated.View>
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>ReadWell Coach</Text>
+            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Lire Coach</Text>
             <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
               Your personal Socratic reading companion. Ask thoughtful questions, unpack complex ideas, and let our sessions adapt naturally to your reading pace.
             </Text>

@@ -137,14 +137,14 @@ export const PRO_PLAN_FEATURES: PlanFeatures = {
 export const PLANS_CATALOG = {
   free: {
     id: 'free' as const,
-    name: 'ReadWell Free',
+    name: 'Lire Free',
     monthlyPrice: 0,
     annualPrice: 0,
     limits: { ...FREE_PLAN_LIMITS },
   },
   pro: {
     id: 'pro' as const,
-    name: 'ReadWell Pro',
+    name: 'Lire Pro',
     monthlyPrice: 4.99,
     annualPrice: 47.88,
     annualMonthlyEquivalent: 3.99,
@@ -980,29 +980,29 @@ export async function checkFeatureAccess(
 
 const DEFAULT_UPGRADE_MESSAGES: Record<QuotaFeature | BooleanFeature, string> = {
   dailyQuizzes:
-    'Daily free limit reached. Upgrade to ReadWell Pro for unlimited access.',
+    'Daily free limit reached. Upgrade to Lire Pro for unlimited access.',
   dailyCoachMessages:
-    'Daily free Coach message limit reached. Upgrade to ReadWell Pro for unlimited Socratic coaching.',
+    'Daily free Coach message limit reached. Upgrade to Lire Pro for unlimited Socratic coaching.',
   dailySimplifications:
-    'Daily free simplification limit reached. Upgrade to ReadWell Pro for unlimited access.',
+    'Daily free simplification limit reached. Upgrade to Lire Pro for unlimited access.',
   dailyExtracts:
-    'Daily free import limit reached. Upgrade to ReadWell Pro for unlimited URL and document extracts.',
+    'Daily free import limit reached. Upgrade to Lire Pro for unlimited URL and document extracts.',
   extensionMonthlySaves:
-    'Monthly free extension save limit reached. Upgrade to ReadWell Pro for unlimited saves.',
+    'Monthly free extension save limit reached. Upgrade to Lire Pro for unlimited saves.',
   maxPdfPages:
-    'This PDF exceeds the Free plan page limit (25 pages). Upgrade to ReadWell Pro for up to 150 pages.',
+    'This PDF exceeds the Free plan page limit (25 pages). Upgrade to Lire Pro for up to 150 pages.',
   ttsListen:
-    'Audio Listen Mode is a ReadWell Pro feature. Upgrade to unlock TTS listening.',
+    'Audio Listen Mode is a Lire Pro feature. Upgrade to unlock TTS listening.',
   sm2Flashcards:
-    'SM-2 Spaced Repetition Flashcards require ReadWell Pro. Upgrade to unlock your personal deck.',
+    'SM-2 Spaced Repetition Flashcards require Lire Pro. Upgrade to unlock your personal deck.',
   notesExport:
-    'Notes & flashcard export requires ReadWell Pro.',
+    'Notes & flashcard export requires Lire Pro.',
   streakFreeze:
-    'Streak Freeze requires ReadWell Pro.',
+    'Streak Freeze requires Lire Pro.',
   priorityAi:
-    'Priority AI processing requires ReadWell Pro.',
+    'Priority AI processing requires Lire Pro.',
   unlimitedBooks:
-    'Unlimited library books require ReadWell Pro.',
+    'Unlimited library books require Lire Pro.',
 };
 
 export function buildUpgradeRequiredPayload(input: {
@@ -1021,6 +1021,6 @@ export function buildUpgradeRequiredPayload(input: {
     message:
       input.message ||
       DEFAULT_UPGRADE_MESSAGES[input.feature] ||
-      'Upgrade to ReadWell Pro to unlock this feature.',
+      'Upgrade to Lire Pro to unlock this feature.',
   };
 }

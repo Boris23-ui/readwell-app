@@ -1,21 +1,24 @@
 import colors from '@/constants/colors';
+import { buildRolePalette } from '@/constants/culturalThemes';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useFamily } from '@/context/FamilyContext';
 
 /**
- * Returns the design tokens for the current color scheme (respecting user
- * Light / Dark / System preference from ThemeContext).
+ * Returns the design tokens for the current color scheme, active cultural
+ * world theme (Arabian, Chinese, Italian, etc.), and active user role
+ * (Parent Salon / Kid Adventure Quest / Individual Reading Atelier).
  */
 export function useColors() {
-  const { isDark } = useThemeMode();
-  const palette =
-    isDark && 'dark' in colors
-      ? (colors as { dark: typeof colors.light }).dark
-      : colors.light;
+  const { resolvedTheme, culturalThemeId, culturalTheme } = useThemeMode();
+  const { effectiveRole } = useFamily();
+  const palette = buildRolePalette(resolvedTheme, culturalThemeId, effectiveRole);
+
   return {
     ...palette,
-    radius: colors.radius,
-    radiusLarge: colors.radiusLarge,
+    radius: palette.roleStyle.cardRadius,
+    radiusLarge: palette.roleStyle.heroRadius,
     radiusPill: colors.radiusPill,
     radiusSmall: colors.radiusSmall,
+    culturalTheme,
   };
 }

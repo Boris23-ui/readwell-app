@@ -253,10 +253,10 @@ export default function BillingScreen() {
           applyEntitlementSnapshot(snapshot);
           setNotice({
             kind: 'success',
-            title: 'ReadWell Pro is active',
+            title: 'Lire Pro is active',
             body: 'Your PayPal payment was verified server-side and all Pro features are now unlocked.',
           });
-          showToast('Welcome to ReadWell Pro!', 'success');
+          showToast('Welcome to Lire Pro!', 'success');
         })
         .catch((err) => {
           const msg =
@@ -359,7 +359,7 @@ export default function BillingScreen() {
             applyEntitlementSnapshot(snapshot);
             setNotice({
               kind: 'success',
-              title: 'ReadWell Pro is active',
+              title: 'Lire Pro is active',
               body: 'Your PayPal payment has been verified and Pro features are unlocked.',
             });
           } else if (nativeReturn.action === 'cancelled') {
@@ -396,9 +396,9 @@ export default function BillingScreen() {
 
   const handleCancelSubscription = async () => {
     const confirmed = await confirmAction({
-      title: 'Cancel ReadWell Pro?',
+      title: 'Cancel Lire Pro?',
       message:
-        'Your Pro features remain active until the end of your current billing period. You will return to ReadWell Free afterward.',
+        'Your Pro features remain active until the end of your current billing period. You will return to Lire Free afterward.',
       confirmText: 'Cancel Subscription',
       cancelText: 'Keep Pro',
       destructive: true,
@@ -408,7 +408,7 @@ export default function BillingScreen() {
     setIsCancelling(true);
     setNotice(null);
     try {
-      const updated = await cancelPayPalSubscription('User requested cancellation via ReadWell app');
+      const updated = await cancelPayPalSubscription('User requested cancellation via Lire app');
       applyEntitlementSnapshot(updated);
       setNotice({
         kind: 'info',
@@ -638,7 +638,7 @@ export default function BillingScreen() {
                   { color: isPro ? colors.honeyDeep : colors.mutedForeground },
                 ]}
               >
-                {isPro ? 'READWELL PRO' : 'READWELL FREE'}
+                {isPro ? 'LIRE PRO' : 'LIRE FREE'}
               </Text>
             </View>
             {isLoading ? (
@@ -805,7 +805,7 @@ export default function BillingScreen() {
             ]}
           >
             <View style={styles.planHeaderRow}>
-              <Text style={[styles.planName, { color: colors.foreground }]}>ReadWell Pro</Text>
+              <Text style={[styles.planName, { color: colors.foreground }]}>Lire Pro</Text>
               <View style={[styles.recommendedPill, { backgroundColor: `${colors.honey}33` }]}>
                 <Text style={[styles.recommendedText, { color: colors.honeyDeep }]}>
                   MOST POPULAR
@@ -889,7 +889,7 @@ export default function BillingScreen() {
               },
             ]}
           >
-            <Text style={[styles.planName, { color: colors.foreground }]}>ReadWell Free</Text>
+            <Text style={[styles.planName, { color: colors.foreground }]}>Lire Free</Text>
             <View style={styles.priceLine}>
               <Text style={[styles.priceBig, { color: colors.foreground }]}>$0</Text>
               <Text style={[styles.priceUnit, { color: colors.mutedForeground }]}>/ forever</Text>

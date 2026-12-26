@@ -442,7 +442,7 @@ router.post(
     const reason =
       typeof body.reason === 'string' && body.reason.trim()
         ? body.reason.trim()
-        : 'Cancelled by user in ReadWell';
+        : 'Cancelled by user in Lire';
 
     try {
       const record = await getSubscriptionRecord(userId);

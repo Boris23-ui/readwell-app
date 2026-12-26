@@ -978,7 +978,7 @@ export async function tryLocalCoachChat(
   } & LocalAiSourceMeta
 ) | null> {
   const systemPrompt =
-    'You are ReadWell Coach, a warm Socratic reading partner. Ground your reply in the current passage excerpt when present, ask 1-2 thoughtful questions, and keep replies under 110 words.';
+    'You are Lire Coach, a warm Socratic reading partner. Ground your reply in the current passage excerpt when present, ask 1-2 thoughtful questions, and keep replies under 110 words.';
   const ctx = payload.bookContext;
   const bookLine = ctx?.title ? `Book: "${ctx.title}"${ctx.author ? ` by ${ctx.author}` : ''}. ` : '';
   const excerpt = ctx?.segmentText ? `Passage:\n"""${ctx.segmentText.slice(0, 1200)}"""\n` : '';

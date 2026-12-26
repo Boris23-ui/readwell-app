@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useThemeMode } from '@/context/ThemeContext';
 import { APP_ART } from '@/constants/appArt';
 import { fetchKidStorySparkApi, type KidStorySparkResponse } from '@/utils/api';
 import type { SharedBookAssignment } from '@/types';
@@ -27,6 +28,7 @@ export function KidQuestCard({
   horizontalPadding = 20,
 }: KidQuestCardProps) {
   const colors = useColors();
+  const { culturalTheme } = useThemeMode();
   const [spark, setSpark] = useState<KidStorySparkResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,18 +62,20 @@ export function KidQuestCard({
           styles.card,
           {
             backgroundColor: colors.card,
-            borderColor: `${colors.sageDeep}55`,
+            borderColor: `${colors.primary}55`,
+            borderRadius: colors.roleStyle.cardRadius,
+            borderWidth: colors.roleStyle.borderWidth,
             shadowColor: colors.shadow,
           },
         ]}
       >
         <View style={styles.topRow}>
-          <View style={[styles.artWrap, { backgroundColor: '#FFFDF8', borderColor: colors.border }]}>
-            <Image source={APP_ART.kidExplorer} style={styles.artImg} resizeMode="cover" />
+          <View style={[styles.artWrap, { backgroundColor: '#FFFDF8', borderColor: `${colors.primary}44` }]}>
+            <Image source={culturalTheme.heroArt} style={styles.artImg} resizeMode="cover" />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[styles.eyebrow, { color: colors.sageDeep }]}>
-              {activeSharedBook ? 'YOUR READING QUEST' : 'KID EXPLORER MODE'}
+            <Text style={[styles.eyebrow, { color: colors.primary }]}>
+              {activeSharedBook ? 'YOUR READING QUEST' : `${culturalTheme.shortLabel.toUpperCase()} QUEST`}
             </Text>
             <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>
               {activeSharedBook ? bookTitle : `Ready for an adventure, ${kidName}?`}

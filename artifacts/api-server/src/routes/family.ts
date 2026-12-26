@@ -220,7 +220,7 @@ router.post(
       const order = await createCustomOrder({
         userId: req.user!.id,
         referenceId: `readwell_tokens_${pack.id}`,
-        description: `ReadWell ${pack.name} (${pack.tokens} Reading Tokens)`,
+        description: `Lire ${pack.name} (${pack.tokens} Reading Tokens)`,
         amountUsd: pack.priceUsd,
         returnUrl: safeReturnUrl,
         cancelUrl: safeCancelUrl,
@@ -697,7 +697,7 @@ router.post(
       };
 
       const prompt = [
-        'You are ReadWell, a warm family reading assistant.',
+        'You are Lire, a warm family reading assistant.',
         'Generate a concise, encouraging parent reading digest in STRICT JSON only (no markdown, no extra text).',
         `JSON keys: {"headline": string (max 65 chars), "summary": string (1-2 short sentences), "discussionQuestions": [string, string] (2 fun dinner-table questions for kids)}`,
         `Kids: ${kidNames.join(', ') || 'none yet'}.`,
@@ -710,7 +710,7 @@ router.post(
         purpose: 'coach',
         priority: 'optional',
         systemInstruction:
-          'You are ReadWell, a warm family reading assistant. Always reply with strict JSON only.',
+          'You are Lire, a warm family reading assistant. Always reply with strict JSON only.',
         prompt,
         responseMimeType: 'application/json',
         maxOutputTokens: 320,
@@ -778,7 +778,7 @@ router.post(
       };
 
       const prompt = [
-        'You are ReadWell, a joyful, safe, age-appropriate reading buddy for kids.',
+        'You are Lire, a joyful, safe, age-appropriate reading buddy for kids.',
         'Return STRICT JSON only (no markdown, no extra text):',
         '{"spark": string (1 enthusiastic encouraging sentence), "curiosityQuestion": string (1 playful question about the book), "badgeIdea": string (2-3 word fun badge title)}',
         `Kid name: ${kidName}.`,
@@ -790,7 +790,7 @@ router.post(
         purpose: 'coach',
         priority: 'optional',
         systemInstruction:
-          'You are ReadWell, a joyful, safe, age-appropriate reading buddy for kids. Always reply with strict JSON only.',
+          'You are Lire, a joyful, safe, age-appropriate reading buddy for kids. Always reply with strict JSON only.',
         prompt,
         responseMimeType: 'application/json',
         maxOutputTokens: 240,

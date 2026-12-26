@@ -563,7 +563,7 @@ export async function simplifyText(
 }
 
 
-// ── ReadWell Coach Agent Client API ──────────────────────────────────────────
+// ── Lire Coach Agent Client API ──────────────────────────────────────────
 
 export interface CoachChatPayload {
   userId: string;
@@ -599,7 +599,7 @@ export async function chatWithCoach(payload: CoachChatPayload): Promise<CoachCha
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        throw await buildApiError(response, 'Failed to reach ReadWell Coach');
+        throw await buildApiError(response, 'Failed to reach Lire Coach');
       }
       return response.json();
     },

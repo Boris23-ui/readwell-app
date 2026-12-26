@@ -832,7 +832,7 @@ export function createStarterBook(): Book {
   return {
     id: STARTER_BOOK_ID,
     title: 'The Art of Deep Reading',
-    author: 'ReadWell Starter Guide',
+    author: 'Lire Starter Guide',
     content,
     segments,
     status: 'in_progress',
@@ -1031,7 +1031,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-science-curiosity',
     interest: 'Science',
     title: 'How Curiosity Wires Memory',
-    author: 'ReadWell Science Desk',
+    author: 'Lire Science Desk',
     coverColor: '#52789F',
     summary: 'Why asking a question before reading doubles retention.',
     paragraphs: [
@@ -1047,7 +1047,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-fiction-lantern',
     interest: 'Fiction',
     title: 'The Lantern Keeper’s Ledger',
-    author: 'ReadWell Fiction Short',
+    author: 'Lire Fiction Short',
     coverColor: '#CF6D4D',
     summary: 'A coastal short story about quiet promises and memory.',
     paragraphs: [
@@ -1063,7 +1063,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-history-printing',
     interest: 'History',
     title: 'Pocket Books That Changed Cities',
-    author: 'ReadWell History Archive',
+    author: 'Lire History Archive',
     coverColor: '#B98F2F',
     summary: 'How Renaissance pocket editions made private reading portable.',
     paragraphs: [
@@ -1079,7 +1079,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-selfhelp-cadence',
     interest: 'Self-help',
     title: 'The Fifteen-Minute Compound Effect',
-    author: 'ReadWell Habit Lab',
+    author: 'Lire Habit Lab',
     coverColor: '#6A9862',
     summary: 'Building an unbreakable daily reading cadence without burnout.',
     paragraphs: [
@@ -1095,7 +1095,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-nonfiction-maps',
     interest: 'Non-fiction',
     title: 'Why Maps Lie—and Still Guide Us',
-    author: 'ReadWell Essays',
+    author: 'Lire Essays',
     coverColor: '#52789F',
     summary: 'How every model simplifies reality to help us navigate.',
     paragraphs: [
@@ -1111,7 +1111,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-biography-notebook',
     interest: 'Biography',
     title: 'Faraday’s Bound Notebooks',
-    author: 'ReadWell Portraits',
+    author: 'Lire Portraits',
     coverColor: '#8B5CF6',
     summary: 'How a bookbinder’s apprentice taught himself experimental science.',
     paragraphs: [
@@ -1127,7 +1127,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-fantasy-clockwork',
     interest: 'Fantasy',
     title: 'The Glass Cartographer of Vael',
-    author: 'ReadWell Speculative',
+    author: 'Lire Speculative',
     coverColor: '#7C3AED',
     summary: 'In a city of shifting streets, memory is drawn in stained glass.',
     paragraphs: [
@@ -1143,7 +1143,7 @@ export const STARTER_SHELF_CATALOG: StarterShelfItem[] = [
     id: 'starter-mystery-timetable',
     interest: 'Mystery',
     title: 'The Missing Timetable at Platform 4',
-    author: 'ReadWell Mystery Short',
+    author: 'Lire Mystery Short',
     coverColor: '#0F766E',
     summary: 'A locked-room puzzle solved by noticing one missing train.',
     paragraphs: [

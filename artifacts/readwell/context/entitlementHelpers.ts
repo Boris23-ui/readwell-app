@@ -46,14 +46,14 @@ export const DEFAULT_FALLBACK_PLANS: BillingPlansResponse = {
   plans: [
     {
       id: 'free',
-      name: 'ReadWell Free',
+      name: 'Lire Free',
       monthlyPrice: 0,
       annualPrice: 0,
       limits: DEFAULT_FREE_LIMITS,
     },
     {
       id: 'pro',
-      name: 'ReadWell Pro',
+      name: 'Lire Pro',
       monthlyPrice: 4.99,
       annualPrice: 47.88,
       annualMonthlyEquivalent: 3.99,
@@ -155,27 +155,27 @@ export function formatUpgradeReason(prompt: Partial<UpgradePromptContext>): stri
   }
   switch (prompt.feature) {
     case 'ttsListen':
-      return 'Audio Listen Mode (Text-to-Speech) is included with ReadWell Pro.';
+      return 'Audio Listen Mode (Text-to-Speech) is included with Lire Pro.';
     case 'sm2Flashcards':
-      return 'SM-2 Concept Flashcards and auto-flashcards from highlights are included with ReadWell Pro.';
+      return 'SM-2 Concept Flashcards and auto-flashcards from highlights are included with Lire Pro.';
     case 'notesExport':
-      return 'Exporting reading notes, highlights, and flashcards to Markdown or CSV is a ReadWell Pro feature.';
+      return 'Exporting reading notes, highlights, and flashcards to Markdown or CSV is a Lire Pro feature.';
     case 'streakFreeze':
-      return 'Weekly Streak Freezes to protect your reading habit are included with ReadWell Pro.';
+      return 'Weekly Streak Freezes to protect your reading habit are included with Lire Pro.';
     case 'dailyQuizzes':
-      return `You've reached today's Free limit (${prompt.limit ?? 5} comprehension quizzes/day). Upgrade to ReadWell Pro for unlimited quizzes.`;
+      return `You've reached today's Free limit (${prompt.limit ?? 5} comprehension quizzes/day). Upgrade to Lire Pro for unlimited quizzes.`;
     case 'dailyCoachMessages':
-      return `You've reached today's Free limit (${prompt.limit ?? 5} Coach messages/day). Upgrade to ReadWell Pro for unlimited coaching.`;
+      return `You've reached today's Free limit (${prompt.limit ?? 5} Coach messages/day). Upgrade to Lire Pro for unlimited coaching.`;
     case 'dailySimplifications':
-      return `You've reached today's Free limit (${prompt.limit ?? 2} AI simplifications/day). Upgrade to ReadWell Pro for unlimited access.`;
+      return `You've reached today's Free limit (${prompt.limit ?? 2} AI simplifications/day). Upgrade to Lire Pro for unlimited access.`;
     case 'dailyExtracts':
-      return `You've reached today's Free limit (${prompt.limit ?? 3} URL/OCR imports/day). Upgrade to ReadWell Pro for unlimited imports.`;
+      return `You've reached today's Free limit (${prompt.limit ?? 3} URL/OCR imports/day). Upgrade to Lire Pro for unlimited imports.`;
     case 'maxBooks':
-      return `Free libraries hold up to ${prompt.limit ?? 3} active books. Upgrade to ReadWell Pro for unlimited books.`;
+      return `Free libraries hold up to ${prompt.limit ?? 3} active books. Upgrade to Lire Pro for unlimited books.`;
     case 'maxPdfPages':
-      return `Free accounts support PDFs up to ${prompt.limit ?? 25} pages. Upgrade to ReadWell Pro for up to 150 pages per PDF.`;
+      return `Free accounts support PDFs up to ${prompt.limit ?? 25} pages. Upgrade to Lire Pro for up to 150 pages per PDF.`;
     default:
-      return 'Upgrade to ReadWell Pro to unlock unlimited quizzes, Coach chats, flashcards, audio listen mode, and more.';
+      return 'Upgrade to Lire Pro to unlock unlimited quizzes, Coach chats, flashcards, audio listen mode, and more.';
   }
 }
 

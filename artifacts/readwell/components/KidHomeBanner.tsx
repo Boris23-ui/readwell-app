@@ -1,10 +1,9 @@
 import React, { useMemo } from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useFamily } from '@/context/FamilyContext';
-import { APP_ART } from '@/constants/appArt';
 import { LiveReadingBadge } from './LiveReadingBadge';
 
 export interface KidHomeBannerProps {
@@ -30,9 +29,6 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     )[0];
   }, [rewards, activeKidId]);
-
-  const tokenBalance = activeKidProfile?.tokenBalance ?? 0;
-  const starBalance = activeKidProfile?.rewardStars ?? 0;
 
   return (
     <View style={[styles.container, { paddingHorizontal: horizontalPadding }]}>
@@ -67,7 +63,7 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
         style={[
           styles.statusCard,
           {
-            backgroundColor: colors.card,
+            backgroundColor: `${colors.card}EE`,
             borderColor: colors.border,
             shadowColor: colors.shadow,
           },
@@ -75,20 +71,6 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
       >
         <View style={styles.pillsRow}>
           <LiveReadingBadge isOnline isReading={false} compact />
-
-          <View style={[styles.statPill, { backgroundColor: `${colors.honey}2E` }]}>
-            <Image source={APP_ART.tokenVault} style={{ width: 16, height: 16, borderRadius: 5 }} resizeMode="cover" />
-            <Text style={[styles.statPillText, { color: colors.honeyDeep }]}>
-              {tokenBalance} Tokens
-            </Text>
-          </View>
-
-          <View style={[styles.statPill, { backgroundColor: `${colors.terracotta}1A` }]}>
-            <Image source={APP_ART.rewardStar} style={{ width: 16, height: 16, borderRadius: 5 }} resizeMode="cover" />
-            <Text style={[styles.statPillText, { color: colors.terracotta }]}>
-              {starBalance} Stars
-            </Text>
-          </View>
         </View>
 
         <TouchableOpacity

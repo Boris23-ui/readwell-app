@@ -125,7 +125,7 @@ export function buildFamilyShareMessage(
       : cleanKids.length > 1
       ? ` for ${cleanKids.join(', ')}`
       : '';
-  return `Join ${who} ReadWell Family${kidLine}! Open ${link} or enter code: ${code}`;
+  return `Join ${who} Lire Family${kidLine}! Open ${link} or enter code: ${code}`;
 }
 
 export async function savePendingParentSetup(setup: PendingParentSetup): Promise<void> {
@@ -1279,7 +1279,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
         if (nav?.share) {
           try {
-            await nav.share({ title: 'Join our ReadWell Family', text: message });
+            await nav.share({ title: 'Join our Lire Family', text: message });
             return { shared: true, method: 'web', message };
           } catch {
             // fall through to clipboard
@@ -1297,7 +1297,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const result = await Share.share({ message, title: 'Join our ReadWell Family' });
+        const result = await Share.share({ message, title: 'Join our Lire Family' });
         return {
           shared: result.action !== Share.dismissedAction,
           method: 'native',

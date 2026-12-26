@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   TextInput,
   Platform,
+  Image,
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, ZoomIn, Layout } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,6 +23,8 @@ import { useFamily } from '@/context/FamilyContext';
 import { useThemeMode, type ThemePreference } from '@/context/ThemeContext';
 import { LivePresenceDot } from '@/components/LiveReadingBadge';
 import { TokenPurchaseModal } from '@/components/TokenPurchaseModal';
+import { CulturalThemeModal } from '@/components/CulturalThemeModal';
+import { CulturalWorldStrip } from '@/components/CulturalWorldStrip';
 import { confirmAction, showAlert, showToast } from '@/utils/alert';
 import { exportReaderNotes } from '@/utils/exportNotes';
 import {
@@ -70,6 +73,7 @@ export default function ProfileScreen() {
     setupParentFamily,
   } = useFamily();
   const [showTokenModal, setShowTokenModal] = useState(false);
+  const [showThemeModal, setShowThemeModal] = useState(false);
   const [showAddKidForm, setShowAddKidForm] = useState(false);
   const [newKidName, setNewKidName] = useState('');
   const [isAddingKid, setIsAddingKid] = useState(false);
@@ -77,7 +81,7 @@ export default function ProfileScreen() {
   const [setupParentName, setSetupParentName] = useState(profile?.name || '');
   const [setupKidName, setSetupKidName] = useState('');
   const [isSettingUpParent, setIsSettingUpParent] = useState(false);
-  const { themePreference, setThemePreference } = useThemeMode();
+  const { themePreference, setThemePreference, culturalTheme } = useThemeMode();
   const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [showIdentityEditor, setShowIdentityEditor] = useState(false);
@@ -375,7 +379,7 @@ export default function ProfileScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Feather name={isPro ? 'award' : 'zap'} size={17} color={colors.honeyDeep} />
             <Text style={[styles.xpLabel, { color: colors.foreground }]}>
-              {isPro ? 'ReadWell Pro' : 'ReadWell Free'}
+              {isPro ? 'Lire Pro' : 'Lire Free'}
             </Text>
           </View>
           <View
@@ -420,7 +424,7 @@ export default function ProfileScreen() {
               { color: isPro ? colors.foreground : '#1F1C18' },
             ]}
           >
-            {isPro ? 'Manage Subscription' : 'Upgrade to ReadWell Pro'}
+            {isPro ? 'Manage Subscription' : 'Upgrade to Lire Pro'}
           </Text>
           <Feather
             name="arrow-right"
@@ -908,6 +912,36 @@ export default function ProfileScreen() {
 
         <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
+        {/* Cultural World & Character Theme */}
+        <TouchableOpacity
+          testID="profile-cultural-theme-btn"
+          style={styles.settingRow}
+          onPress={() => setShowThemeModal(true)}
+          activeOpacity={0.75}
+        >
+          <View style={[styles.settingIcon, { overflow: 'hidden', borderWidth: 1, borderColor: colors.border, backgroundColor: '#FFFDF8' }]}>
+            <Image source={culturalTheme.heroArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          </View>
+          <View style={styles.settingLabel}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }]}>
+              Cultural World & Hero
+            </Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {culturalTheme.title} ({culturalTheme.nativeLabel}) · {culturalTheme.heroTitle}
+            </Text>
+          </View>
+          <View style={{ backgroundColor: `${colors.primary}18`, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 }}>
+            <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }}>
+              All 10
+            </Text>
+          </View>
+        </TouchableOpacity>
+        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+          <CulturalWorldStrip variant="compact" />
+        </View>
+
+        <View style={[styles.separator, { backgroundColor: colors.border }]} />
+
         {/* Appearance Theme Toggle */}
         <View style={styles.settingRow}>
           <View style={[styles.settingIcon, { backgroundColor: `${colors.slateDeep}15` }]}>
@@ -1219,7 +1253,7 @@ export default function ProfileScreen() {
             <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
               {hasFeature('notesExport')
                 ? 'Download highlights, bookmarks & SM-2 cards'
-                : 'ReadWell Pro feature'}
+                : 'Lire Pro feature'}
             </Text>
           </View>
         </View>
@@ -1319,7 +1353,7 @@ export default function ProfileScreen() {
           onPress={async () => {
             const confirmed = await confirmAction({
               title: 'Sign Out',
-              message: 'Are you sure you want to sign out of ReadWell?',
+              message: 'Are you sure you want to sign out of Lire?',
               confirmText: 'Sign Out',
               cancelText: 'Cancel',
               destructive: true,
@@ -1359,6 +1393,11 @@ export default function ProfileScreen() {
       <TokenPurchaseModal
         visible={showTokenModal}
         onClose={() => setShowTokenModal(false)}
+      />
+
+      <CulturalThemeModal
+        visible={showThemeModal}
+        onClose={() => setShowThemeModal(false)}
       />
     </ScrollView>
   );

@@ -310,7 +310,7 @@ export async function createSubscription(
     plan_id: planId,
     custom_id: input.userId.slice(0, 127),
     application_context: {
-      brand_name: 'ReadWell',
+      brand_name: 'Lire',
       locale: 'en-US',
       shipping_preference: 'NO_SHIPPING',
       user_action: 'SUBSCRIBE_NOW',
@@ -384,7 +384,7 @@ export async function getSubscription(
 
 export async function cancelSubscription(
   subscriptionId: string,
-  reason = 'Cancelled by user in ReadWell',
+  reason = 'Cancelled by user in Lire',
 ): Promise<void> {
   const cleanId = assertValidPayPalId(subscriptionId, 'subscriptionId');
   await paypalRequest<void>(
@@ -447,7 +447,7 @@ export async function createCustomOrder(
     payment_source: {
       paypal: {
         experience_context: {
-          brand_name: 'ReadWell',
+          brand_name: 'Lire',
           shipping_preference: 'NO_SHIPPING',
           user_action: 'PAY_NOW',
           return_url: input.returnUrl,
@@ -498,7 +498,7 @@ export async function createOrder(
       {
         reference_id: `readwell_pro_${input.billingCycle}`,
         custom_id: input.userId.slice(0, 127),
-        description: `ReadWell Pro (${input.billingCycle})`,
+        description: `Lire Pro (${input.billingCycle})`,
         amount: {
           currency_code: 'USD',
           value: amount,
@@ -508,7 +508,7 @@ export async function createOrder(
     payment_source: {
       paypal: {
         experience_context: {
-          brand_name: 'ReadWell',
+          brand_name: 'Lire',
           shipping_preference: 'NO_SHIPPING',
           user_action: 'PAY_NOW',
           return_url: input.returnUrl,

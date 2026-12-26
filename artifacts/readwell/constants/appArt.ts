@@ -23,3 +23,24 @@ export const APP_ART = {
 } as const;
 
 export type AppArtKey = keyof typeof APP_ART;
+
+/**
+ * Bespoke Nano Banana cultural character illustrations & architectural banners
+ * for all 10 Lire languages and the 3 distinct role experiences.
+ */
+export const THEME_ART = {
+  arabianWarrior: require('../assets/images/art/themes/theme-arabian-warrior.jpg') as ImageSourcePropType,
+  arabianPalace: require('../assets/images/art/themes/theme-arabian-palace.jpg') as ImageSourcePropType,
+  chineseScholar: require('../assets/images/art/themes/theme-chinese-scholar.jpg') as ImageSourcePropType,
+  italianInventor: require('../assets/images/art/themes/theme-italian-inventor.jpg') as ImageSourcePropType,
+  japaneseSamurai: require('../assets/images/art/themes/theme-japanese-samurai.jpg') as ImageSourcePropType,
+  spanishExplorer: require('../assets/images/art/themes/theme-spanish-explorer.jpg') as ImageSourcePropType,
+  frenchMusketeer: require('../assets/images/art/themes/theme-french-musketeer.jpg') as ImageSourcePropType,
+  germanKnight: require('../assets/images/art/themes/theme-german-knight.jpg') as ImageSourcePropType,
+  portugueseNavigator: require('../assets/images/art/themes/theme-portuguese-navigator.jpg') as ImageSourcePropType,
+  russianFirebird: require('../assets/images/art/themes/theme-russian-firebird.jpg') as ImageSourcePropType,
+  englishStorybook: require('../assets/images/art/themes/theme-english-storybook.jpg') as ImageSourcePropType,
+  individualAtelier: require('../assets/images/art/themes/banner-individual-atelier.jpg') as ImageSourcePropType,
+} as const;
+
+export type ThemeArtKey = keyof typeof THEME_ART;

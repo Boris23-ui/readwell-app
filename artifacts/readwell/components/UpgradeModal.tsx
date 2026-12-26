@@ -83,7 +83,7 @@ export function UpgradeModal() {
             <View style={[styles.eyebrowPill, { backgroundColor: `${colors.honey}33` }]}>
               <Feather name="award" size={13} color={colors.honeyDeep} />
               <Text style={[styles.eyebrowText, { color: colors.honeyDeep }]}>
-                READWELL PRO
+                LIRE PRO
               </Text>
             </View>
             <TouchableOpacity
@@ -190,7 +190,7 @@ export function UpgradeModal() {
             activeOpacity={0.85}
           >
             <Text style={styles.ctaText}>
-              Upgrade to ReadWell Pro
+              Upgrade to Lire Pro
             </Text>
             <Feather name="arrow-right" size={16} color="#1F1C18" />
           </TouchableOpacity>

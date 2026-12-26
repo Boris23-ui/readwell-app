@@ -480,7 +480,7 @@ export default function ImportScreen() {
         used: currentBooks,
       });
       setError(
-        `Free libraries hold up to ${maxBooksLimit} active books (${currentBooks}/${maxBooksLimit} used). Delete a book or upgrade to ReadWell Pro for unlimited books.`,
+        `Free libraries hold up to ${maxBooksLimit} active books (${currentBooks}/${maxBooksLimit} used). Delete a book or upgrade to Lire Pro for unlimited books.`,
       );
       return false;
     }
@@ -1077,7 +1077,7 @@ export default function ImportScreen() {
           >
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.quotaTitle, { color: colors.foreground }]}>
-                {isPro ? 'ReadWell Pro Library' : 'Free Plan Limits'}
+                {isPro ? 'Lire Pro Library' : 'Free Plan Limits'}
               </Text>
               <Text style={[styles.quotaSub, { color: colors.mutedForeground }]}>
                 {maxBooksLimit === null
@@ -1272,7 +1272,7 @@ export default function ImportScreen() {
             <View style={styles.field}>
               <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Document Language</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-                {['English', 'Spanish', 'French', 'German', 'Italian'].map((lang) => (
+                {['English', 'Arabic', 'Chinese', 'Italian', 'Spanish', 'French', 'German', 'Portuguese', 'Japanese', 'Russian'].map((lang) => (
                   <TouchableOpacity
                     key={lang}
                     onPress={() => setLanguage(lang)}

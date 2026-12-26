@@ -26,9 +26,12 @@ import {
 } from '@/context/FamilyContext';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
+import { useThemeMode } from '@/context/ThemeContext';
 import { showAlert } from '@/utils/alert';
 import { supabase } from '@/utils/supabase';
 import { APP_ART } from '@/constants/appArt';
+import { CulturalWorldStrip } from '@/components/CulturalWorldStrip';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
 import type { AccountRole } from '@/types';
 
 const KID_BADGE_COLORS = [
@@ -76,6 +79,7 @@ function AppleIcon({ size = 20, color = '#FFFFFF' }: { size?: number; color?: st
 
 export default function LoginScreen() {
   const colors = useColors();
+  const { culturalTheme } = useThemeMode();
   const insets = useSafeAreaInsets();
   const { horizontalPadding } = useResponsive();
   const params = useLocalSearchParams<{ mode?: string; redirect?: string; invite?: string }>();
@@ -183,7 +187,7 @@ export default function LoginScreen() {
       const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
       if (nav?.share) {
         try {
-          await nav.share({ title: 'Join our ReadWell Family', text: shareText });
+          await nav.share({ title: 'Join our Lire Family', text: shareText });
           sharedOk = true;
         } catch {
           // fall back to clipboard
@@ -214,7 +218,7 @@ export default function LoginScreen() {
       }
     } else {
       try {
-        await Share.share({ message: shareText, title: 'Join our ReadWell Family' });
+        await Share.share({ message: shareText, title: 'Join our Lire Family' });
         sharedOk = true;
       } catch {
         // ignore
@@ -356,10 +360,12 @@ export default function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientArtBackdrop source={culturalTheme.heroArt} height={520} />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.container, { backgroundColor: 'transparent' }]}
+      >
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
@@ -372,7 +378,7 @@ export default function LoginScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: `${colors.terracotta}55`, shadowColor: colors.shadow }]}>
+        <View style={[styles.card, { backgroundColor: `${colors.card}F0`, borderColor: `${colors.border}`, shadowColor: colors.shadow }]}>
           {/* Header Tag */}
           <View style={styles.seasonTagRow}>
             <View style={[styles.seasonPill, { backgroundColor: `${colors.terracotta}18` }]}>
@@ -384,15 +390,23 @@ export default function LoginScreen() {
 
           {/* Header */}
           <View style={styles.header}>
-            <View style={[styles.logoBadge, { backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }]}>
-              <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            <View style={[styles.logoBadge, { backgroundColor: '#FFFDF8', borderWidth: 2, borderColor: `${colors.primary}66`, overflow: 'hidden' }]}>
+              <Image source={culturalTheme.heroArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
             </View>
             <Text style={[styles.title, { color: colors.foreground }]}>
-              Read<Text style={{ color: colors.terracotta }}>Well</Text>
+              <Text style={{ color: colors.primary }}>Lire</Text>
             </Text>
             <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
               Turn any book, PDF, or article into a daily reading habit — with quick comprehension checks that help you remember what you read.
             </Text>
+          </View>
+
+          {/* Cultural World Theme Preview Strip */}
+          <View style={{ marginBottom: 16, gap: 6 }}>
+            <Text style={{ fontSize: 10.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, color: colors.mutedForeground, textAlign: 'center' }}>
+              CHOOSE YOUR CULTURAL WORLD · {culturalTheme.nativeLabel}
+            </Text>
+            <CulturalWorldStrip variant="compact" />
           </View>
 
           {/* Account Role Segmented Selector */}
@@ -841,7 +855,8 @@ export default function LoginScreen() {
           )}
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 

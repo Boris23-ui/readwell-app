@@ -16,6 +16,7 @@ import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
+import { useThemeMode } from '@/context/ThemeContext';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
@@ -28,7 +29,10 @@ import { ReviewQueueCard } from '@/components/ReviewQueueCard';
 import { ParentHomeDashboard } from '@/components/ParentHomeDashboard';
 import { KidHomeBanner } from '@/components/KidHomeBanner';
 import { KidQuestCard } from '@/components/KidQuestCard';
-import { APP_ART } from '@/constants/appArt';
+import { KidHeroAdventureBanner } from '@/components/KidHeroAdventureBanner';
+import { CulturalThemeModal } from '@/components/CulturalThemeModal';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { APP_ART, THEME_ART } from '@/constants/appArt';
 import { getXpProgressInLevel } from '@/utils/xp';
 import {
   createStarterBook,
@@ -39,6 +43,8 @@ import type { Book } from '@/types';
 
 export default function HomeScreen() {
   const colors = useColors();
+  const { culturalTheme, isDark } = useThemeMode();
+  const [showThemeModal, setShowThemeModal] = React.useState(false);
   const insets = useSafeAreaInsets();
   const { width, isCompactPhone, horizontalPadding, tabBar } = useResponsive();
   const isWide = width >= 860;
@@ -602,68 +608,180 @@ export default function HomeScreen() {
   };
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={[
-        styles.scrollContent,
-        {
-          paddingTop: topPad,
-          paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
-        },
-      ]}
-      showsVerticalScrollIndicator={false}
-    >
-      {/* ── Greeting Header ── */}
-      <View style={[styles.topBar, { paddingHorizontal: horizontalPadding }]}>
-        {effectiveRole !== 'kid' && (
-          <View style={{ width: 42, height: 42, borderRadius: 13, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border, marginRight: 10 }}>
-            <Image source={APP_ART.individualFocus} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-          </View>
-        )}
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={styles.greetingMetaRow}>
-            <Text style={[styles.greetingEyebrow, { color: colors.mutedForeground }]}>
-              {greeting}
-            </Text>
-            <View style={[styles.levelPill, { backgroundColor: `${colors.honey}33` }]}>
-              <Text style={[styles.levelPillText, { color: colors.honeyDeep }]}>
-                Lv {profile?.level ?? 1}
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientArtBackdrop
+        source={effectiveRole === 'kid' ? culturalTheme.heroArt : THEME_ART.individualAtelier}
+        opacity={effectiveRole === 'kid' ? undefined : isDark ? 0.14 : 0.10}
+      />
+      <ScrollView
+        style={[styles.container, { backgroundColor: 'transparent' }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: topPad,
+            paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {effectiveRole === 'kid' ? (
+          <>
+            <KidHeroAdventureBanner
+              kidName={displayName}
+              level={profile?.level ?? 1}
+              starBalance={activeKidProfile?.rewardStars ?? 0}
+              tokenBalance={activeKidProfile?.tokenBalance ?? 0}
+              horizontalPadding={horizontalPadding}
+              onOpenThemeModal={() => setShowThemeModal(true)}
+              onPressImport={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push('/import');
+              }}
+            />
+            <KidHomeBanner horizontalPadding={horizontalPadding} />
+            <KidQuestCard
+              kidName={displayName}
+              starBalance={activeKidProfile?.rewardStars ?? 0}
+              activeSharedBook={activeKidSharedBook}
+              horizontalPadding={horizontalPadding}
+            />
+          </>
+        ) : (
+          /* ── Individual: Minimal Transparent Reading Atelier Header ── */
+          <View
+            testID="individual-atelier-banner"
+            style={{
+              paddingHorizontal: horizontalPadding,
+              marginBottom: 24,
+              gap: 16,
+            }}
+          >
+            {/* Row 1: Badge + Theme Picker */}
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <View
+                style={{
+                  backgroundColor: `${colors.card}E0`,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                }}
+              >
+                <Text style={{ color: colors.slateDeep, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>
+                  {colors.roleStyle.roleBadgeLabel}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                testID="individual-theme-picker-btn"
+                onPress={() => setShowThemeModal(true)}
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: `${colors.card}E6`,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: culturalTheme.swatches[0] }} />
+                <Text style={{ color: colors.foreground, fontSize: 11, fontFamily: 'Inter_600SemiBold' }}>
+                  {culturalTheme.shortLabel}
+                </Text>
+                <Feather name="chevron-down" size={12} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Row 2: Avatar + Greeting + Name + Lv + Import */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View style={{ width: 42, height: 42, borderRadius: 12, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: colors.border }}>
+                <Image source={APP_ART.individualFocus} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <View style={styles.greetingMetaRow}>
+                  <Text style={[styles.greetingEyebrow, { color: colors.mutedForeground }]}>
+                    {greeting} · {culturalTheme.title}
+                  </Text>
+                  <View style={[styles.levelPill, { backgroundColor: `${colors.slateDeep}18` }]}>
+                    <Text style={[styles.levelPillText, { color: colors.slateDeep }]}>
+                      Lv {profile?.level ?? 1}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.greetingTitle, { color: colors.foreground, fontSize: 28, lineHeight: 34 }]} numberOfLines={1}>
+                  {displayName}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                testID="home-import-btn"
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  router.push('/import');
+                }}
+                style={[
+                  styles.importHeaderBtn,
+                  {
+                    borderColor: `${colors.slateDeep}55`,
+                    backgroundColor: `${colors.card}E0`,
+                    borderRadius: 10,
+                  },
+                ]}
+                activeOpacity={0.8}
+              >
+                <Feather name="plus" size={14} color={colors.slateDeep} />
+                <Text style={[styles.importHeaderBtnText, { color: colors.slateDeep }]}>Import</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Row 3: Verified Native Literary Motto + Translation + Attribution */}
+            <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: `${colors.border}CC`, paddingTop: 12 }}>
+              <Text
+                style={{
+                  fontSize: 15,
+                  fontFamily: 'Newsreader_400Regular_Italic',
+                  color: colors.foreground,
+                  lineHeight: 22,
+                  textAlign: 'left',
+                  writingDirection: 'auto',
+                }}
+              >
+                {culturalTheme.literaryMottoNative}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontFamily: 'Inter_400Regular',
+                  color: colors.mutedForeground,
+                  lineHeight: 19,
+                }}
+              >
+                {culturalTheme.literaryMotto}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'Inter_500Medium',
+                  color: colors.mutedForeground,
+                }}
+              >
+                — {culturalTheme.mottoAttribution}
               </Text>
             </View>
           </View>
-          <Text style={[styles.greetingTitle, { color: colors.foreground }]} numberOfLines={1}>
-            {displayName}
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          testID="home-import-btn"
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            router.push('/import');
-          }}
-          style={[
-            styles.importHeaderBtn,
-            { borderColor: `${colors.terracotta}66`, backgroundColor: `${colors.terracotta}10` },
-          ]}
-          activeOpacity={0.8}
-        >
-          <Feather name="plus" size={15} color={colors.terracotta} />
-          <Text style={[styles.importHeaderBtnText, { color: colors.terracotta }]}>Import</Text>
-        </TouchableOpacity>
-      </View>
-
-      {effectiveRole === 'kid' && (
-        <>
-          <KidHomeBanner horizontalPadding={horizontalPadding} />
-          <KidQuestCard
-            kidName={displayName}
-            starBalance={activeKidProfile?.rewardStars ?? 0}
-            activeSharedBook={activeKidSharedBook}
-            horizontalPadding={horizontalPadding}
-          />
-        </>
-      )}
+        )}
 
       {/* ── Responsive Dashboard Area ── */}
       {effectiveRole === 'kid' ? (
@@ -721,6 +839,11 @@ export default function HomeScreen() {
         </>
       )}
     </ScrollView>
+    <CulturalThemeModal
+      visible={showThemeModal}
+      onClose={() => setShowThemeModal(false)}
+    />
+    </View>
   );
 }
 
