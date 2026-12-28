@@ -1,7 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
 /**
- * Studio-crafted Warm Felt & Paper visual assets (Nano Banana 3)
+ * Archival bookplate line-and-ink utility icons on warm cream rag paper,
  * bundled statically for both native (iOS/Android) and Expo Web.
  */
 export const APP_ART = {
@@ -25,8 +25,8 @@ export const APP_ART = {
 export type AppArtKey = keyof typeof APP_ART;
 
 /**
- * Bespoke Nano Banana cultural character illustrations & architectural banners
- * for all 10 Lire languages and the 3 distinct role experiences.
+ * Historical museum CC0/public-domain plates and traditional manuscript
+ * artworks for all 10 Lire languages and the 3 distinct role experiences.
  */
 export const THEME_ART = {
   arabianWarrior: require('../assets/images/art/themes/theme-arabian-warrior.jpg') as ImageSourcePropType,
