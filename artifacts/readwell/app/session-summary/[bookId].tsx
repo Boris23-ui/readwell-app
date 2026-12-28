@@ -14,6 +14,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { BadgeItem } from '@/components/BadgeItem';
 import { OwlMascot } from '@/components/OwlMascot';
 import { BadgeKey } from '@/types';
@@ -53,6 +54,7 @@ export default function SessionSummaryScreen() {
   const wasSkipped = skipped === 'true';
 
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const { getBookById, updateBook, completeSession, profile, getTodayActivity } = useApp();
   const book = getBookById(bookId ?? '');
@@ -156,7 +158,7 @@ export default function SessionSummaryScreen() {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <TouchableOpacity onPress={() => router.replace('/(tabs)')}>
-          <Text style={[styles.link, { color: colors.terracotta }]}>Back to Home</Text>
+          <Text style={[styles.link, { color: colors.terracotta }]}>{t('summary.backToHome')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -181,12 +183,12 @@ export default function SessionSummaryScreen() {
           const [rawType, rawPassed] = pair.split(':');
           const label =
             rawType === 'recall'
-              ? 'Recall'
+              ? t('quiz.recall')
               : rawType === 'vocabulary'
-                ? 'Vocabulary'
+                ? t('quiz.vocabulary')
                 : rawType === 'inference'
-                  ? 'Inference'
-                  : 'Reflection';
+                  ? t('quiz.inference')
+                  : t('quiz.reflect');
           return {
             label,
             isReflection: rawType === 'reflect',
@@ -227,24 +229,24 @@ export default function SessionSummaryScreen() {
               ]}
             >
               <Text style={[styles.scoreNum, { color: scoreAccent }]}>{wasSkipped ? '—' : score}/{total > 0 ? total - 1 : 0}</Text>
-              <Text style={[styles.scoreLabelMono, { color: `${scoreAccent}99` }]}>SCORE</Text>
+              <Text style={[styles.scoreLabelMono, { color: `${scoreAccent}99` }]}>{t('summary.scoreUpper')}</Text>
             </View>
           )}
 
           <Text style={[styles.summaryTitle, { color: colors.foreground }]}>
             {wasSkipped
-              ? 'Segment Complete'
+              ? t('summary.segmentComplete')
               : comprScore >= 80
-              ? 'Excellent work!'
+              ? t('summary.excellentWork')
               : comprScore >= 60
-              ? 'Good reading!'
-              : 'Keep going!'}
+              ? t('summary.goodReading')
+              : t('summary.keepGoing')}
           </Text>
 
           {isBookFinished && (
             <View style={[styles.finishedBadge, { backgroundColor: `${colors.sage}22`, borderColor: `${colors.sageDeep}66` }]}>
               <Feather name="check-circle" size={14} color={colors.sageDeep} />
-              <Text style={[styles.finishedBadgeText, { color: colors.sageDeep }]}>BOOK FINISHED!</Text>
+              <Text style={[styles.finishedBadgeText, { color: colors.sageDeep }]}>{t('summary.bookFinishedUpper')}</Text>
             </View>
           )}
 
@@ -252,7 +254,7 @@ export default function SessionSummaryScreen() {
             <View style={[styles.finishedBadge, { backgroundColor: `${colors.terracotta}18`, borderColor: `${colors.terracotta}55` }]}>
               <Feather name="zap" size={14} color={colors.terracotta} />
               <Text style={[styles.finishedBadgeText, { color: colors.terracotta }]}>
-                {profile.streakCurrent}-DAY READING STREAK
+                {t('summary.dayReadingStreak', { count: profile.streakCurrent })}
               </Text>
             </View>
           )}
@@ -265,14 +267,14 @@ export default function SessionSummaryScreen() {
             <Text style={[styles.statVal, { color: colors.foreground }]}>
               {minutesRead > 0 ? `${minutesRead}m` : `${secondsRead}s`}
             </Text>
-            <Text style={[styles.statLblMono, { color: colors.mutedForeground }]}>TIME</Text>
+            <Text style={[styles.statLblMono, { color: colors.mutedForeground }]}>{t('summary.timeUpper')}</Text>
           </View>
 
           {!wasSkipped && (
             <View style={[styles.feltStatCard, { backgroundColor: colors.card, borderColor: `${colors.slateDeep}55`, shadowColor: colors.shadow }]}>
               <Feather name="bar-chart-2" size={18} color={colors.slateDeep} />
               <Text style={[styles.statVal, { color: colors.foreground }]}>{comprScore}%</Text>
-              <Text style={[styles.statLblMono, { color: colors.mutedForeground }]}>COMPR.</Text>
+              <Text style={[styles.statLblMono, { color: colors.mutedForeground }]}>{t('summary.comprUpper')}</Text>
             </View>
           )}
 
@@ -300,7 +302,7 @@ export default function SessionSummaryScreen() {
             ]}
           >
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-              Skills Checked
+              {t('summary.skillsChecked')}
             </Text>
             <View style={styles.breakdownList}>
               {parsedBreakdown.map((item, idx) => (
@@ -328,7 +330,11 @@ export default function SessionSummaryScreen() {
                       { color: item.passed ? colors.sageDeep : colors.honeyDeep },
                     ]}
                   >
-                    {item.isReflection ? 'Reflected' : item.passed ? 'Nailed it' : 'Queued for review'}
+                    {item.isReflection
+                      ? t('summary.reflected')
+                      : item.passed
+                        ? t('summary.nailedIt')
+                        : t('summary.queuedForReview')}
                   </Text>
                 </View>
               ))}
@@ -346,7 +352,7 @@ export default function SessionSummaryScreen() {
             ]}
           >
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-              New Badge{newBadges.length > 1 ? 's' : ''}!
+              {newBadges.length > 1 ? t('summary.newBadges') : t('summary.newBadge')}
             </Text>
             <View style={styles.badgesRow}>
               {newBadges.map(k => (
@@ -370,7 +376,7 @@ export default function SessionSummaryScreen() {
               style={[styles.primaryBtn, { backgroundColor: colors.honey }]}
               activeOpacity={0.85}
             >
-              <Text style={styles.primaryBtnText}>Continue Reading</Text>
+              <Text style={styles.primaryBtnText}>{t('summary.continueReading')}</Text>
               <Feather name="arrow-right" size={18} color="#1F1C18" />
             </TouchableOpacity>
           )}
@@ -388,7 +394,7 @@ export default function SessionSummaryScreen() {
           >
             <OwlMascot size={17} />
             <Text style={[styles.secondaryBtnText, { color: colors.primary }]}>
-              Discuss With Coach
+              {t('summary.discussWithCoach')}
             </Text>
           </TouchableOpacity>
 
@@ -400,7 +406,7 @@ export default function SessionSummaryScreen() {
           >
             <Feather name="home" size={17} color={colors.foreground} />
             <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>
-              Back to Home
+              {t('summary.backToHome')}
             </Text>
           </TouchableOpacity>
         </View>

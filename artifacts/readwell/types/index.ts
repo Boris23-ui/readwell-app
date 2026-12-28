@@ -31,6 +31,7 @@ export interface UserProfile {
   totalMinutesRead: number;
   totalBooksFinished: number;
   email?: string;
+  preferredLanguage?: string;
   createdAt: string;
 }
 
@@ -62,6 +63,7 @@ export const UserProfileSchema = z.object({
   onboardingComplete: z.boolean(),
   totalMinutesRead: z.number(),
   totalBooksFinished: z.number(),
+  preferredLanguage: z.string().optional(),
   createdAt: z.string(),
 }).passthrough();
 

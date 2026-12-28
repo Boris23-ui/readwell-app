@@ -21,10 +21,19 @@ import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { useFamily } from '@/context/FamilyContext';
 import { useThemeMode, type ThemePreference } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { LanguagePickerModal } from '@/components/LanguageSelector';
 import { LivePresenceDot } from '@/components/LiveReadingBadge';
 import { TokenPurchaseModal } from '@/components/TokenPurchaseModal';
 import { CulturalThemeModal } from '@/components/CulturalThemeModal';
 import { CulturalWorldStrip } from '@/components/CulturalWorldStrip';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
+import { APP_ART } from '@/constants/appArt';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 import { confirmAction, showAlert, showToast } from '@/utils/alert';
 import { exportReaderNotes } from '@/utils/exportNotes';
 import {
@@ -74,6 +83,7 @@ export default function ProfileScreen() {
   } = useFamily();
   const [showTokenModal, setShowTokenModal] = useState(false);
   const [showThemeModal, setShowThemeModal] = useState(false);
+  const [showLanguageModal, setShowLanguageModal] = useState(false);
   const [showAddKidForm, setShowAddKidForm] = useState(false);
   const [newKidName, setNewKidName] = useState('');
   const [isAddingKid, setIsAddingKid] = useState(false);
@@ -81,7 +91,25 @@ export default function ProfileScreen() {
   const [setupParentName, setSetupParentName] = useState(profile?.name || '');
   const [setupKidName, setSetupKidName] = useState('');
   const [isSettingUpParent, setIsSettingUpParent] = useState(false);
-  const { themePreference, setThemePreference, culturalTheme } = useThemeMode();
+  const { themePreference, setThemePreference, culturalTheme, isDark } = useThemeMode();
+  const { language, languageMeta, isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
+  const roleCardShape = {
+    borderRadius: colors.radius,
+    borderWidth: colors.roleStyle.borderWidth,
+  };
+  const roleMedallionArt =
+    effectiveRole === 'parent'
+      ? APP_ART.parentHub
+      : effectiveRole === 'kid'
+        ? APP_ART.kidExplorer
+        : APP_ART.individualFocus;
+  const roleLevelTitle =
+    effectiveRole === 'parent'
+      ? 'FAMILY GUARDIAN'
+      : effectiveRole === 'kid'
+        ? 'YOUNG EXPLORER'
+        : 'ATELIER READER';
   const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [showIdentityEditor, setShowIdentityEditor] = useState(false);
@@ -285,26 +313,65 @@ export default function ProfileScreen() {
   const levelProgress = xpProgress.percent;
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{
-        paddingTop: topPad,
-        paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
-        width: '100%',
-        maxWidth: maxContentWidth,
-        alignSelf: 'center',
-      }}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientArtBackdrop
+        source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+        opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'hero')}
+        height={460}
+      />
+      <ScrollView
+        style={[styles.container, { backgroundColor: 'transparent' }]}
+        contentContainerStyle={{
+          paddingTop: topPad,
+          paddingBottom: Math.max(botPad, tabBar.clearance) + 24,
+          width: '100%',
+          maxWidth: maxContentWidth,
+          alignSelf: 'center',
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+      <View style={styles.roleBarWrap}>
+        <EditorialRoleBar
+          sectionLabel={
+            effectiveRole === 'parent'
+              ? 'GUARDIAN FOLIO'
+              : effectiveRole === 'kid'
+                ? 'EXPLORER BADGE'
+                : 'READER FOLIO'
+          }
+          onOpenThemeModal={() => setShowThemeModal(true)}
+          themePickerTestID="profile-header-theme-btn"
+        />
+      </View>
+
       {/* Profile hero */}
       <Animated.View entering={ZoomIn.springify()} layout={Layout.springify()} style={styles.hero}>
-        <View style={[styles.avatar, { backgroundColor: colors.terracotta }]}>
-          <Text style={styles.avatarInitials}>{initials}</Text>
+        <View style={styles.avatarWrap}>
+          <View style={[styles.avatar, { backgroundColor: colors.roleStyle.roleAccent }]}>
+            <Text style={styles.avatarInitials}>{initials}</Text>
+          </View>
+          <View
+            style={[
+              styles.avatarMedallion,
+              { borderColor: colors.border },
+            ]}
+          >
+            <Image
+              source={roleMedallionArt}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+            />
+          </View>
         </View>
         <Text style={[styles.profileName, { color: colors.foreground }]}>{profileName}</Text>
         <View style={[styles.levelBadge, { backgroundColor: `${colors.honeyDeep}18`, borderColor: `${colors.honeyDeep}66` }]}>
-          <Text style={[styles.levelText, { color: colors.honeyDeep }]}>LV {profile?.level ?? 1} · READER</Text>
+          <Text style={[styles.levelText, { color: colors.honeyDeep }]}>
+            LV {profile?.level ?? 1} · {roleLevelTitle}
+          </Text>
         </View>
+        <Text style={[styles.themeCaption, { color: colors.mutedForeground }]}>
+          {culturalTheme.title} · {culturalTheme.nativeLabel}
+        </Text>
       </Animated.View>
 
       {/* XP bar — felt card style */}
@@ -314,11 +381,12 @@ export default function ProfileScreen() {
         style={[
           styles.section,
           styles.feltCard,
+          roleCardShape,
           { backgroundColor: colors.card, borderColor: `${colors.slateDeep}55`, shadowColor: colors.shadow },
         ]}
       >
         <View style={styles.xpHeader}>
-          <Text style={[styles.xpLabel, { color: colors.foreground }]}>XP Progress</Text>
+          <Text style={[styles.xpLabel, { color: colors.foreground }]}>{t('profile.xpProgress')}</Text>
           <Text style={[styles.xpValue, { color: colors.slateDeep }]}>
             {xpProgress.current} / {xpProgress.required}
           </Text>
@@ -327,7 +395,10 @@ export default function ProfileScreen() {
           <View style={[styles.xpFill, { width: `${levelProgress * 100}%` as any, backgroundColor: colors.slateDeep }]} />
         </View>
         <Text style={[styles.xpSub, { color: colors.mutedForeground }]}>
-          {xpProgress.required - xpProgress.current} XP until Level {(profile?.level ?? 1) + 1}
+          {t('profile.xpUntilLevel', {
+            xp: xpProgress.required - xpProgress.current,
+            level: (profile?.level ?? 1) + 1,
+          })}
         </Text>
       </Animated.View>
 
@@ -338,23 +409,24 @@ export default function ProfileScreen() {
         style={[
           styles.section,
           styles.feltCard,
+          roleCardShape,
           styles.statsGrid,
           { backgroundColor: colors.card, borderColor: `${colors.terracotta}55`, shadowColor: colors.shadow },
         ]}
       >
         <View style={styles.statItem}>
           <Text style={[styles.statNum, { color: colors.terracotta }]}>{profile?.totalMinutesRead ?? 0}</Text>
-          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>MIN READ</Text>
+          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>{t('profile.minReadUpper')}</Text>
         </View>
         <View style={[styles.vDivider, { backgroundColor: colors.border }]} />
         <View style={styles.statItem}>
           <Text style={[styles.statNum, { color: colors.terracotta }]}>{profile?.streakCurrent ?? 0}</Text>
-          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>STREAK</Text>
+          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>{t('profile.streakUpper')}</Text>
         </View>
         <View style={[styles.vDivider, { backgroundColor: colors.border }]} />
         <View style={styles.statItem}>
           <Text style={[styles.statNum, { color: colors.sageDeep }]}>{profile?.totalBooksFinished ?? 0}</Text>
-          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>FINISHED</Text>
+          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>{t('profile.finishedUpper')}</Text>
         </View>
 
       </Animated.View>
@@ -367,6 +439,7 @@ export default function ProfileScreen() {
         style={[
           styles.section,
           styles.feltCard,
+          roleCardShape,
           {
             backgroundColor: colors.card,
             borderColor: isPro ? `${colors.honeyDeep}88` : `${colors.honey}66`,
@@ -396,17 +469,24 @@ export default function ProfileScreen() {
             >
               {isPro
                 ? entitlement.cancelAtPeriodEnd
-                  ? 'CANCELING'
-                  : 'ACTIVE'
-                : 'FREE TIER'}
+                  ? t('profile.cancelingUpper')
+                  : t('profile.activeUpper')
+                : t('profile.freeTierUpper')}
             </Text>
           </View>
         </View>
 
-        <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
+        <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }, dirStyle]}>
           {isPro
-            ? 'Unlimited quizzes, Coach chats, SM-2 flashcards, audio listen mode, and exports unlocked.'
-            : `Today: ${quizQuota.used}/${quizQuota.limit} quizzes · ${coachQuota.used}/${coachQuota.limit} Coach · ${extractQuota.used}/${extractQuota.limit} URL/OCR`}
+            ? t('profile.proSummary')
+            : t('profile.freeUsageToday', {
+                quizzes: quizQuota.used,
+                quizLimit: quizQuota.limit ?? '∞',
+                coach: coachQuota.used,
+                coachLimit: coachQuota.limit ?? '∞',
+                extracts: extractQuota.used,
+                extractLimit: extractQuota.limit ?? '∞',
+              })}
         </Text>
 
         <TouchableOpacity
@@ -424,7 +504,7 @@ export default function ProfileScreen() {
               { color: isPro ? colors.foreground : '#1F1C18' },
             ]}
           >
-            {isPro ? 'Manage Subscription' : 'Upgrade to Lire Pro'}
+            {isPro ? t('profile.manageSubscription') : t('profile.upgradeToPro')}
           </Text>
           <Feather
             name="arrow-right"
@@ -442,6 +522,7 @@ export default function ProfileScreen() {
         style={[
           styles.section,
           styles.feltCard,
+          roleCardShape,
           {
             backgroundColor: colors.card,
             borderColor:
@@ -458,19 +539,19 @@ export default function ProfileScreen() {
         <View style={styles.xpHeader}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Feather name="users" size={17} color={colors.sageDeep} />
-            <Text style={[styles.xpLabel, { color: colors.foreground }]}>Family Hub</Text>
+            <Text style={[styles.xpLabel, { color: colors.foreground }]}>{t('profile.familyHub')}</Text>
           </View>
           {effectiveRole === 'parent' && (
             <View style={[styles.planBadge, { backgroundColor: `${colors.sage}28` }]}>
               <Text style={[styles.planBadgeText, { color: colors.sageDeep }]}>
-                {family?.tokenBalance ?? 0} TOKENS
+                {t('profile.tokensUpper', { tokens: family?.tokenBalance ?? 0 })}
               </Text>
             </View>
           )}
           {effectiveRole === 'kid' && (
             <View style={[styles.planBadge, { backgroundColor: `${colors.honey}33` }]}>
               <Text style={[styles.planBadgeText, { color: colors.honeyDeep }]}>
-                KID MODE
+                {t('profile.kidModeUpper')}
               </Text>
             </View>
           )}
@@ -480,7 +561,7 @@ export default function ProfileScreen() {
           <View style={{ gap: 10 }}>
             {kids.length === 0 ? (
               <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
-                No children added yet. Add a reader below to share books and tokens.
+                {t('profile.noChildrenYet')}
               </Text>
             ) : (
               kids.map((kid) => {
@@ -546,7 +627,7 @@ export default function ProfileScreen() {
                     >
                       <Feather name="share-2" size={12} color={colors.foreground} />
                       <Text style={[styles.familyRowBtnText, { color: colors.foreground }]}>
-                        Invite
+                        {t('home.inviteBtn')}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -559,7 +640,7 @@ export default function ProfileScreen() {
                       activeOpacity={0.8}
                     >
                       <Text style={[styles.familyRowBtnText, { color: '#1F1C18' }]}>
-                        Preview
+                        {t('home.previewBtn')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -603,7 +684,7 @@ export default function ProfileScreen() {
               >
                 <Feather name={showAddKidForm ? 'x' : 'plus'} size={14} color={colors.foreground} />
                 <Text style={[styles.familyFooterBtnText, { color: colors.foreground }]}>
-                  {showAddKidForm ? 'Cancel' : 'Add Kid'}
+                  {showAddKidForm ? t('common.cancel') : t('profile.addKid')}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -617,7 +698,7 @@ export default function ProfileScreen() {
               >
                 <Feather name="disc" size={14} color="#1F1C18" />
                 <Text style={[styles.familyFooterBtnText, { color: '#1F1C18' }]}>
-                  Buy Tokens
+                  {t('profile.buyTokens')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -716,7 +797,7 @@ export default function ProfileScreen() {
 
       {/* Settings */}
       <Animated.View entering={FadeInUp.delay(300).springify()} layout={Layout.springify()} style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Settings</Text>
+        <Text style={[styles.sectionTitle, { color: colors.foreground }, dirStyle]}>{t('profile.settingsTitle')}</Text>
       </Animated.View>
 
       <Animated.View
@@ -725,6 +806,7 @@ export default function ProfileScreen() {
         style={[
           styles.section,
           styles.feltCard,
+          roleCardShape,
           styles.settingsCard,
           { backgroundColor: colors.card, borderColor: `${colors.honey}55`, shadowColor: colors.shadow },
         ]}
@@ -740,9 +822,11 @@ export default function ProfileScreen() {
             <Feather name="edit-2" size={18} color={colors.primary} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Name & Reading Interests</Text>
-            <Text style={[styles.settingValue, { color: colors.mutedForeground }]} numberOfLines={1}>
-              {userInterests.length > 0 ? userInterests.join(', ') : 'Pick topics to personalize recommendations'}
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.nameAndInterests')}</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }, dirStyle]} numberOfLines={1}>
+              {userInterests.length > 0
+                ? userInterests.map((i) => t(`onboarding.interest.${i}` as any)).join(', ')
+                : t('profile.pickTopicsSub')}
             </Text>
           </View>
           <Feather name={showIdentityEditor ? 'chevron-up' : 'chevron-right'} size={16} color={colors.mutedForeground} />
@@ -752,13 +836,13 @@ export default function ProfileScreen() {
           <View style={styles.identityEditorWrap}>
             <View style={[styles.separator, { backgroundColor: colors.border }]} />
             <View style={styles.identityEditorInner}>
-              <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground }]}>DISPLAY NAME</Text>
+              <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground }]}>{t('profile.displayNameUpper')}</Text>
               <View style={styles.nameRow}>
                 <TextInput
                   testID="profile-name-input"
                   value={draftName}
                   onChangeText={setDraftName}
-                  placeholder="Your name"
+                  placeholder={t('onboarding.yourNamePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   onSubmitEditing={handleSaveName}
                   style={[
@@ -772,12 +856,12 @@ export default function ProfileScreen() {
                   style={[styles.nameSaveBtn, { backgroundColor: colors.primary }]}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.nameSaveBtnText}>Save</Text>
+                  <Text style={styles.nameSaveBtnText}>{t('common.save')}</Text>
                 </TouchableOpacity>
               </View>
 
               <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground, marginTop: 8 }]}>
-                READING INTERESTS
+                {t('profile.readingInterestsUpper')}
               </Text>
               <View style={styles.interestsWrap}>
                 {INTEREST_OPTIONS.map((interest) => {
@@ -802,7 +886,7 @@ export default function ProfileScreen() {
                           { color: selected ? colors.primary : colors.foreground },
                         ]}
                       >
-                        {interest}
+                        {t(`onboarding.interest.${interest}` as any)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -824,9 +908,9 @@ export default function ProfileScreen() {
             <Feather name="target" size={18} color={colors.terracotta} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Daily Goal</Text>
-            <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
-              {profile?.dailyGoalMinutes ?? 20} minutes/day
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.dailyGoal')}</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }, dirStyle]}>
+              {t('profile.minutesPerDay', { minutes: profile?.dailyGoalMinutes ?? 20 })}
             </Text>
           </View>
           <Feather name={showGoalPicker ? 'chevron-up' : 'chevron-right'} size={16} color={colors.mutedForeground} />
@@ -872,9 +956,13 @@ export default function ProfileScreen() {
             <Feather name="book-open" size={18} color={colors.sageDeep} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Reading Level</Text>
-            <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
-              {profile.readingLevel ? (profile.readingLevel.charAt(0).toUpperCase() + profile.readingLevel.slice(1)) : 'Intermediate'}
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.readingLevel')}</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }, dirStyle]}>
+              {profile.readingLevel === 'beginner'
+                ? t('onboarding.levelBeginner')
+                : profile.readingLevel === 'advanced'
+                  ? t('onboarding.levelAdvanced')
+                  : t('onboarding.levelIntermediate')}
             </Text>
           </View>
           <Feather name={showLevelPicker ? 'chevron-up' : 'chevron-right'} size={16} color={colors.mutedForeground} />
@@ -899,8 +987,12 @@ export default function ProfileScreen() {
                     },
                   ]}
                 >
-                  <Text style={[styles.goalOptionText, { color: profile.readingLevel === lvl ? colors.sageDeep : colors.foreground, textTransform: 'capitalize' }]}>
-                    {lvl}
+                  <Text style={[styles.goalOptionText, { color: profile.readingLevel === lvl ? colors.sageDeep : colors.foreground }]}>
+                    {lvl === 'beginner'
+                      ? t('onboarding.levelBeginner')
+                      : lvl === 'advanced'
+                        ? t('onboarding.levelAdvanced')
+                        : t('onboarding.levelIntermediate')}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -909,6 +1001,34 @@ export default function ProfileScreen() {
         )}
 
 
+
+        <View style={[styles.separator, { backgroundColor: colors.border }]} />
+
+        {/* App Language */}
+        <TouchableOpacity
+          testID="profile-language-btn"
+          style={styles.settingRow}
+          onPress={() => setShowLanguageModal(true)}
+          activeOpacity={0.75}
+        >
+          <View style={[styles.settingIcon, { backgroundColor: `${colors.primary}15` }]}>
+            <Feather name="globe" size={18} color={colors.primary} />
+          </View>
+          <View style={styles.settingLabel}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>
+              {t('lang.appLanguage')}
+            </Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }, dirStyle]} numberOfLines={1}>
+              {languageMeta.nativeLabel}
+              {language !== 'en' ? ` (${languageMeta.englishName})` : ''} · {t('profile.appLanguageDesc')}
+            </Text>
+          </View>
+          <View style={{ backgroundColor: `${colors.primary}18`, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 }}>
+            <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }}>
+              {t('common.change')}
+            </Text>
+          </View>
+        </TouchableOpacity>
 
         <View style={[styles.separator, { backgroundColor: colors.border }]} />
 
@@ -923,8 +1043,8 @@ export default function ProfileScreen() {
             <Image source={culturalTheme.heroArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>
-              Cultural World & Hero
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>
+              {t('profile.culturalWorldHero')}
             </Text>
             <Text style={[styles.settingValue, { color: colors.mutedForeground }]} numberOfLines={1}>
               {culturalTheme.title} ({culturalTheme.nativeLabel}) · {culturalTheme.heroTitle}
@@ -932,7 +1052,7 @@ export default function ProfileScreen() {
           </View>
           <View style={{ backgroundColor: `${colors.primary}18`, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 }}>
             <Text style={{ color: colors.primary, fontSize: 11, fontFamily: 'Inter_700Bold' }}>
-              All 10
+              {t('common.all10')}
             </Text>
           </View>
         </TouchableOpacity>
@@ -948,15 +1068,21 @@ export default function ProfileScreen() {
             <Feather name="sun" size={18} color={colors.slateDeep} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Appearance</Text>
-            <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
-              Choose app light or dark theme
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.appearance')}</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }, dirStyle]}>
+              {t('profile.appearanceSub')}
             </Text>
           </View>
         </View>
         <View style={styles.themePillsRow}>
           {(['system', 'light', 'dark'] as ThemePreference[]).map((mode) => {
             const active = themePreference === mode;
+            const modeLabel =
+              mode === 'system'
+                ? t('profile.modeSystem')
+                : mode === 'light'
+                  ? t('profile.modeLight')
+                  : t('profile.modeDark');
             return (
               <TouchableOpacity
                 key={mode}
@@ -974,10 +1100,10 @@ export default function ProfileScreen() {
                 <Text
                   style={[
                     styles.themePillText,
-                    { color: active ? '#FFFDF8' : colors.foreground, textTransform: 'capitalize' },
+                    { color: active ? '#FFFDF8' : colors.foreground },
                   ]}
                 >
-                  {mode}
+                  {modeLabel}
                 </Text>
               </TouchableOpacity>
             );
@@ -1249,11 +1375,11 @@ export default function ProfileScreen() {
             <Feather name="download" size={18} color={colors.terracotta} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Export Notes & Flashcards</Text>
-            <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.exportNotesTitle')}</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }, dirStyle]}>
               {hasFeature('notesExport')
-                ? 'Download highlights, bookmarks & SM-2 cards'
-                : 'Lire Pro feature'}
+                ? t('profile.exportReadySub')
+                : t('profile.exportProSub')}
             </Text>
           </View>
         </View>
@@ -1284,7 +1410,7 @@ export default function ProfileScreen() {
             <Feather name="award" size={18} color={colors.honeyDeep} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>Badges Earned</Text>
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.badgesEarned')}</Text>
             <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
               {profile.badges.length} / 8
             </Text>
@@ -1329,17 +1455,17 @@ export default function ProfileScreen() {
             />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>
               {user?.provider === 'google'
-                ? 'Google Account'
+                ? t('profile.googleAccount')
                 : user?.provider === 'apple'
-                ? 'Apple Account'
+                ? t('profile.appleAccount')
                 : isGuest
-                ? 'Guest Session'
-                : 'Email Account'}
+                ? t('profile.guestSession')
+                : t('profile.emailAccount')}
             </Text>
             <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
-              {user?.email || (isGuest ? 'Offline local profile' : 'Connected')}
+              {user?.email || (isGuest ? t('profile.offlineLocalProfile') : t('profile.connected'))}
             </Text>
           </View>
         </View>
@@ -1352,10 +1478,10 @@ export default function ProfileScreen() {
           style={styles.settingRow}
           onPress={async () => {
             const confirmed = await confirmAction({
-              title: 'Sign Out',
-              message: 'Are you sure you want to sign out of Lire?',
-              confirmText: 'Sign Out',
-              cancelText: 'Cancel',
+              title: t('profile.signOut'),
+              message: t('profile.signOutConfirmMsg'),
+              confirmText: t('profile.signOut'),
+              cancelText: t('common.cancel'),
               destructive: true,
             });
             if (confirmed) {
@@ -1368,9 +1494,9 @@ export default function ProfileScreen() {
             <Feather name="log-out" size={18} color={colors.destructive} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.destructive }]}>Sign Out</Text>
-            <Text style={[styles.settingValue, { color: colors.mutedForeground }]}>
-              Switch account or return to login
+            <Text style={[styles.settingTitle, { color: colors.destructive }, dirStyle]}>{t('profile.signOut')}</Text>
+            <Text style={[styles.settingValue, { color: colors.mutedForeground }, dirStyle]}>
+              {t('profile.signOutSub')}
             </Text>
           </View>
           <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
@@ -1379,14 +1505,15 @@ export default function ProfileScreen() {
 
       {/* Member since */}
       <Animated.View entering={FadeInUp.delay(400).springify()} layout={Layout.springify()} style={styles.footerSection}>
-        <Text style={[styles.memberText, { color: colors.mutedForeground }]}>
-          Member since{' '}
-          {(() => {
-            const d = new Date(profile.createdAt);
-            return Number.isNaN(d.getTime())
-              ? 'today'
-              : d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-          })()}
+        <Text style={[styles.memberText, { color: colors.mutedForeground }, dirStyle]}>
+          {t('profile.memberSince', {
+            date: (() => {
+              const d = new Date(profile.createdAt);
+              return Number.isNaN(d.getTime())
+                ? t('profile.today')
+                : d.toLocaleDateString(languageMeta.locale, { month: 'long', year: 'numeric' });
+            })(),
+          })}
         </Text>
       </Animated.View>
 
@@ -1399,18 +1526,42 @@ export default function ProfileScreen() {
         visible={showThemeModal}
         onClose={() => setShowThemeModal(false)}
       />
-    </ScrollView>
+
+      <LanguagePickerModal
+        visible={showLanguageModal}
+        onClose={() => setShowLanguageModal(false)}
+        syncTheme={false}
+        onSelectLanguage={(code) => {
+          updateProfile({ preferredLanguage: code });
+        }}
+      />
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  roleBarWrap: { paddingHorizontal: 20, marginBottom: 12 },
   hero: { alignItems: 'center', paddingHorizontal: 20, paddingBottom: 24, gap: 10 },
+  avatarWrap: { position: 'relative' },
   avatar: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
+  avatarMedallion: {
+    position: 'absolute',
+    right: -4,
+    bottom: -2,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFFDF8',
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
   avatarInitials: { fontSize: 30, fontFamily: 'Newsreader_700Bold', color: '#FFFDF8' },
   profileName: { fontSize: 22, fontFamily: 'Newsreader_700Bold' },
   levelBadge: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, borderWidth: 1.5 },
   levelText: { fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1 },
+  themeCaption: { fontSize: 12, fontFamily: 'Inter_500Medium' },
   section: { marginHorizontal: 20, marginBottom: 16 },
   feltCard: {
     borderRadius: 22,

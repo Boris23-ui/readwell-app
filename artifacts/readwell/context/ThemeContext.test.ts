@@ -36,6 +36,8 @@ import {
   DEFAULT_CULTURAL_THEME_ID,
   buildRolePalette,
   resolveCulturalThemeId,
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
 } from '@/constants/culturalThemes';
 
 describe('ThemeContext helpers', () => {
@@ -88,5 +90,18 @@ describe('ThemeContext helpers', () => {
       expect(kid.roleStyle.borderWidth).toBeGreaterThan(parent.roleStyle.borderWidth);
       expect(parent.roleStyle.borderWidth).toBeGreaterThan(individual.roleStyle.borderWidth);
     }
+  });
+
+  it('resolves role-specific backdrop art and surface opacities', () => {
+    const arabian = CULTURAL_THEMES.arabian;
+    expect(resolveRoleBackdropArt('parent', arabian)).toBe(arabian.parentBannerArt);
+    expect(resolveRoleBackdropArt('kid', arabian)).toBe(arabian.heroArt);
+    expect(resolveRoleBackdropArt('individual', arabian)).toBe(12);
+
+    expect(resolveRoleBackdropOpacity('parent', false, 'hero')).toBeUndefined();
+    expect(resolveRoleBackdropOpacity('individual', false, 'hero')).toBe(0.10);
+    expect(resolveRoleBackdropOpacity('parent', false, 'utility')).toBe(0.10);
+    expect(resolveRoleBackdropOpacity('individual', false, 'utility')).toBe(0.08);
+    expect(resolveRoleBackdropOpacity('individual', true, 'utility')).toBe(0.12);
   });
 });

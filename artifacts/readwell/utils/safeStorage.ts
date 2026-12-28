@@ -356,6 +356,10 @@ export function sanitizeProfile(raw: unknown, defaultProfile: UserProfile): User
     familyId: typeof p.familyId === 'string' && p.familyId.trim() ? p.familyId.trim() : defaultProfile.familyId,
     kidId: typeof p.kidId === 'string' && p.kidId.trim() ? p.kidId.trim() : defaultProfile.kidId,
     parentName: typeof p.parentName === 'string' && p.parentName.trim() ? p.parentName.trim() : defaultProfile.parentName,
+    preferredLanguage:
+      typeof p.preferredLanguage === 'string' && p.preferredLanguage.trim()
+        ? p.preferredLanguage.trim()
+        : defaultProfile.preferredLanguage,
     createdAt: typeof p.createdAt === 'string' ? p.createdAt : defaultProfile.createdAt,
   };
 }

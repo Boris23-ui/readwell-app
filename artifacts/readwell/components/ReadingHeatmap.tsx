@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { buildReadingHeatmap } from '@/utils/heatmap';
 import type { DailyActivity } from '@/types';
 
@@ -11,6 +12,7 @@ interface Props {
 
 export function ReadingHeatmap({ activities, goalMinutes }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { days, activeDays, goalMetDays } = useMemo(
     () => buildReadingHeatmap(activities, goalMinutes, 28),
     [activities, goalMinutes],
@@ -37,9 +39,11 @@ export function ReadingHeatmap({ activities, goalMinutes }: Props) {
   return (
     <View testID="stats-reading-heatmap" style={styles.wrap}>
       <View style={styles.headerRow}>
-        <Text style={[styles.title, { color: colors.foreground }]}>28-Day Consistency</Text>
+        <Text style={[styles.title, { color: colors.foreground }]}>
+          {t('stats.consistency28Day')}
+        </Text>
         <Text style={[styles.meta, { color: colors.mutedForeground }]}>
-          {activeDays}/28 active · {goalMetDays} goals met
+          {t('stats.consistencyMeta', { active: activeDays, goals: goalMetDays })}
         </Text>
       </View>
 
@@ -65,14 +69,14 @@ export function ReadingHeatmap({ activities, goalMinutes }: Props) {
       </View>
 
       <View style={styles.legendRow}>
-        <Text style={[styles.legendLabel, { color: colors.mutedForeground }]}>Less</Text>
+        <Text style={[styles.legendLabel, { color: colors.mutedForeground }]}>{t('stats.less')}</Text>
         {([0, 1, 2, 3] as const).map((level) => (
           <View
             key={level}
             style={[styles.legendSwatch, { backgroundColor: tileColor(level) }]}
           />
         ))}
-        <Text style={[styles.legendLabel, { color: colors.mutedForeground }]}>Goal met</Text>
+        <Text style={[styles.legendLabel, { color: colors.mutedForeground }]}>{t('stats.goalMetLegend')}</Text>
       </View>
     </View>
   );

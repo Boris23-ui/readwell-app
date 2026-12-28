@@ -697,7 +697,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
   // Avoid flashing the empty state while initial family snapshot is loading
   if (isParent && kids.length === 0 && isLoading) {
     return (
-      <View style={[styles.emptyStateWrap, { backgroundColor: colors.background }]}>
+      <View style={[styles.emptyStateWrap, { backgroundColor: 'transparent' }]}>
         <ActivityIndicator size="large" color={colors.terracotta} />
       </View>
     );
@@ -706,7 +706,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
   // Parent empty state when no kids exist yet
   if (isParent && kids.length === 0) {
     return (
-      <View style={[styles.emptyStateWrap, { backgroundColor: colors.background }]}>
+      <View style={[styles.emptyStateWrap, { backgroundColor: 'transparent' }]}>
         <View style={[styles.emptyIconCircle, { backgroundColor: colors.cardFelt, borderColor: colors.border }]}>
           <Feather name="users" size={28} color={colors.terracotta} />
         </View>
@@ -749,7 +749,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[styles.container, { backgroundColor: 'transparent' }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
@@ -757,7 +757,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
       <View
         style={[
           styles.header,
-          { backgroundColor: colors.card, borderBottomColor: colors.border },
+          { backgroundColor: `${colors.card}DF`, borderBottomColor: colors.border },
         ]}
       >
         {isParent ? (

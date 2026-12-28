@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { APP_ART } from '@/constants/appArt';
 
 export interface KidHeroAdventureBannerProps {
@@ -26,6 +27,7 @@ export function KidHeroAdventureBanner({
 }: KidHeroAdventureBannerProps) {
   const colors = useColors();
   const { culturalTheme } = useThemeMode();
+  const { t } = useLanguage();
 
   return (
     <View style={[styles.container, { paddingHorizontal: horizontalPadding }]}>
@@ -60,7 +62,7 @@ export function KidHeroAdventureBanner({
           >
             <Feather name="grid" size={12} color={colors.primary} />
             <Text style={[styles.allWorldsText, { color: colors.foreground }]}>
-              10 Worlds
+              {t('home.tenWorlds')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -111,7 +113,7 @@ export function KidHeroAdventureBanner({
                 style={[styles.addBtn, { backgroundColor: colors.primary }]}
               >
                 <Feather name="plus" size={14} color="#FFFFFF" />
-                <Text style={styles.addBtnText}>Book</Text>
+                <Text style={styles.addBtnText}>{t('home.addBookShort')}</Text>
               </TouchableOpacity>
             </View>
           </View>

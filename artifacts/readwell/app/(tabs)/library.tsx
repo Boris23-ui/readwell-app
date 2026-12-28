@@ -15,9 +15,17 @@ import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
 import { BookCard } from '@/components/BookCard';
 import { EmptyState } from '@/components/EmptyState';
 import { ShareBookModal } from '@/components/ShareBookModal';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 import { Book } from '@/types';
 import {
   createStarterBook,
@@ -37,6 +45,9 @@ export default function LibraryScreen() {
   const { isTablet, horizontalPadding, tabBar } = useResponsive();
   const { books, profile, addBook, deleteBook } = useApp();
   const { effectiveRole, activeKidId, sharedBooks } = useFamily();
+  const { isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
+  const { isDark, culturalTheme } = useThemeMode();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ShelfFilter>('all');
   const [sortMode, setSortMode] = useState<LibrarySortMode>('recent');
@@ -58,10 +69,10 @@ export default function LibraryScreen() {
   const handleDelete = async (book: Book) => {
     const bookTitle = book?.title || 'Untitled';
     const confirmed = await confirmAction({
-      title: 'Remove Book',
-      message: `Remove "${bookTitle}" from your library?`,
-      confirmText: 'Remove',
-      cancelText: 'Cancel',
+      title: t('library.removeBookTitle'),
+      message: t('library.removeBookConfirm', { title: bookTitle }),
+      confirmText: t('common.remove'),
+      cancelText: t('common.cancel'),
       destructive: true,
     });
     if (!confirmed) return;
@@ -87,44 +98,81 @@ export default function LibraryScreen() {
   const inProgressCount = books.filter((b) => b.status === 'in_progress').length;
   const finishedCount = books.filter((b) => b.status === 'finished').length;
 
+  const libraryTitle =
+    effectiveRole === 'parent'
+      ? t('library.booksAndReadings')
+      : effectiveRole === 'kid'
+        ? t('tabs.books')
+        : t('library.booksAndReadings');
+  const librarySubtitle =
+    effectiveRole === 'parent'
+      ? 'Curate readings and share books with your young readers.'
+      : effectiveRole === 'kid'
+        ? `${culturalTheme.heroTitle} · Pick a quest book to earn stars!`
+        : culturalTheme.artTradition;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: topPad, paddingHorizontal: horizontalPadding }]}>
-        <View style={{ gap: 2 }}>
-          <View style={[styles.eyebrowPill, { backgroundColor: `${colors.sage}22` }]}>
-            <Text style={[styles.eyebrowPillText, { color: colors.sageDeep }]}>
-              MY LIBRARY
+      <AmbientArtBackdrop
+        source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+        opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'hero')}
+        height={420}
+      />
+      <View style={[styles.headerWrap, { paddingTop: topPad, paddingHorizontal: horizontalPadding }]}>
+        <EditorialRoleBar
+          sectionLabel={
+            effectiveRole === 'parent'
+              ? 'FAMILY SHELF'
+              : effectiveRole === 'kid'
+                ? 'QUEST SHELF'
+                : 'MY LIBRARY'
+          }
+          themePickerTestID="library-theme-picker-btn"
+        />
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Animated.Text entering={FadeInDown.springify()} style={[styles.title, { color: colors.foreground }, dirStyle]}>
+              {libraryTitle}
+            </Animated.Text>
+            <Text style={[styles.headerSubtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {librarySubtitle}
             </Text>
           </View>
-          <Animated.Text entering={FadeInDown.springify()} style={[styles.title, { color: colors.foreground }]}>
-            Books & Readings
-          </Animated.Text>
+          <Animated.View entering={FadeInDown.delay(100).springify()}>
+            <TouchableOpacity
+              testID="library-import-btn"
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push('/import');
+              }}
+              style={[styles.importPill, { borderColor: `${colors.terracotta}66`, backgroundColor: `${colors.card}E6` }]}
+              activeOpacity={0.8}
+            >
+              <Feather name="plus" size={14} color={colors.terracotta} />
+              <Text style={[styles.importPillText, { color: colors.terracotta }]}>{t('common.import')}</Text>
+            </TouchableOpacity>
+          </Animated.View>
         </View>
-        <Animated.View entering={FadeInDown.delay(100).springify()}>
-          <TouchableOpacity
-            testID="library-import-btn"
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push('/import');
-            }}
-            style={[styles.importPill, { borderColor: `${colors.terracotta}66`, backgroundColor: `${colors.terracotta}10` }]}
-            activeOpacity={0.8}
-          >
-            <Feather name="plus" size={14} color={colors.terracotta} />
-            <Text style={[styles.importPillText, { color: colors.terracotta }]}>Import</Text>
-          </TouchableOpacity>
-        </Animated.View>
       </View>
 
       {books.length > 0 && (
         <>
           <Animated.View entering={FadeInDown.delay(120).springify()} style={styles.searchRow}>
-            <View style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View
+              style={[
+                styles.searchBox,
+                {
+                  backgroundColor: `${colors.card}EC`,
+                  borderColor: colors.border,
+                  borderRadius: Math.min(colors.radius, 18),
+                },
+              ]}
+            >
               <Feather name="search" size={16} color={colors.mutedForeground} />
               <TextInput
                 testID="library-search-input"
-                style={[styles.searchInput, { color: colors.foreground }]}
-                placeholder="Search by title or author..."
+                style={[styles.searchInput, { color: colors.foreground }, dirStyle]}
+                placeholder={t('library.searchPlaceholder')}
                 placeholderTextColor={colors.mutedForeground}
                 value={query}
                 onChangeText={setQuery}
@@ -139,9 +187,9 @@ export default function LibraryScreen() {
 
           <View style={styles.filterRow}>
             {([
-              { key: 'all', label: `All (${books.length})` },
-              { key: 'in_progress', label: `In Progress (${inProgressCount})` },
-              { key: 'finished', label: `Finished (${finishedCount})` },
+              { key: 'all', label: t('library.filterAll', { count: books.length }) },
+              { key: 'in_progress', label: t('library.filterInProgress', { count: inProgressCount }) },
+              { key: 'finished', label: t('library.filterFinished', { count: finishedCount }) },
             ] as const).map((tab) => {
               const active = filter === tab.key;
               return (
@@ -173,11 +221,11 @@ export default function LibraryScreen() {
 
           {books.length > 1 && (
             <View style={styles.sortRow}>
-              <Text style={[styles.sortLabel, { color: colors.mutedForeground }]}>Sort:</Text>
+              <Text style={[styles.sortLabel, { color: colors.mutedForeground }]}>{t('library.sortLabel')}</Text>
               {([
-                { key: 'recent', label: 'Recent' },
-                { key: 'progress', label: 'Progress' },
-                { key: 'title', label: 'A–Z' },
+                { key: 'recent', label: t('library.sortRecent') },
+                { key: 'progress', label: t('library.sortProgress') },
+                { key: 'title', label: t('library.sortTitle') },
               ] as const).map((opt) => {
                 const active = sortMode === opt.key;
                 return (
@@ -230,11 +278,11 @@ export default function LibraryScreen() {
           <Animated.View entering={FadeIn.delay(200)}>
             <EmptyState
               icon="book-open"
-              title={books.length === 0 ? 'Your library is empty' : 'No matching books'}
+              title={books.length === 0 ? t('library.emptyTitle') : t('library.noMatchTitle')}
               subtitle={
                 books.length === 0
-                  ? 'Import a PDF, paste an article, or try a short starter reading to begin your habit.'
-                  : 'Try a different search term or switch filters.'
+                  ? t('library.emptySub')
+                  : t('library.noMatchSub')
               }
             >
               {books.length === 0 && (
@@ -248,7 +296,7 @@ export default function LibraryScreen() {
                     activeOpacity={0.85}
                   >
                     <Feather name="plus" size={15} color="#1F1C18" />
-                    <Text style={styles.emptyBtnText}>Import a Book</Text>
+                    <Text style={styles.emptyBtnText}>{t('home.importABook')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => handleTryStarter()}
@@ -256,12 +304,12 @@ export default function LibraryScreen() {
                     activeOpacity={0.85}
                   >
                     <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>
-                      Try 3-min Starter Read
+                      {t('library.try3MinStarter')}
                     </Text>
                   </TouchableOpacity>
                   <View style={styles.starterPicksWrap}>
                     <Text style={[styles.starterPicksLabel, { color: colors.mutedForeground }]}>
-                      Picked for your interests
+                      {t('home.pickedForInterests')}
                     </Text>
                     {recommendedStarters.map((item) => (
                       <TouchableOpacity
@@ -315,7 +363,9 @@ export default function LibraryScreen() {
                       >
                         <Feather name="users" size={11} color={colors.sageDeep} />
                         <Text style={[styles.sharedCountText, { color: colors.sageDeep }]}>
-                          Shared with {sharedKidCount} {sharedKidCount === 1 ? 'kid' : 'kids'}
+                          {sharedKidCount === 1
+                            ? t('library.sharedWithKid')
+                            : t('library.sharedWithKids', { count: sharedKidCount })}
                         </Text>
                       </View>
                     )}
@@ -333,7 +383,7 @@ export default function LibraryScreen() {
                     activeOpacity={0.85}
                   >
                     <Feather name="share" size={12} color={colors.honeyDeep} />
-                    <Text style={[styles.shareBookPillText, { color: '#1F1C18' }]}>Share</Text>
+                    <Text style={[styles.shareBookPillText, { color: '#1F1C18' }]}>{t('common.share')}</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -348,7 +398,7 @@ export default function LibraryScreen() {
                   >
                     <Feather name="star" size={11} color={colors.honeyDeep} />
                     <Text style={[styles.sharedCountText, { color: colors.honeyDeep }]}>
-                      From Parent · {kidAssignment.rewardStars} stars
+                      {t('library.fromParentStars', { stars: kidAssignment.rewardStars })}
                     </Text>
                   </View>
                 </View>
@@ -380,27 +430,24 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
+  headerWrap: {
     width: '100%',
     maxWidth: 860,
     alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    gap: 10,
+  },
+  headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 14,
+    gap: 12,
   },
-  eyebrowPill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    marginBottom: 2,
-  },
-  eyebrowPillText: {
-    fontSize: 10,
-    fontFamily: 'Inter_700Bold',
-    letterSpacing: 0.9,
+  headerSubtitle: {
+    fontSize: 12.5,
+    fontFamily: 'Inter_400Regular',
+    lineHeight: 17,
   },
   title: { fontSize: 28, fontFamily: 'Newsreader_700Bold', letterSpacing: -0.3 },
   importPill: {

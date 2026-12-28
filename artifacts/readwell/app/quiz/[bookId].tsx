@@ -20,6 +20,7 @@ import { useApp } from '@/context/CloudAppContext';
 import { useAuth } from '@/context/AuthContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { generateQuiz, evaluateReflection } from '@/utils/api';
 import { Question, Quiz } from '@/types';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
@@ -86,6 +87,7 @@ export default function QuizScreen() {
   const { user } = useAuth();
   const { openUpgradeModal, refreshEntitlements } = useEntitlements();
   const { effectiveRole, activeKidProfile, sharedBooks, reportReadingProgress } = useFamily();
+  const { t } = useLanguage();
   const currentUserId = user?.uid || 'guest_user';
   const { getBookById, profile, cacheSegmentQuiz, updateBook, getTodayActivity } = useApp();
   const book = getBookById(bookId ?? '');
@@ -359,9 +361,9 @@ export default function QuizScreen() {
   if (!book) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <Text style={[styles.errorTxt, { color: colors.foreground }]}>Book not found.</Text>
+        <Text style={[styles.errorTxt, { color: colors.foreground }]}>{t('quiz.bookNotFound')}</Text>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={[styles.link, { color: colors.primary }]}>Go back</Text>
+          <Text style={[styles.link, { color: colors.primary }]}>{t('quiz.goBack')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -372,17 +374,17 @@ export default function QuizScreen() {
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <ActivityIndicator color={colors.primary} size="large" />
         <Text style={[styles.loadingText, { color: colors.foreground }]}>
-          Building your comprehension check...
+          {t('quiz.buildingQuiz')}
         </Text>
         <Text style={[styles.loadingSub, { color: colors.mutedForeground }]}>
-          Reading your passage for grounded questions
+          {t('quiz.readingPassageSub')}
         </Text>
         <TouchableOpacity
           onPress={() => router.back()}
           style={[styles.cancelLoadingBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
           activeOpacity={0.8}
         >
-          <Text style={[styles.link, { color: colors.mutedForeground }]}>Cancel</Text>
+          <Text style={[styles.link, { color: colors.mutedForeground }]}>{t('common.cancel')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -469,7 +471,7 @@ export default function QuizScreen() {
             }}
             style={[styles.retryBtn, { backgroundColor: colors.primary }]}
           >
-            <Text style={styles.retryBtnText}>Retry Quiz</Text>
+            <Text style={styles.retryBtnText}>{t('quiz.retryQuiz')}</Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity
@@ -485,11 +487,11 @@ export default function QuizScreen() {
               isRetryableError && { color: colors.foreground },
             ]}
           >
-            Continue Reading
+            {t('quiz.continueReading')}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={[styles.link, { color: colors.mutedForeground }]}>Go back</Text>
+          <Text style={[styles.link, { color: colors.mutedForeground }]}>{t('quiz.goBack')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -510,10 +512,10 @@ export default function QuizScreen() {
         </TouchableOpacity>
         <View style={{ alignItems: 'center', flex: 1, paddingHorizontal: 12 }}>
           <Text style={[styles.headerTitle, { color: colors.foreground }]} numberOfLines={1}>
-            Comprehension Check
+            {t('quiz.comprehensionCheck')}
           </Text>
           <Text style={[styles.headerSubMono, { color: colors.mutedForeground }]} numberOfLines={1}>
-            Section {segmentIndex + 1} · {book.title}
+            {t('quiz.sectionMeta', { num: segmentIndex + 1, title: book.title })}
           </Text>
           {quizAiSource === 'local' && (
             <View
@@ -563,12 +565,12 @@ export default function QuizScreen() {
           <View style={[styles.typeTag, { backgroundColor: `${book.coverColor}15` }]}>
             <Text style={[styles.typeTagText, { color: book.coverColor }]}>
               {question.type === 'recall'
-                ? 'Recall'
+                ? t('quiz.recall')
                 : question.type === 'vocabulary'
-                  ? 'Vocabulary'
+                  ? t('quiz.vocabulary')
                   : question.type === 'inference'
-                    ? 'Inference'
-                    : 'Reflect'}
+                    ? t('quiz.inference')
+                    : t('quiz.reflect')}
             </Text>
           </View>
 
@@ -633,7 +635,7 @@ export default function QuizScreen() {
                 styles.freeText,
                 { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground },
               ]}
-              placeholder="Type your reflection here..."
+              placeholder={t('quiz.reflectionPlaceholder')}
               placeholderTextColor={colors.mutedForeground}
               value={freeText}
               onChangeText={setFreeText}
@@ -667,15 +669,15 @@ export default function QuizScreen() {
                   ]}
                 >
                   {isCorrect
-                    ? 'Great catch — you nailed that detail.'
-                    : "Let's look back at that part together."}
+                    ? t('quiz.greatCatch')
+                    : t('quiz.lookBackTogether')}
                 </Text>
               </View>
               {question.explanation && (
                 <View style={[styles.evidenceBox, { backgroundColor: `${colors.sage}15`, borderColor: `${colors.sageDeep}40` }]}>
                   <Feather name="info" size={14} color={colors.sageDeep} />
                   <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.sageDeep, textTransform: 'uppercase', letterSpacing: 0.5 }}>Why</Text>
+                    <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.sageDeep, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('quiz.why')}</Text>
                     <Text style={[styles.evidenceText, { color: colors.foreground, fontStyle: 'normal' }]}>
                       {question.explanation}
                     </Text>
@@ -686,7 +688,7 @@ export default function QuizScreen() {
                 <View style={[styles.evidenceBox, { backgroundColor: `${book.coverColor}10`, borderColor: `${book.coverColor}30` }]}>
                   <Feather name="book-open" size={14} color={book.coverColor} />
                   <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: book.coverColor, textTransform: 'uppercase', letterSpacing: 0.5 }}>Here's where the text said this</Text>
+                    <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: book.coverColor, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('quiz.whereTextSaid')}</Text>
                     <Text style={[styles.evidenceText, { color: colors.foreground }]}>
                       "{question.evidenceQuote}"
                     </Text>
@@ -723,7 +725,7 @@ export default function QuizScreen() {
             activeOpacity={0.85}
           >
             <Text style={[styles.footerBtnText, { color: canReveal ? '#1F1C18' : colors.mutedForeground }]}>
-              {question.isOpenEnded ? 'Submit Reflection' : 'Check Answer'}
+              {question.isOpenEnded ? t('quiz.submitReflection') : t('quiz.checkAnswer')}
             </Text>
           </TouchableOpacity>
         ) : (
@@ -734,7 +736,7 @@ export default function QuizScreen() {
             activeOpacity={0.85}
           >
             <Text style={[styles.footerBtnText, { color: '#1F1C18' }]}>
-              {isLast ? 'See Results' : 'Next Question'}
+              {isLast ? t('quiz.seeResults') : t('quiz.nextQuestion')}
             </Text>
             <Feather name="arrow-right" size={18} color="#1F1C18" />
           </TouchableOpacity>

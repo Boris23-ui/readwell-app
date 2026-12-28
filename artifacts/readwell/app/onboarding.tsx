@@ -18,6 +18,13 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 import {
   PENDING_KID_INVITE_KEY,
   clearPendingParentSetup,
@@ -27,6 +34,8 @@ import {
 } from '@/context/FamilyContext';
 import { APP_ART } from '@/constants/appArt';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { PreferredLanguageField } from '@/components/LanguageSelector';
 import { UserProfile } from '@/types';
 
 const KID_BADGE_COLORS = [
@@ -46,7 +55,10 @@ export default function Onboarding() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { saveProfile, profile, isLoading: appLoading } = useApp();
+  const { isDark, culturalTheme } = useThemeMode();
   const { user, loading: authLoading } = useAuth();
+  const { language, isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const { family, kids: familyKids, setupParentFamily, shareInvite } = useFamily();
 
   const [flowMode, setFlowMode] = useState<'individual' | 'parent' | 'kid'>(() => {
@@ -203,6 +215,7 @@ export default function Onboarding() {
           readingLevel,
           interests,
           dailyGoalMinutes: dailyGoal,
+          preferredLanguage: language,
           onboardingComplete: true,
           createdAt: profile.createdAt || new Date().toISOString(),
         };
@@ -219,6 +232,7 @@ export default function Onboarding() {
           ageGroup: 'teen',
           readingLevel,
           dailyGoalMinutes: 15,
+          preferredLanguage: language,
           onboardingComplete: true,
           createdAt: profile.createdAt || new Date().toISOString(),
         };
@@ -234,6 +248,7 @@ export default function Onboarding() {
         readingLevel,
         interests,
         dailyGoalMinutes: dailyGoal,
+        preferredLanguage: language,
         onboardingComplete: true,
         createdAt: profile.createdAt || new Date().toISOString(),
       };
@@ -248,29 +263,59 @@ export default function Onboarding() {
   const ctaLabel =
     flowMode === 'parent'
       ? step === totalSteps - 1
-        ? 'Enter Parent Hub'
-        : 'Continue'
+        ? t('onboarding.enterParentHub')
+        : t('common.continue')
       : flowMode === 'kid'
-      ? 'Start Reading'
+      ? t('onboarding.startReading')
       : step === totalSteps - 1
-      ? 'Start Reading'
-      : 'Continue';
+      ? t('onboarding.startReading')
+      : t('common.continue');
+
+  const getLevelLabel = (lvl: (typeof READING_LEVELS)[number]) =>
+    lvl === 'beginner'
+      ? t('onboarding.levelBeginner')
+      : lvl === 'intermediate'
+      ? t('onboarding.levelIntermediate')
+      : t('onboarding.levelAdvanced');
+
+  const getLevelDesc = (lvl: (typeof READING_LEVELS)[number]) =>
+    lvl === 'beginner'
+      ? t('onboarding.levelBeginnerDesc')
+      : lvl === 'intermediate'
+      ? t('onboarding.levelIntermediateDesc')
+      : t('onboarding.levelAdvancedDesc');
+
+  const getInterestLabel = (interest: string) =>
+    t(`onboarding.interest.${interest}` as any);
 
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colors.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <AmbientArtBackdrop
+        source={resolveRoleBackdropArt(flowMode, culturalTheme)}
+        opacity={resolveRoleBackdropOpacity(flowMode, isDark, 'hero')}
+        height={480}
+      />
       <View
         style={[
           styles.container,
           {
-            backgroundColor: colors.background,
+            backgroundColor: 'transparent',
             paddingTop: Platform.OS === 'web' ? 40 : insets.top + 20,
             paddingBottom: Platform.OS === 'web' ? 32 : insets.bottom + 20,
           },
         ]}
       >
+        <View style={{ width: '100%', maxWidth: 520, alignSelf: 'center', marginBottom: 14 }}>
+          <EditorialRoleBar
+            roleOverride={flowMode}
+            sectionLabel="WELCOME"
+            themePickerTestID="onboarding-theme-picker-btn"
+          />
+        </View>
+
         {/* Progress dots */}
         <View style={styles.dots}>
           {Array.from({ length: totalSteps }).map((_, i) => (
@@ -301,17 +346,18 @@ export default function Onboarding() {
                   { backgroundColor: '#FFFDF8', borderColor: `${colors.primary}55`, overflow: 'hidden' },
                 ]}
               >
-                <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                <Image source={APP_ART.parentHub} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               </View>
-              <Text style={[styles.heroTitle, { color: colors.foreground }]}>
-                Welcome, <Text style={{ color: colors.primary }}>Parent</Text>
+              <Text style={[styles.heroTitle, { color: colors.foreground }, dirStyle]}>
+                {t('onboarding.welcomeParentPrefix')}
+                <Text style={{ color: colors.primary }}>{t('onboarding.parentWord')}</Text>
               </Text>
-              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
-                Let's finish setting up your Family Hub so you can share books, track live reading, and send rewards.
+              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('onboarding.parentHeroSub')}
               </Text>
               <View style={styles.nameSection}>
-                <Text style={[styles.label, { color: colors.foreground }]}>
-                  Your Parent Name
+                <Text style={[styles.label, { color: colors.foreground }, dirStyle]}>
+                  {t('onboarding.yourParentName')}
                 </Text>
                 <TextInput
                   testID="onboarding-parent-name-input"
@@ -324,7 +370,7 @@ export default function Onboarding() {
                     },
                     Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
                   ]}
-                  placeholder="e.g., Sarah"
+                  placeholder={t('onboarding.parentNamePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={name}
                   onChangeText={setName}
@@ -334,17 +380,21 @@ export default function Onboarding() {
                   returnKeyType="next"
                   onSubmitEditing={canProceed ? handleNext : undefined}
                 />
+                <PreferredLanguageField
+                  testID="onboarding-preferred-language-btn"
+                  syncTheme
+                />
               </View>
             </View>
           )}
 
           {flowMode === 'parent' && step === 1 && (
             <View style={styles.stepContent}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>
-                Confirm your kids & share invite
+              <Text style={[styles.stepTitle, { color: colors.foreground }, dirStyle]}>
+                {t('onboarding.confirmKidsTitle')}
               </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
-                Share code <Text style={{ color: colors.primary, fontFamily: 'Inter_700Bold' }}>{parentInviteCode}</Text> so your kids can join right away.
+              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('onboarding.confirmKidsSub', { code: parentInviteCode })}
               </Text>
 
               <View style={styles.optionsCol}>
@@ -368,10 +418,10 @@ export default function Onboarding() {
                           { color: colors.foreground },
                           Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
                         ]}
-                        placeholder={`Kid ${idx + 1} name`}
+                        placeholder={t('auth.kidNamePlaceholder', { num: idx + 1 })}
                         placeholderTextColor={colors.mutedForeground}
                         value={kid.name}
-                        onChangeText={(t) => updateParentKidName(idx, t)}
+                        onChangeText={(tVal) => updateParentKidName(idx, tVal)}
                       />
                       {parentKids.length > 1 && (
                         <TouchableOpacity onPress={() => removeParentKidRow(idx)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -387,8 +437,8 @@ export default function Onboarding() {
                     style={[styles.addKidRowBtn, { borderColor: colors.border }]}
                   >
                     <Feather name="plus" size={15} color={colors.primary} />
-                    <Text style={[styles.addKidRowText, { color: colors.primary }]}>
-                      Add another kid
+                    <Text style={[styles.addKidRowText, { color: colors.primary }, dirStyle]}>
+                      {t('onboarding.addAnotherKid')}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -415,9 +465,12 @@ export default function Onboarding() {
                   style={[
                     styles.shareInviteBtnText,
                     { color: inviteShared ? '#FFFFFF' : colors.foreground },
+                    dirStyle,
                   ]}
                 >
-                  {inviteShared ? 'Invite ready to share!' : `Share Invite Code (${parentInviteCode})`}
+                  {inviteShared
+                    ? t('onboarding.inviteReady')
+                    : t('onboarding.shareInviteCode', { code: parentInviteCode })}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -431,16 +484,19 @@ export default function Onboarding() {
                   { backgroundColor: '#FFFDF8', borderColor: `${colors.sageDeep}55`, overflow: 'hidden' },
                 ]}
               >
-                <Image source={APP_ART.logo} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                <Image source={APP_ART.kidExplorer} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               </View>
-              <Text style={[styles.heroTitle, { color: colors.foreground }]}>
-                Hey <Text style={{ color: colors.sageDeep }}>Reader!</Text>
+              <Text style={[styles.heroTitle, { color: colors.foreground }, dirStyle]}>
+                {t('onboarding.heyReaderPrefix')}
+                <Text style={{ color: colors.sageDeep }}>{t('onboarding.readerWord')}</Text>
               </Text>
-              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
-                Confirm your name and reading comfort so your books and quizzes feel just right.
+              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('onboarding.kidHeroSub')}
               </Text>
               <View style={styles.nameSection}>
-                <Text style={[styles.label, { color: colors.foreground }]}>Your Name</Text>
+                <Text style={[styles.label, { color: colors.foreground }, dirStyle]}>
+                  {t('onboarding.yourName')}
+                </Text>
                 <TextInput
                   testID="onboarding-kid-name-input"
                   style={[
@@ -452,15 +508,19 @@ export default function Onboarding() {
                     },
                     Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
                   ]}
-                  placeholder="Your name"
+                  placeholder={t('onboarding.yourNamePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={name}
                   onChangeText={setName}
                   onFocus={() => setIsNameFocused(true)}
                   onBlur={() => setIsNameFocused(false)}
                 />
-                <Text style={[styles.label, { color: colors.mutedForeground, marginTop: 4 }]}>
-                  Reading Level
+                <PreferredLanguageField
+                  testID="onboarding-preferred-language-btn"
+                  syncTheme
+                />
+                <Text style={[styles.label, { color: colors.mutedForeground, marginTop: 4 }, dirStyle]}>
+                  {t('onboarding.readingLevel')}
                 </Text>
                 <View style={styles.optionsCol}>
                   {READING_LEVELS.map((lvl) => (
@@ -479,9 +539,10 @@ export default function Onboarding() {
                         style={[
                           styles.bigChipTitle,
                           { color: readingLevel === lvl ? colors.sageDeep : colors.foreground },
+                          dirStyle,
                         ]}
                       >
-                        {lvl.charAt(0).toUpperCase() + lvl.slice(1)}
+                        {getLevelLabel(lvl)}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -503,12 +564,12 @@ export default function Onboarding() {
               <Text style={[styles.heroTitle, { color: colors.foreground }]}>
                 <Text style={{ color: colors.primary }}>Lire</Text>
               </Text>
-              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
-                Turn any book into a daily reading habit.{'\n'}Understand more. Remember more.
+              <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('onboarding.heroSubtitle')}
               </Text>
               <View style={styles.nameSection}>
-                <Text style={[styles.label, { color: colors.foreground }]}>
-                  What should we call you?
+                <Text style={[styles.label, { color: colors.foreground }, dirStyle]}>
+                  {t('onboarding.whatShouldWeCallYou')}
                 </Text>
                 <TextInput
                   testID="onboarding-name-input"
@@ -521,7 +582,7 @@ export default function Onboarding() {
                     },
                     Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
                   ]}
-                  placeholder="Your name"
+                  placeholder={t('onboarding.yourNamePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={name}
                   onChangeText={setName}
@@ -531,8 +592,12 @@ export default function Onboarding() {
                   returnKeyType="done"
                   onSubmitEditing={canProceed ? handleNext : undefined}
                 />
-                <Text style={[styles.label, { color: colors.mutedForeground, marginTop: 4 }]}>
-                  Age group
+                <PreferredLanguageField
+                  testID="onboarding-preferred-language-btn"
+                  syncTheme
+                />
+                <Text style={[styles.label, { color: colors.mutedForeground, marginTop: 4 }, dirStyle]}>
+                  {t('onboarding.ageGroup')}
                 </Text>
                 <View style={styles.ageRow}>
                   {(['teen', 'adult'] as const).map((ag) => (
@@ -551,9 +616,10 @@ export default function Onboarding() {
                         style={[
                           styles.chipText,
                           { color: ageGroup === ag ? colors.primary : colors.mutedForeground },
+                          dirStyle,
                         ]}
                       >
-                        {ag === 'teen' ? 'Under 18' : '18+'}
+                        {ag === 'teen' ? t('onboarding.under18') : t('onboarding.age18Plus')}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -564,11 +630,11 @@ export default function Onboarding() {
 
           {flowMode === 'individual' && step === 1 && (
             <View style={styles.stepContent}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>
-                How would you describe your reading?
+              <Text style={[styles.stepTitle, { color: colors.foreground }, dirStyle]}>
+                {t('onboarding.describeReadingTitle')}
               </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
-                We'll tune quiz questions and vocabulary checks to match your pace.
+              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('onboarding.describeReadingSub')}
               </Text>
               <View style={styles.optionsCol}>
                 {READING_LEVELS.map((lvl) => (
@@ -587,16 +653,13 @@ export default function Onboarding() {
                       style={[
                         styles.bigChipTitle,
                         { color: readingLevel === lvl ? colors.primary : colors.foreground },
+                        dirStyle,
                       ]}
                     >
-                      {lvl.charAt(0).toUpperCase() + lvl.slice(1)}
+                      {getLevelLabel(lvl)}
                     </Text>
-                    <Text style={[styles.bigChipSub, { color: colors.mutedForeground }]}>
-                      {lvl === 'beginner'
-                        ? 'I read occasionally and want clear, approachable checks'
-                        : lvl === 'intermediate'
-                        ? 'I read a few books a year and enjoy thoughtful questions'
-                        : 'I read regularly and want deeper inference and nuance'}
+                    <Text style={[styles.bigChipSub, { color: colors.mutedForeground }, dirStyle]}>
+                      {getLevelDesc(lvl)}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -606,11 +669,11 @@ export default function Onboarding() {
 
           {flowMode === 'individual' && step === 2 && (
             <View style={styles.stepContent}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>
-                Set your daily reading goal
+              <Text style={[styles.stepTitle, { color: colors.foreground }, dirStyle]}>
+                {t('onboarding.dailyGoalTitle')}
               </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
-                Even 10 minutes a day builds a lasting reading habit. You can change this anytime.
+              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('onboarding.dailyGoalSub')}
               </Text>
               <View style={styles.goalGrid}>
                 {GOAL_OPTIONS.map((g) => (
@@ -633,7 +696,9 @@ export default function Onboarding() {
                     >
                       {g}
                     </Text>
-                    <Text style={[styles.goalLabel, { color: colors.mutedForeground }]}>min</Text>
+                    <Text style={[styles.goalLabel, { color: colors.mutedForeground }]}>
+                      {t('common.min')}
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -642,11 +707,11 @@ export default function Onboarding() {
 
           {flowMode === 'individual' && step === 3 && (
             <View style={styles.stepContent}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>
-                What do you enjoy reading?
+              <Text style={[styles.stepTitle, { color: colors.foreground }, dirStyle]}>
+                {t('onboarding.enjoyReadingTitle')}
               </Text>
-              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
-                Optional — helps your Reading Coach personalize conversations.
+              <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('onboarding.enjoyReadingSub')}
               </Text>
               <View style={styles.interestGrid}>
                 {INTERESTS.map((interest) => (
@@ -674,9 +739,10 @@ export default function Onboarding() {
                             ? colors.primary
                             : colors.foreground,
                         },
+                        dirStyle,
                       ]}
                     >
-                      {interest}
+                      {getInterestLabel(interest)}
                     </Text>
                   </TouchableOpacity>
                 ))}

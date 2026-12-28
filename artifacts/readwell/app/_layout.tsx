@@ -13,6 +13,7 @@ import { CoachProvider } from '@/context/CoachContext';
 import { EntitlementProvider } from '@/context/EntitlementContext';
 import { FamilyProvider } from '@/context/FamilyContext';
 import { ThemeProvider, useThemeMode } from '@/context/ThemeContext';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { loadLocalAiConfig } from '@/utils/localAi';
 import { useColors } from '@/hooks/useColors';
 import {
@@ -144,22 +145,24 @@ export default function RootLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <ThemeProvider>
-                <ThemedStatusBar />
-                <AuthProvider>
-                  <EntitlementProvider>
-                    <AppProvider>
-                      <FamilyProvider>
-                        <CoachProvider>
-                          <WebContainer>
-                            <RootLayoutNav />
-                            <UpgradeModal />
-                            <AppDialogHost />
-                          </WebContainer>
-                        </CoachProvider>
-                      </FamilyProvider>
-                    </AppProvider>
-                  </EntitlementProvider>
-                </AuthProvider>
+                <LanguageProvider>
+                  <ThemedStatusBar />
+                  <AuthProvider>
+                    <EntitlementProvider>
+                      <AppProvider>
+                        <FamilyProvider>
+                          <CoachProvider>
+                            <WebContainer>
+                              <RootLayoutNav />
+                              <UpgradeModal />
+                              <AppDialogHost />
+                            </WebContainer>
+                          </CoachProvider>
+                        </FamilyProvider>
+                      </AppProvider>
+                    </EntitlementProvider>
+                  </AuthProvider>
+                </LanguageProvider>
               </ThemeProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>

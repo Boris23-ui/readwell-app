@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { formatUpgradeReason, getProPlan } from '@/context/entitlementHelpers';
 import type { BillingCycle } from '@/types';
 
@@ -26,6 +27,7 @@ const PRO_BENEFITS = [
 
 export function UpgradeModal() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const { upgradePrompt, closeUpgradeModal, plansCatalog } = useEntitlements();
   const [cycle, setCycle] = useState<BillingCycle>('annual');
@@ -97,7 +99,7 @@ export function UpgradeModal() {
           </View>
 
           <Text style={[styles.title, { color: colors.foreground }]}>
-            Deepen every chapter without limits
+            {t('billing.upgradeTitle')}
           </Text>
           <Text style={[styles.reasonText, { color: colors.mutedForeground }]}>
             {reasonText}
@@ -124,7 +126,7 @@ export function UpgradeModal() {
                   { color: cycle === 'monthly' ? colors.foreground : colors.mutedForeground },
                 ]}
               >
-                Monthly
+                {t('billing.monthly')}
               </Text>
               <Text
                 style={[
@@ -151,11 +153,11 @@ export function UpgradeModal() {
                     { color: cycle === 'annual' ? colors.foreground : colors.mutedForeground },
                   ]}
                 >
-                  Annual
+                  {t('billing.annual')}
                 </Text>
                 <View style={[styles.saveBadge, { backgroundColor: `${colors.sage}33` }]}>
                   <Text style={[styles.saveBadgeText, { color: colors.sageDeep }]}>
-                    Save {savingsPercent}%
+                    {t('billing.savePercent', { percent: savingsPercent })}
                   </Text>
                 </View>
               </View>

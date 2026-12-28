@@ -156,6 +156,12 @@ function preserveProfileFamilyFields(raw: Record<string, any> | null | undefined
       : typeof raw.parent_name === 'string' && raw.parent_name.trim()
       ? raw.parent_name.trim()
       : profile.parentName;
+  const preferredLanguage =
+    typeof raw.preferredLanguage === 'string' && raw.preferredLanguage.trim()
+      ? raw.preferredLanguage.trim()
+      : typeof raw.preferred_language === 'string' && raw.preferred_language.trim()
+      ? raw.preferred_language.trim()
+      : profile.preferredLanguage;
 
   return {
     ...profile,
@@ -163,6 +169,7 @@ function preserveProfileFamilyFields(raw: Record<string, any> | null | undefined
     ...(familyId ? { familyId } : {}),
     ...(kidId ? { kidId } : {}),
     ...(parentName ? { parentName } : {}),
+    ...(preferredLanguage ? { preferredLanguage } : {}),
   };
 }
 
@@ -183,6 +190,10 @@ export function mergeSupabaseUserProfile(
     typeof row.parent_name === 'string' && row.parent_name.trim()
       ? row.parent_name.trim()
       : localProfile.parentName;
+  const preferredLanguage =
+    typeof row.preferred_language === 'string' && row.preferred_language.trim()
+      ? row.preferred_language.trim()
+      : localProfile.preferredLanguage;
 
   return {
     ...localProfile,
@@ -208,6 +219,7 @@ export function mergeSupabaseUserProfile(
     ...(familyId ? { familyId } : {}),
     ...(kidId ? { kidId } : {}),
     ...(parentName ? { parentName } : {}),
+    ...(preferredLanguage ? { preferredLanguage } : {}),
   };
 }
 
@@ -704,17 +716,20 @@ export async function saveProfileToDb(userId: string, profile: UserProfile): Pro
   if (canSyncCloud(userId)) {
     try {
       const baseUpsert = toSupabaseUserUpsert(userId, profile);
+      const hasExtendedFields = Boolean(
+        profile.accountRole || profile.familyId || profile.preferredLanguage,
+      );
       const extendedUpsert = {
         ...baseUpsert,
         ...(profile.accountRole ? { account_role: profile.accountRole } : {}),
         ...(profile.familyId ? { family_id: profile.familyId } : {}),
+        ...(profile.preferredLanguage ? { preferred_language: profile.preferredLanguage } : {}),
       };
-      // Try syncing family columns if migration 007 is applied; fall back cleanly otherwise.
-      let { error } =
-        profile.accountRole || profile.familyId
-          ? await supabase.from('users').upsert(extendedUpsert)
-          : await supabase.from('users').upsert(baseUpsert);
-      if (error && (profile.accountRole || profile.familyId)) {
+      // Try syncing extended columns if migrations 007/008 are applied; fall back cleanly otherwise.
+      let { error } = hasExtendedFields
+        ? await supabase.from('users').upsert(extendedUpsert)
+        : await supabase.from('users').upsert(baseUpsert);
+      if (error && hasExtendedFields) {
         const fallbackRes = await supabase.from('users').upsert(baseUpsert);
         error = fallbackRes.error;
       }

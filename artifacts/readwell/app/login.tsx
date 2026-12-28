@@ -27,10 +27,14 @@ import {
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { showAlert } from '@/utils/alert';
 import { supabase } from '@/utils/supabase';
 import { APP_ART } from '@/constants/appArt';
-import { CulturalWorldStrip } from '@/components/CulturalWorldStrip';
+import {
+  LanguageStripSelector,
+  PreferredLanguageField,
+} from '@/components/LanguageSelector';
 import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
 import type { AccountRole } from '@/types';
 
@@ -80,7 +84,9 @@ function AppleIcon({ size = 20, color = '#FFFFFF' }: { size?: number; color?: st
 export default function LoginScreen() {
   const colors = useColors();
   const { culturalTheme } = useThemeMode();
+  const { language, isRTL, t } = useLanguage();
   const insets = useSafeAreaInsets();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const { horizontalPadding } = useResponsive();
   const params = useLocalSearchParams<{ mode?: string; redirect?: string; invite?: string }>();
   const initialIsSignup = params.mode === 'signup';
@@ -236,7 +242,7 @@ export default function LoginScreen() {
   const handleKidJoin = async () => {
     const code = kidInviteInput.trim().toUpperCase();
     if (code.length < 4) {
-      await showAlert('Enter Invite Code', 'Please type the invite code from your parent.');
+      await showAlert(t('auth.alertEnterInviteTitle'), t('auth.alertEnterInviteMsg'));
       return;
     }
     setIsKidJoinLoading(true);
@@ -247,7 +253,7 @@ export default function LoginScreen() {
       }
       router.replace(safeRedirect as any);
     } catch {
-      await showAlert('Could Not Join', 'Please check the code and try again.');
+      await showAlert(t('auth.alertCouldNotJoinTitle'), t('auth.alertCouldNotJoinMsg'));
     } finally {
       setIsKidJoinLoading(false);
     }
@@ -263,8 +269,8 @@ export default function LoginScreen() {
       console.error('Apple Auth Error:', error);
       const raw = String(error?.message || '');
       const friendly = /provider|not enabled|unsupported/i.test(raw)
-        ? "Apple Sign-In isn't enabled on this server yet. Use Email & Password or Guest Reader below."
-        : raw || 'Unable to sign in with Apple. Please try again.';
+        ? t('auth.appleNotEnabled')
+        : raw || t('auth.appleFallback');
       await showAlert('Apple Sign-In', friendly);
     } finally {
       setIsAppleLoading(false);
@@ -281,8 +287,8 @@ export default function LoginScreen() {
       console.error('Google Auth Error:', error);
       const raw = String(error?.message || '');
       const friendly = /provider|not enabled|unsupported/i.test(raw)
-        ? "Google Sign-In isn't enabled on this server yet. Use Email & Password or Guest Reader below."
-        : raw || 'Unable to sign in with Google. Please try again.';
+        ? t('auth.googleNotEnabled')
+        : raw || t('auth.googleFallback');
       await showAlert('Google Sign-In', friendly);
     } finally {
       setIsGoogleLoading(false);
@@ -292,7 +298,7 @@ export default function LoginScreen() {
   const handleForgotPassword = async () => {
     const trimmed = email.trim();
     if (!trimmed || !trimmed.includes('@')) {
-      await showAlert('Enter Your Email', 'Type your account email address above first, then tap Forgot Password.');
+      await showAlert(t('auth.alertResetEnterEmailTitle'), t('auth.alertResetEnterEmailMsg'));
       return;
     }
     setIsResettingPassword(true);
@@ -303,9 +309,9 @@ export default function LoginScreen() {
           : undefined;
       const { error } = await supabase.auth.resetPasswordForEmail(trimmed, redirectTo ? { redirectTo } : undefined);
       if (error) throw error;
-      setConfirmationMessage(`Password reset link sent to ${trimmed}. Check your inbox to set a new password.`);
+      setConfirmationMessage(t('auth.resetSentMsg', { email: trimmed }));
     } catch (error: any) {
-      await showAlert('Password Reset', error?.message || 'Unable to send a reset email right now.');
+      await showAlert(t('auth.alertResetTitle'), error?.message || t('auth.alertResetFallbackMsg'));
     } finally {
       setIsResettingPassword(false);
     }
@@ -313,11 +319,11 @@ export default function LoginScreen() {
 
   const handleEmailAuth = async () => {
     if (!email.trim() || !password) {
-      await showAlert('Missing Fields', 'Please enter both email and password.');
+      await showAlert(t('auth.alertMissingFieldsTitle'), t('auth.alertMissingFieldsMsg'));
       return;
     }
     if (!isLogin && password.length < 6) {
-      await showAlert('Password Too Short', 'Please choose a password with at least 6 characters.');
+      await showAlert(t('auth.alertPasswordShortTitle'), t('auth.alertPasswordShortMsg'));
       return;
     }
 
@@ -328,11 +334,9 @@ export default function LoginScreen() {
         setConfirmationMessage(null);
         await signIn(email.trim(), password);
       } else {
-        const res = await signUp(email.trim(), password);
+        const res = await signUp(email.trim(), password, language);
         if (res && res.confirmationRequired) {
-          setConfirmationMessage(
-            `Account created! Check ${email.trim()} for a confirmation link, then sign in below.`,
-          );
+          setConfirmationMessage(t('auth.accountCreatedConfirm', { email: email.trim() }));
           setIsLogin(true);
           setPassword('');
           return;
@@ -340,7 +344,7 @@ export default function LoginScreen() {
       }
       router.replace(safeRedirect as any);
     } catch (error: any) {
-      await showAlert('Authentication Error', error.message || 'Failed to authenticate');
+      await showAlert(t('auth.alertAuthErrorTitle'), error.message || t('auth.alertAuthErrorMsg'));
     } finally {
       setIsEmailLoading(false);
     }
@@ -353,7 +357,7 @@ export default function LoginScreen() {
       await continueAsGuest();
       router.replace(safeRedirect as any);
     } catch (error: any) {
-      await showAlert('Error', 'Failed to enter guest mode');
+      await showAlert(t('common.error'), t('auth.alertGuestErrorMsg'));
     } finally {
       setIsGuestLoading(false);
     }
@@ -382,8 +386,8 @@ export default function LoginScreen() {
           {/* Header Tag */}
           <View style={styles.seasonTagRow}>
             <View style={[styles.seasonPill, { backgroundColor: `${colors.terracotta}18` }]}>
-              <Text style={[styles.seasonPillText, { color: colors.terracotta }]}>
-                YOUR AI READING COMPANION
+              <Text style={[styles.seasonPillText, { color: colors.terracotta }, dirStyle]}>
+                {t('auth.tagline')}
               </Text>
             </View>
           </View>
@@ -396,18 +400,13 @@ export default function LoginScreen() {
             <Text style={[styles.title, { color: colors.foreground }]}>
               <Text style={{ color: colors.primary }}>Lire</Text>
             </Text>
-            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-              Turn any book, PDF, or article into a daily reading habit — with quick comprehension checks that help you remember what you read.
+            <Text style={[styles.subtitle, { color: colors.mutedForeground }, dirStyle]}>
+              {t('auth.subtitle')}
             </Text>
           </View>
 
-          {/* Cultural World Theme Preview Strip */}
-          <View style={{ marginBottom: 16, gap: 6 }}>
-            <Text style={{ fontSize: 10.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.8, color: colors.mutedForeground, textAlign: 'center' }}>
-              CHOOSE YOUR CULTURAL WORLD · {culturalTheme.nativeLabel}
-            </Text>
-            <CulturalWorldStrip variant="compact" />
-          </View>
+          {/* Preferred Language Selector (all 10 major languages) */}
+          <LanguageStripSelector syncTheme />
 
           {/* Account Role Segmented Selector */}
           <View
@@ -417,8 +416,8 @@ export default function LoginScreen() {
             ]}
           >
             {([
-              { key: 'individual', label: 'Individual', art: APP_ART.individualFocus },
-              { key: 'parent', label: 'Parent', art: APP_ART.parentHub },
+              { key: 'individual', label: t('auth.roleIndividual'), art: APP_ART.individualFocus },
+              { key: 'parent', label: t('auth.roleParent'), art: APP_ART.parentHub },
             ]).map((option) => {
               const active = selectedRole === option.key;
               return (
@@ -461,12 +460,12 @@ export default function LoginScreen() {
               ]}
             >
               <View style={styles.parentSetupHeader}>
-                <View>
-                  <Text style={[styles.parentSetupTitle, { color: colors.foreground }]}>
-                    Set up your kids
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.parentSetupTitle, { color: colors.foreground }, dirStyle]}>
+                    {t('auth.setUpKids')}
                   </Text>
-                  <Text style={[styles.parentSetupSub, { color: colors.mutedForeground }]}>
-                    Add readers & share your family invite code
+                  <Text style={[styles.parentSetupSub, { color: colors.mutedForeground }, dirStyle]}>
+                    {t('auth.addReadersSub')}
                   </Text>
                 </View>
                 <View
@@ -483,8 +482,8 @@ export default function LoginScreen() {
 
               {/* How many kids stepper */}
               <View style={styles.stepperRow}>
-                <Text style={[styles.stepperLabel, { color: colors.foreground }]}>
-                  How many kids?
+                <Text style={[styles.stepperLabel, { color: colors.foreground }, dirStyle]}>
+                  {t('auth.howManyKids')}
                 </Text>
                 <View style={styles.stepperControls}>
                   <TouchableOpacity
@@ -551,10 +550,10 @@ export default function LoginScreen() {
                             color: colors.foreground,
                           },
                         ]}
-                        placeholder={`Kid ${idx + 1} name`}
+                        placeholder={t('auth.kidNamePlaceholder', { num: idx + 1 })}
                         placeholderTextColor={colors.mutedForeground}
                         value={val}
-                        onChangeText={(t) => updateKidName(idx, t)}
+                        onChangeText={(tVal) => updateKidName(idx, tVal)}
                         autoCapitalize="words"
                       />
                     </View>
@@ -583,9 +582,10 @@ export default function LoginScreen() {
                   style={[
                     styles.shareKidsBtnText,
                     { color: shareConfirmed ? '#FFFFFF' : '#1F1C18' },
+                    dirStyle,
                   ]}
                 >
-                  {shareConfirmed ? 'Invite copied & ready to share!' : 'Share Invite with Kids'}
+                  {shareConfirmed ? t('auth.inviteCopied') : t('auth.shareInviteKids')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -606,7 +606,7 @@ export default function LoginScreen() {
               ) : (
                 <>
                   <AppleIcon size={20} color="#FFFFFF" />
-                  <Text style={styles.appleButtonText}>Continue with Apple</Text>
+                  <Text style={[styles.appleButtonText, dirStyle]}>{t('auth.continueApple')}</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -624,8 +624,8 @@ export default function LoginScreen() {
               ) : (
                 <>
                   <GoogleIcon size={20} />
-                  <Text style={[styles.googleButtonText, { color: colors.foreground }]}>
-                    Continue with Google
+                  <Text style={[styles.googleButtonText, { color: colors.foreground }, dirStyle]}>
+                    {t('auth.continueGoogle')}
                   </Text>
                 </>
               )}
@@ -634,7 +634,7 @@ export default function LoginScreen() {
 
           <View style={styles.divider}>
             <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-            <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or</Text>
+            <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>{t('common.or')}</Text>
             <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
           </View>
 
@@ -646,8 +646,8 @@ export default function LoginScreen() {
               onPress={() => setShowEmailForm(true)}
             >
               <Feather name="mail" size={16} color={colors.mutedForeground} />
-              <Text style={[styles.toggleEmailText, { color: colors.mutedForeground }]}>
-                Sign in with Email & Password
+              <Text style={[styles.toggleEmailText, { color: colors.mutedForeground }, dirStyle]}>
+                {t('auth.signInEmailPassword')}
               </Text>
             </TouchableOpacity>
           ) : (
@@ -661,7 +661,7 @@ export default function LoginScreen() {
                   ]}
                 >
                   <Feather name="check-circle" size={16} color={colors.sageDeep} />
-                  <Text style={[styles.confirmBannerText, { color: colors.foreground }]}>
+                  <Text style={[styles.confirmBannerText, { color: colors.foreground }, dirStyle]}>
                     {confirmationMessage}
                   </Text>
                 </View>
@@ -673,7 +673,7 @@ export default function LoginScreen() {
                   styles.input,
                   { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
                 ]}
-                placeholder="Email address"
+                placeholder={t('auth.emailPlaceholder')}
                 placeholderTextColor={colors.mutedForeground}
                 value={email}
                 onChangeText={setEmail}
@@ -689,7 +689,7 @@ export default function LoginScreen() {
                     styles.passwordInput,
                     { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
                   ]}
-                  placeholder={isLogin ? 'Password' : 'Password (min. 6 characters)'}
+                  placeholder={isLogin ? t('auth.passwordPlaceholder') : t('auth.passwordMinPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={password}
                   onChangeText={setPassword}
@@ -702,11 +702,18 @@ export default function LoginScreen() {
                   onPress={() => setShowPassword((v) => !v)}
                   style={styles.eyeButton}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                  accessibilityLabel={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                 >
                   <Feather name={showPassword ? 'eye-off' : 'eye'} size={17} color={colors.mutedForeground} />
                 </TouchableOpacity>
               </View>
+
+              {!isLogin && (
+                <PreferredLanguageField
+                  testID="signup-preferred-language-btn"
+                  syncTheme
+                />
+              )}
 
               {isLogin && (
                 <TouchableOpacity
@@ -715,8 +722,8 @@ export default function LoginScreen() {
                   disabled={isResettingPassword}
                   style={styles.forgotBtn}
                 >
-                  <Text style={[styles.forgotText, { color: colors.mutedForeground }]}>
-                    {isResettingPassword ? 'Sending reset link...' : 'Forgot password?'}
+                  <Text style={[styles.forgotText, { color: colors.mutedForeground }, dirStyle]}>
+                    {isResettingPassword ? t('auth.sendingResetLink') : t('auth.forgotPassword')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -730,13 +737,15 @@ export default function LoginScreen() {
                 {isEmailLoading ? (
                   <ActivityIndicator color="#FFF" size="small" />
                 ) : (
-                  <Text style={styles.primaryButtonText}>{isLogin ? 'Log In' : 'Sign Up'}</Text>
+                  <Text style={[styles.primaryButtonText, dirStyle]}>
+                    {isLogin ? t('auth.logIn') : t('auth.signUp')}
+                  </Text>
                 )}
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.switchButton} onPress={() => setIsLogin(!isLogin)}>
-                <Text style={[styles.switchText, { color: colors.primary }]}>
-                  {isLogin ? "Need an account? Sign Up" : 'Already have an account? Log In'}
+                <Text style={[styles.switchText, { color: colors.primary }, dirStyle]}>
+                  {isLogin ? t('auth.needAccountSignUp') : t('auth.haveAccountLogIn')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -755,8 +764,8 @@ export default function LoginScreen() {
             ) : (
               <>
                 <Feather name="user" size={15} color={colors.foreground} />
-                <Text style={[styles.guestButtonText, { color: colors.foreground }]}>
-                  Continue as Guest Reader
+                <Text style={[styles.guestButtonText, { color: colors.foreground }, dirStyle]}>
+                  {t('auth.continueAsGuest')}
                 </Text>
               </>
             )}
@@ -779,8 +788,8 @@ export default function LoginScreen() {
               <View style={{ width: 20, height: 20, borderRadius: 6, overflow: 'hidden', backgroundColor: '#FFFDF8', borderWidth: 1, borderColor: `${colors.sageDeep}44` }}>
                 <Image source={APP_ART.kidExplorer} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               </View>
-              <Text style={[styles.kidJoinPillText, { color: colors.foreground }]}>
-                Are you a kid? Join with a parent code
+              <Text style={[styles.kidJoinPillText, { color: colors.foreground }, dirStyle]}>
+                {t('auth.kidJoinPrompt')}
               </Text>
               <Feather
                 name={showKidJoin ? 'chevron-up' : 'chevron-down'}
@@ -806,10 +815,10 @@ export default function LoginScreen() {
                       color: colors.foreground,
                     },
                   ]}
-                  placeholder="6-char code"
+                  placeholder={t('auth.kidCodePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={kidInviteInput}
-                  onChangeText={(t) => setKidInviteInput(t.toUpperCase().slice(0, 8))}
+                  onChangeText={(tVal) => setKidInviteInput(tVal.toUpperCase().slice(0, 8))}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   maxLength={8}
@@ -826,7 +835,7 @@ export default function LoginScreen() {
                   {isKidJoinLoading ? (
                     <ActivityIndicator color="#FFFFFF" size="small" />
                   ) : (
-                    <Text style={styles.kidJoinSubmitText}>Join Family</Text>
+                    <Text style={styles.kidJoinSubmitText}>{t('auth.joinFamily')}</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -849,7 +858,7 @@ export default function LoginScreen() {
             >
               <Feather name="code" size={13} color={colors.mutedForeground} />
               <Text style={[styles.devButtonText, { color: colors.mutedForeground }]}>
-                Developer Quick Login
+                {t('auth.devQuickLogin')}
               </Text>
             </TouchableOpacity>
           )}

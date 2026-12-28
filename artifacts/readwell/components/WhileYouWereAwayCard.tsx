@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
 import { useCoach } from '@/context/CoachContext';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface Props {
   onOpenCoach?: () => void;
@@ -13,6 +14,7 @@ interface Props {
 
 export function WhileYouWereAwayCard({ onOpenCoach, style }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { digest, dismissDigest, strategy } = useCoach();
 
   if (!digest) return null;
@@ -44,7 +46,7 @@ export function WhileYouWereAwayCard({ onOpenCoach, style }: Props) {
           <View style={styles.badgeGroup}>
             <View style={[styles.stagePill, { backgroundColor: `${colors.terracotta}18` }]}>
               <Text style={[styles.stagePillText, { color: colors.terracotta }]}>
-                WELCOME BACK
+                {t('home.welcomeBack')}
               </Text>
             </View>
           </View>
@@ -57,12 +59,14 @@ export function WhileYouWereAwayCard({ onOpenCoach, style }: Props) {
         {/* Title */}
         <View style={styles.titleRow}>
           <Text style={[styles.displayTitle, { color: colors.foreground }]}>
-            Your Reading Catch-Up
+            {t('home.readingCatchUp')}
           </Text>
           <Text style={[styles.timeSubtitle, { color: colors.mutedForeground }]}>
             {digest.daysAway
-              ? `${digest.daysAway} ${digest.daysAway === 1 ? 'day' : 'days'} since your last session`
-              : 'Ready to pick up where you left off'}
+              ? digest.daysAway === 1
+                ? t('home.daySinceLast')
+                : t('home.daysSinceLast', { days: digest.daysAway })
+              : t('home.readyToPickUp')}
           </Text>
         </View>
 
@@ -78,11 +82,11 @@ export function WhileYouWereAwayCard({ onOpenCoach, style }: Props) {
             style={[styles.btnFelt, { backgroundColor: colors.honey }]}
             activeOpacity={0.85}
           >
-            <Text style={styles.btnFeltText}>Chat with Coach</Text>
+            <Text style={styles.btnFeltText}>{t('home.chatWithCoach')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity onPress={handleDismiss} style={styles.dismissBtn}>
-            <Text style={[styles.dismissText, { color: colors.mutedForeground }]}>Dismiss</Text>
+            <Text style={[styles.dismissText, { color: colors.mutedForeground }]}>{t('home.dismiss')}</Text>
           </TouchableOpacity>
         </View>
       </View>

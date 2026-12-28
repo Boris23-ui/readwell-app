@@ -15,6 +15,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useColors } from '@/hooks/useColors';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { getProPlan, parsePayPalReturnParams } from '@/context/entitlementHelpers';
 import {
   ApiRequestError,
@@ -46,6 +47,7 @@ const PRO_HIGHLIGHTS = [
 
 export default function BillingScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
     plan?: string;
@@ -452,7 +454,7 @@ export default function BillingScreen() {
           <Feather name="arrow-left" size={20} color={colors.foreground} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.foreground }]}>
-          Plans & PayPal Billing
+          {t('billing.headerTitle')}
         </Text>
         <View style={{ width: 32 }} />
       </View>
@@ -666,13 +668,13 @@ export default function BillingScreen() {
               <Text style={[styles.usageValue, { color: colors.foreground }]}>
                 {quizQuota.unlimited ? 'Unlimited' : `${quizQuota.used}/${quizQuota.limit}`}
               </Text>
-              <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>Quizzes today</Text>
+              <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>{t('billing.quizzesToday')}</Text>
             </View>
             <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <Text style={[styles.usageValue, { color: colors.foreground }]}>
                 {coachQuota.unlimited ? 'Unlimited' : `${coachQuota.used}/${coachQuota.limit}`}
               </Text>
-              <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>Coach chats</Text>
+              <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>{t('billing.coachChats')}</Text>
             </View>
             <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <Text style={[styles.usageValue, { color: colors.foreground }]}>
@@ -716,10 +718,10 @@ export default function BillingScreen() {
         {/* Billing Cycle Toggle */}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-            Choose your billing cycle
+            {t('billing.chooseCycle')}
           </Text>
           <Text style={[styles.sectionSub, { color: colors.mutedForeground }]}>
-            Secure checkout powered by PayPal Business. Gate volume, never your daily habit.
+            {t('billing.chooseCycleSub')}
           </Text>
         </View>
 
@@ -744,7 +746,7 @@ export default function BillingScreen() {
                 { color: cycle === 'monthly' ? colors.foreground : colors.mutedForeground },
               ]}
             >
-              Monthly
+              {t('billing.monthly')}
             </Text>
             <Text
               style={[
@@ -772,11 +774,11 @@ export default function BillingScreen() {
                   { color: cycle === 'annual' ? colors.foreground : colors.mutedForeground },
                 ]}
               >
-                Annual
+                {t('billing.annual')}
               </Text>
               <View style={[styles.savePill, { backgroundColor: `${colors.sage}33` }]}>
                 <Text style={[styles.savePillText, { color: colors.sageDeep }]}>
-                  Save {savingsPercent}%
+                  {t('billing.savePercent', { percent: savingsPercent })}
                 </Text>
               </View>
             </View>

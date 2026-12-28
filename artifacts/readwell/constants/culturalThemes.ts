@@ -916,3 +916,25 @@ export function buildRolePalette(
     },
   };
 }
+
+export function resolveRoleBackdropArt(
+  role: AccountRole,
+  culturalTheme: CulturalThemeConfig,
+): ImageSourcePropType {
+  if (role === 'parent') return culturalTheme.parentBannerArt;
+  if (role === 'kid') return culturalTheme.heroArt;
+  return THEME_ART.individualAtelier;
+}
+
+export function resolveRoleBackdropOpacity(
+  role: AccountRole,
+  isDark: boolean,
+  surface: 'hero' | 'utility' = 'hero',
+): number | undefined {
+  if (surface === 'utility') {
+    if (role === 'individual') return isDark ? 0.12 : 0.08;
+    return isDark ? 0.15 : 0.10;
+  }
+  if (role === 'individual') return isDark ? 0.14 : 0.10;
+  return undefined;
+}

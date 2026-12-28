@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { DailyActivity } from '@/types';
 
 interface Props {
@@ -12,6 +13,7 @@ const DAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 export function WeeklyChart({ activities, goalMinutes }: Props) {
   const colors = useColors();
+  const { languageMeta, t } = useLanguage();
 
   // Build last 7 days
   const days = Array.from({ length: 7 }, (_, i) => {
@@ -19,8 +21,15 @@ export function WeeklyChart({ activities, goalMinutes }: Props) {
     d.setDate(d.getDate() - (6 - i));
     const dateStr = d.toISOString().split('T')[0];
     const activity = activities.find(a => a.date === dateStr);
+    let label = DAY_LABELS[d.getDay()];
+    try {
+      const formatted = new Intl.DateTimeFormat(languageMeta.locale, { weekday: 'short' }).format(d);
+      if (formatted) label = formatted.replace('.', '').slice(0, 3);
+    } catch {
+      label = DAY_LABELS[d.getDay()];
+    }
     return {
-      label: DAY_LABELS[d.getDay()],
+      label,
       minutes: activity?.minutesRead ?? 0,
       isToday: i === 6,
       goalMet: activity?.goalMet ?? false,
@@ -77,7 +86,9 @@ export function WeeklyChart({ activities, goalMinutes }: Props) {
       </View>
       <View style={[styles.goalLine, { bottom: 34 + Math.round((goalMinutes / maxMinutes) * BAR_HEIGHT) - 1 }]}>
         <View style={[styles.goalDash, { borderColor: `${colors.primary}60` }]} />
-        <Text style={[styles.goalLabel, { color: `${colors.primary}80` }]}>goal</Text>
+        <Text style={[styles.goalLabel, { color: `${colors.primary}80` }]}>
+          {t('stats.goalLine')}
+        </Text>
       </View>
     </View>
   );

@@ -17,6 +17,7 @@ import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
@@ -44,6 +45,8 @@ import type { Book } from '@/types';
 export default function HomeScreen() {
   const colors = useColors();
   const { culturalTheme, isDark } = useThemeMode();
+  const { isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const [showThemeModal, setShowThemeModal] = React.useState(false);
   const insets = useSafeAreaInsets();
   const { width, isCompactPhone, horizontalPadding, tabBar } = useResponsive();
@@ -80,7 +83,7 @@ export default function HomeScreen() {
 
   const hour = new Date().getHours();
   const greeting =
-    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    hour < 12 ? t('home.goodMorning') : hour < 17 ? t('home.goodAfternoon') : t('home.goodEvening');
   const rawGreetingName =
     effectiveRole === 'kid' && activeKidProfile?.name?.trim()
       ? activeKidProfile.name
@@ -146,11 +149,11 @@ export default function HomeScreen() {
             <View style={[styles.heroIconWrap, { backgroundColor: `${colors.terracotta}16` }]}>
               <Feather name="book-open" size={26} color={colors.terracotta} />
             </View>
-            <Text style={[styles.heroTitle, { color: colors.foreground }]}>
-              Start your daily reading habit
+            <Text style={[styles.heroTitle, { color: colors.foreground }, dirStyle]}>
+              {t('home.startHabitTitle')}
             </Text>
-            <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
-              Import a PDF, paste an article, or jump right into a 3-minute starter passage with a quick AI check at the end.
+            <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }, dirStyle]}>
+              {t('home.startHabitSub')}
             </Text>
 
             <View style={[styles.emptyCtaRow, isCompact && styles.emptyCtaColumn]}>
@@ -163,7 +166,7 @@ export default function HomeScreen() {
                 activeOpacity={0.85}
               >
                 <Feather name="plus" size={16} color="#1F1C18" />
-                <Text style={styles.primaryCtaText} numberOfLines={1}>Import a Book</Text>
+                <Text style={styles.primaryCtaText} numberOfLines={1}>{t('home.importABook')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -178,7 +181,7 @@ export default function HomeScreen() {
               >
                 <Feather name="play" size={14} color={colors.terracotta} />
                 <Text style={[styles.secondaryCtaText, { color: colors.foreground }]} numberOfLines={1}>
-                  Try Starter Read
+                  {t('home.tryStarterRead')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -199,10 +202,10 @@ export default function HomeScreen() {
       primaryBook.segments[Math.min(completedSegments, Math.max(0, totalSegments - 1))];
     const positionLabel =
       primaryBook.status === 'finished'
-        ? 'Completed'
+        ? t('home.completed')
         : primaryBook.sourceType === 'pdf' && primaryBook.pages?.length
-        ? `Page ${activeSeg?.pageStart ?? 1} of ${primaryBook.pages.length}`
-        : `Section ${Math.min(completedSegments + 1, totalSegments)} of ${totalSegments}`;
+        ? t('home.pageOf', { current: activeSeg?.pageStart ?? 1, total: primaryBook.pages.length })
+        : t('home.sectionOf', { current: Math.min(completedSegments + 1, totalSegments), total: totalSegments });
 
     const accent = primaryBook.coverColor || colors.terracotta;
 
@@ -230,7 +233,7 @@ export default function HomeScreen() {
           <View style={styles.heroTopRow}>
             <View style={[styles.eyebrowPill, { backgroundColor: `${accent}18` }]}>
               <Text style={[styles.eyebrowText, { color: accent }]}>
-                {primaryBook.status === 'finished' ? 'RECENTLY FINISHED' : 'CONTINUE READING'}
+                {primaryBook.status === 'finished' ? t('home.recentlyFinished') : t('home.continueReadingUpper')}
               </Text>
             </View>
             <Text style={[styles.positionText, { color: colors.mutedForeground }]}>
@@ -249,7 +252,7 @@ export default function HomeScreen() {
                 {primaryBook.title}
               </Text>
               <Text style={[styles.heroBookAuthor, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {primaryBook.author || 'Imported reading'}
+                {primaryBook.author || t('home.importedReading')}
               </Text>
             </View>
           </View>
@@ -274,10 +277,10 @@ export default function HomeScreen() {
           <View style={[styles.primaryCtaFull, { backgroundColor: colors.honey }]}>
             <Text style={styles.primaryCtaText}>
               {primaryBook.status === 'finished'
-                ? 'Read Again'
+                ? t('home.readAgain')
                 : completedSegments > 0
-                ? 'Continue Reading'
-                : 'Start Reading'}
+                ? t('home.continueReading')
+                : t('home.startReading')}
             </Text>
             <Feather name="arrow-right" size={16} color="#1F1C18" />
           </View>
@@ -336,7 +339,7 @@ export default function HomeScreen() {
             {profile?.streakCurrent ?? 0}
           </Text>
           <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>
-            DAY STREAK
+            {t('home.dayStreak')}
           </Text>
         </TouchableOpacity>
       </Animated.View>
@@ -365,7 +368,7 @@ export default function HomeScreen() {
           >
             <View style={styles.ringCenter}>
               <Text style={[styles.ringNum, { color: colors.foreground }]}>{todayMinutes}</Text>
-              <Text style={[styles.ringMinLabel, { color: colors.mutedForeground }]}>min</Text>
+              <Text style={[styles.ringMinLabel, { color: colors.mutedForeground }]}>{t('common.min')}</Text>
             </View>
           </ProgressRing>
           <Text
@@ -374,7 +377,7 @@ export default function HomeScreen() {
               { color: goalMet ? colors.sageDeep : colors.mutedForeground, marginTop: 4 },
             ]}
           >
-            {goalMet ? 'GOAL MET' : `GOAL ${goalMinutes}M`}
+            {goalMet ? t('home.goalMet') : t('home.goalTarget', { minutes: goalMinutes })}
           </Text>
         </TouchableOpacity>
       </Animated.View>
@@ -395,7 +398,7 @@ export default function HomeScreen() {
           ]}
         >
           <Text style={[styles.statBigNum, isCompactPhone && styles.statBigNumCompact, { color: colors.slateDeep }]}>{xp}</Text>
-          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>TOTAL XP</Text>
+          <Text style={[styles.statLabelMono, { color: colors.mutedForeground }]}>{t('home.totalXp')}</Text>
           <View style={[styles.xpTrack, { backgroundColor: colors.muted }]}>
             <View
               style={[
@@ -405,7 +408,7 @@ export default function HomeScreen() {
             />
           </View>
           <Text style={[styles.xpNextMono, { color: colors.mutedForeground }]}>
-            {xpProgress.required - xpProgress.current} to Lv {(profile?.level ?? 1) + 1}
+            {t('home.xpToLevel', { xp: xpProgress.required - xpProgress.current, level: (profile?.level ?? 1) + 1 })}
           </Text>
         </TouchableOpacity>
       </Animated.View>
@@ -440,22 +443,22 @@ export default function HomeScreen() {
           </View>
 
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[styles.coachTitle, { color: colors.foreground }]}>
-              Reading Coach
+            <Text style={[styles.coachTitle, { color: colors.foreground }, dirStyle]}>
+              {t('home.readingCoach')}
             </Text>
-            <Text style={[styles.coachSub, { color: colors.mutedForeground }]} numberOfLines={2}>
-              Discuss passages & review flashcards
+            <Text style={[styles.coachSub, { color: colors.mutedForeground }, dirStyle]} numberOfLines={2}>
+              {t('home.readingCoachSub')}
             </Text>
           </View>
 
           <View style={styles.coachRightCol}>
             {hasFeature('sm2Flashcards') && dueFlashcards.length > 0 && (
               <View style={[styles.dueBadge, { backgroundColor: colors.destructive }]}>
-                <Text style={styles.dueBadgeText}>{dueFlashcards.length} due</Text>
+                <Text style={styles.dueBadgeText}>{t('home.dueCount', { count: dueFlashcards.length })}</Text>
               </View>
             )}
             <View style={[styles.btnEnterMini, { backgroundColor: `${colors.terracotta}15` }]}>
-              <Text style={[styles.btnEnterMiniText, { color: colors.terracotta }]}>Chat</Text>
+              <Text style={[styles.btnEnterMiniText, { color: colors.terracotta }]}>{t('home.chatBtn')}</Text>
               <Feather name="chevron-right" size={14} color={colors.terracotta} />
             </View>
           </View>
@@ -481,8 +484,8 @@ export default function HomeScreen() {
         style={[styles.section, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}
       >
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.displayHeading, { color: colors.foreground }]}>
-            Picked for your interests
+          <Text style={[styles.displayHeading, { color: colors.foreground }, dirStyle]}>
+            {t('home.pickedForInterests')}
           </Text>
         </View>
         <View style={{ marginTop: 10, gap: 10 }}>
@@ -505,7 +508,7 @@ export default function HomeScreen() {
                   {item.title}
                 </Text>
                 <Text style={[styles.starterPickAuthor, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  {item.author} · {item.segments.length} sections
+                  {item.author} · {t('home.sectionsCount', { count: item.segments.length })}
                 </Text>
               </View>
               <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
@@ -524,11 +527,11 @@ export default function HomeScreen() {
         style={[styles.section, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}
       >
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.displayHeading, { color: colors.foreground }]}>
-            Also in progress
+          <Text style={[styles.displayHeading, { color: colors.foreground }, dirStyle]}>
+            {t('home.alsoInProgress')}
           </Text>
           <TouchableOpacity onPress={() => router.push('/(tabs)/library')}>
-            <Text style={[styles.seeAllText, { color: colors.terracotta }]}>See library</Text>
+            <Text style={[styles.seeAllText, { color: colors.terracotta }]}>{t('home.seeLibrary')}</Text>
           </TouchableOpacity>
         </View>
         <View style={{ marginTop: 12 }}>
@@ -555,11 +558,11 @@ export default function HomeScreen() {
         style={[styles.section, isWide && { paddingHorizontal: 0, marginBottom: 0 }]}
       >
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.displayHeading, { color: colors.foreground }]}>
-            From your parent
+          <Text style={[styles.displayHeading, { color: colors.foreground }, dirStyle]}>
+            {t('home.fromYourParent')}
           </Text>
           <TouchableOpacity onPress={() => router.push('/(tabs)/library')}>
-            <Text style={[styles.seeAllText, { color: colors.terracotta }]}>See library</Text>
+            <Text style={[styles.seeAllText, { color: colors.terracotta }]}>{t('home.seeLibrary')}</Text>
           </TouchableOpacity>
         </View>
         <View style={{ marginTop: 10, gap: 10 }}>
@@ -594,7 +597,7 @@ export default function HomeScreen() {
                     {item.bookSnapshot?.title || 'Shared Book'}
                   </Text>
                   <Text style={[styles.starterPickAuthor, { color: colors.mutedForeground }]} numberOfLines={1}>
-                    {progressPct}% read · {item.rewardStars} stars reward
+                    {t('home.starsReward', { pct: progressPct, stars: item.rewardStars })}
                     {item.rewardGoal ? ` · ${item.rewardGoal}` : ''}
                   </Text>
                 </View>
@@ -676,7 +679,7 @@ export default function HomeScreen() {
                 }}
               >
                 <Text style={{ color: colors.slateDeep, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 1 }}>
-                  {colors.roleStyle.roleBadgeLabel}
+                  {t('home.roleAtelier')}
                 </Text>
               </View>
 
@@ -742,7 +745,7 @@ export default function HomeScreen() {
                 activeOpacity={0.8}
               >
                 <Feather name="plus" size={14} color={colors.slateDeep} />
-                <Text style={[styles.importHeaderBtnText, { color: colors.slateDeep }]}>Import</Text>
+                <Text style={[styles.importHeaderBtnText, { color: colors.slateDeep }]}>{t('common.import')}</Text>
               </TouchableOpacity>
             </View>
 

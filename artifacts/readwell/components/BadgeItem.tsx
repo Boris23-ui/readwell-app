@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { BadgeKey, BADGE_INFO } from '@/types';
 
 interface Props {
@@ -11,7 +12,9 @@ interface Props {
 
 export function BadgeItem({ badgeKey, earned = true }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const info = BADGE_INFO[badgeKey];
+  const label = t(`stats.badge.${badgeKey}` as any) || info.name;
 
   return (
     <View style={styles.wrapper}>
@@ -37,7 +40,7 @@ export function BadgeItem({ badgeKey, earned = true }: Props) {
         ]}
         numberOfLines={2}
       >
-        {info.name}
+        {label}
       </Text>
     </View>
   );

@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
 import { useEntitlements } from './EntitlementContext';
+import { useLanguage } from './LanguageContext';
+import { tryResolveAppLanguage } from '@/i18n';
 import {
   UserProfile,
   Book,
@@ -85,6 +87,7 @@ const AppContext = createContext<AppContextType | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
   const { isPro } = useEntitlements();
+  const { language, hasExplicitChoice, setLanguage } = useLanguage();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [books, setBooks] = useState<Book[]>([]);
   const [sessions, setSessions] = useState<ReadingSession[]>([]);
@@ -109,7 +112,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         // Load Profile
         const loadedProfile = await getProfileFromDb(currentUserId, DEFAULT_PROFILE);
-        if (isMounted) setProfile(loadedProfile);
+        const profileLang =
+          tryResolveAppLanguage(loadedProfile.preferredLanguage) ??
+          tryResolveAppLanguage(user?.preferredLanguage);
+        let nextProfile = loadedProfile;
+        if (profileLang && (user?.uid || !hasExplicitChoice)) {
+          setLanguage(profileLang).catch(() => {});
+          if (!loadedProfile.preferredLanguage) {
+            nextProfile = { ...loadedProfile, preferredLanguage: profileLang };
+          }
+        } else if (hasExplicitChoice && !loadedProfile.preferredLanguage) {
+          nextProfile = { ...loadedProfile, preferredLanguage: language };
+        }
+        if (isMounted) setProfile(nextProfile);
 
         // Load Books
         const loadedBooks = await getBooksFromDb(currentUserId);

@@ -20,6 +20,7 @@ export interface AuthUser {
   displayName?: string | null;
   photoUrl?: string | null;
   provider?: 'google' | 'apple' | 'password' | 'guest';
+  preferredLanguage?: string | null;
 }
 
 interface AuthContextType {
@@ -30,7 +31,11 @@ interface AuthContextType {
   signInWithGoogle: () => Promise<void>;
   signInWithApple: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<{ confirmationRequired?: boolean } | void>;
+  signUp: (
+    email: string,
+    password: string,
+    preferredLanguage?: string,
+  ) => Promise<{ confirmationRequired?: boolean } | void>;
   signOut: () => Promise<void>;
   devBypassLogin: () => Promise<void>;
 }
@@ -74,6 +79,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       displayName: meta.full_name || meta.name || meta.display_name || supabaseUser.email?.split('@')[0] || 'Reader',
       photoUrl: meta.avatar_url || meta.picture || null,
       provider,
+      preferredLanguage:
+        typeof meta.preferred_language === 'string' && meta.preferred_language.trim()
+          ? meta.preferred_language.trim()
+          : null,
     };
   };
 
@@ -373,7 +382,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signUp = async (
     email: string,
     password: string,
+    preferredLanguage?: string,
   ): Promise<{ confirmationRequired?: boolean } | void> => {
+    const cleanLanguage =
+      typeof preferredLanguage === 'string' && preferredLanguage.trim()
+        ? preferredLanguage.trim()
+        : undefined;
     if (isSupabaseConfigured()) {
       const emailRedirectTo =
         Platform.OS === 'web' && typeof window !== 'undefined'
@@ -384,7 +398,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         password,
         options: {
           emailRedirectTo,
-          data: { display_name: email.split('@')[0] },
+          data: {
+            display_name: email.split('@')[0],
+            ...(cleanLanguage ? { preferred_language: cleanLanguage } : {}),
+          },
         },
       });
       if (error) throw error;
@@ -405,6 +422,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email,
         displayName: email.split('@')[0],
         provider: 'password',
+        ...(cleanLanguage ? { preferredLanguage: cleanLanguage } : {}),
       };
       await AsyncStorage.setItem(LOCAL_USER_KEY, JSON.stringify(localUser));
       await AsyncStorage.removeItem(GUEST_MODE_KEY);

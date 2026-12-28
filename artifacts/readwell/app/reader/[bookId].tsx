@@ -23,6 +23,7 @@ import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import PdfReader from '@/components/PdfReader';
 import { CoachChatView } from '@/components/CoachChatView';
 import { OwlMascot } from '@/components/OwlMascot';
@@ -70,6 +71,7 @@ export default function ReaderScreen() {
   const { addCard } = useCoach();
   const { isPro, getQuota, hasFeature, openUpgradeModal, refreshEntitlements } = useEntitlements();
   const { effectiveRole, activeKidProfile, sendPresenceHeartbeat } = useFamily();
+  const { t } = useLanguage();
   const book = getBookById(bookId ?? '');
 
   const [showFinishCard, setShowFinishCard] = useState(false);
@@ -853,7 +855,10 @@ export default function ReaderScreen() {
             </Text>
           </TouchableOpacity>
           <Text style={[styles.ttsProgressText, { color: activePalette.mutedInk }]} numberOfLines={1}>
-            Paragraph {Math.min(ttsBlockIdx + 1, Math.max(1, ttsBlocks.length))} of {Math.max(1, ttsBlocks.length)}
+            {t('reader.paragraphOf', {
+              current: Math.min(ttsBlockIdx + 1, Math.max(1, ttsBlocks.length)),
+              total: Math.max(1, ttsBlocks.length),
+            })}
           </Text>
           <TouchableOpacity
             onPress={() => {
@@ -922,7 +927,7 @@ export default function ReaderScreen() {
                 ]}
               >
                 <Text style={[styles.fontPillText, { fontFamily: 'Newsreader_600SemiBold', color: useSerif ? colors.primary : activePalette.ink }]}>
-                  Book Serif
+                  {t('reader.bookSerif')}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -939,7 +944,7 @@ export default function ReaderScreen() {
                 ]}
               >
                 <Text style={[styles.fontPillText, { fontFamily: 'Inter_600SemiBold', color: !useSerif ? colors.primary : activePalette.ink }]}>
-                  Clean Sans
+                  {t('reader.cleanSans')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1013,7 +1018,7 @@ export default function ReaderScreen() {
                     { color: layoutMode === 'classic' ? colors.primary : activePalette.ink },
                   ]}
                 >
-                  Book Page
+                  {t('reader.bookPage')}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1041,7 +1046,7 @@ export default function ReaderScreen() {
                     { color: layoutMode === 'separated' ? colors.primary : activePalette.ink },
                   ]}
                 >
-                  Cards
+                  {t('reader.cards')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1104,7 +1109,7 @@ export default function ReaderScreen() {
                     { color: showingOriginalView ? colors.primary : activePalette.mutedInk },
                   ]}
                 >
-                  Original File
+                  {t('reader.originalFile')}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1129,7 +1134,7 @@ export default function ReaderScreen() {
                     { color: !showingOriginalView ? colors.primary : activePalette.mutedInk },
                   ]}
                 >
-                  Study View
+                  {t('reader.studyView')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1198,7 +1203,7 @@ export default function ReaderScreen() {
                 >
                   <Feather name="chevron-left" size={16} color={activePalette.ink} />
                   <Text style={[styles.prevPageBtnText, { color: activePalette.ink }]}>
-                    Previous Page
+                    {t('reader.previousPage')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -1220,7 +1225,7 @@ export default function ReaderScreen() {
                 >
                   <Feather name="zap" size={15} color={book.coverColor} />
                   <Text style={[styles.simplifyBtnText, { color: book.coverColor }]}>
-                    {isSimplifying ? 'Simplifying...' : 'Simplify Section'}
+                    {isSimplifying ? t('reader.simplifying') : t('reader.simplifySection')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -1243,7 +1248,7 @@ export default function ReaderScreen() {
             >
               <OwlMascot size={20} variant="reading" />
               <Text style={[styles.coachDiscussBtnText, { color: book.coverColor }]}>
-                Discuss this chapter with Coach
+                {t('reader.discussWithCoach')}
               </Text>
             </TouchableOpacity>
 
@@ -1259,7 +1264,7 @@ export default function ReaderScreen() {
                 style={styles.doneBtn}
               >
                 <Feather name="check-circle" size={20} color="#FFF" />
-                <Text style={styles.doneBtnText}>I've finished reading this page</Text>
+                <Text style={styles.doneBtnText}>{t('reader.finishedReadingPage')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>
@@ -1301,7 +1306,7 @@ export default function ReaderScreen() {
             <Feather name="help-circle" size={26} color={book.coverColor} />
           </View>
           <Text style={[styles.quizCardTitle, { color: colors.foreground }]}>
-            Quick check!
+            {t('reader.quickCheckTitle')}
           </Text>
           {isQuizReady && (
             <View
@@ -1313,12 +1318,12 @@ export default function ReaderScreen() {
             >
               <Feather name="zap" size={12} color={colors.sageDeep} />
               <Text style={[styles.quizReadyPillText, { color: colors.sageDeep }]}>
-                Quiz ready — opens instantly
+                {t('reader.quizReadyInstant')}
               </Text>
             </View>
           )}
           <Text style={[styles.quizCardSub, { color: colors.mutedForeground }]}>
-            5 short questions about what you just read. Earns you XP and builds your comprehension score.
+            {t('reader.quickCheckSub')}
           </Text>
           <TouchableOpacity
             testID="reader-take-quiz-btn"
@@ -1326,12 +1331,12 @@ export default function ReaderScreen() {
             style={[styles.quizBtn, { backgroundColor: book.coverColor }]}
             activeOpacity={0.85}
           >
-            <Text style={styles.quizBtnText}>Take Quiz</Text>
+            <Text style={styles.quizBtnText}>{t('reader.takeQuiz')}</Text>
             <Feather name="arrow-right" size={18} color="#FFF" />
           </TouchableOpacity>
           <TouchableOpacity testID="reader-skip-quiz-btn" onPress={handleSkipQuiz} style={styles.skipBtn}>
             <Text style={[styles.skipBtnText, { color: colors.mutedForeground }]}>
-              {segmentIndex + 1 >= totalSegments ? 'Skip & finish' : 'Skip & continue'}
+              {segmentIndex + 1 >= totalSegments ? t('reader.skipAndFinish') : t('reader.skipAndContinue')}
             </Text>
           </TouchableOpacity>
         </Animated.View>

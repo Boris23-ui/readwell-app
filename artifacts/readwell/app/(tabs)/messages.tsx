@@ -6,14 +6,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
 import { CoachChatView } from '@/components/CoachChatView';
 import { FamilyMessagesView } from '@/components/FamilyMessagesView';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 
 export default function LearnerMessagesScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { tabBar } = useResponsive();
   const { effectiveRole, unreadCount } = useFamily();
+  const { t } = useLanguage();
+  const { isDark, culturalTheme } = useThemeMode();
   const params = useLocalSearchParams<{ kidId?: string; tab?: string }>();
 
   const isFamilyMember = effectiveRole === 'parent' || effectiveRole === 'kid';
@@ -35,110 +45,114 @@ export default function LearnerMessagesScreen() {
   // ClassicTabLayout uses an absolute bottom tab bar; keep the chat composer cleanly above it.
   const bottomClearance = tabBar.clearance;
 
-  if (!isFamilyMember) {
-    return (
-      <View
-        style={[
-          styles.screen,
-          {
-            backgroundColor: colors.background,
-            paddingTop: Platform.OS === 'web' ? 12 : insets.top,
-            paddingBottom: bottomClearance,
-          },
-        ]}
-      >
-        <CoachChatView />
-      </View>
-    );
-  }
-
   return (
     <View
       style={[
         styles.screen,
         {
           backgroundColor: colors.background,
-          paddingTop: Platform.OS === 'web' ? 12 : insets.top,
+          paddingTop: Platform.OS === 'web' ? 14 : insets.top + 6,
           paddingBottom: bottomClearance,
         },
       ]}
     >
-      <View style={styles.switcherOuter}>
-        <View
-          style={[
-            styles.switcherTrack,
-            { backgroundColor: colors.cardFelt, borderColor: colors.border },
-          ]}
-        >
-          <TouchableOpacity
-            testID="messages-tab-family"
-            onPress={() => setActiveTab('family')}
-            activeOpacity={0.82}
-            style={[
-              styles.switcherPill,
-              activeTab === 'family' && [
-                styles.switcherPillActive,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ],
-            ]}
-          >
-            <Feather
-              name="message-circle"
-              size={14}
-              color={activeTab === 'family' ? colors.terracotta : colors.mutedForeground}
-            />
-            <Text
-              style={[
-                styles.switcherText,
-                {
-                  color: activeTab === 'family' ? colors.foreground : colors.mutedForeground,
-                },
-              ]}
-            >
-              Family Chat
-            </Text>
-            {unreadCount > 0 && (
-              <View style={[styles.badge, { backgroundColor: colors.terracotta }]}>
-                <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
+      <AmbientArtBackdrop
+        source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+        opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'utility')}
+        height={380}
+      />
 
-          <TouchableOpacity
-            testID="messages-tab-coach"
-            onPress={() => setActiveTab('coach')}
-            activeOpacity={0.82}
-            style={[
-              styles.switcherPill,
-              activeTab === 'coach' && [
-                styles.switcherPillActive,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ],
-            ]}
-          >
-            <Feather
-              name="cpu"
-              size={14}
-              color={activeTab === 'coach' ? colors.sageDeep : colors.mutedForeground}
-            />
-            <Text
-              style={[
-                styles.switcherText,
-                {
-                  color: activeTab === 'coach' ? colors.foreground : colors.mutedForeground,
-                },
-              ]}
-            >
-              AI Coach
-            </Text>
-          </TouchableOpacity>
-        </View>
+      <View style={styles.roleBarWrap}>
+        <EditorialRoleBar
+          sectionLabel={
+            effectiveRole === 'parent'
+              ? 'MESSAGES'
+              : effectiveRole === 'kid'
+                ? 'ADVENTURE CHAT'
+                : 'SOCRATIC COACH'
+          }
+          themePickerTestID="messages-theme-picker-btn"
+        />
       </View>
 
-      {activeTab === 'family' ? (
-        <FamilyMessagesView initialKidId={params.kidId} />
-      ) : (
+      {isFamilyMember && (
+        <View style={styles.switcherOuter}>
+          <View
+            style={[
+              styles.switcherTrack,
+              { backgroundColor: `${colors.cardFelt}E6`, borderColor: colors.border },
+            ]}
+          >
+            <TouchableOpacity
+              testID="messages-tab-family"
+              onPress={() => setActiveTab('family')}
+              activeOpacity={0.82}
+              style={[
+                styles.switcherPill,
+                activeTab === 'family' && [
+                  styles.switcherPillActive,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                ],
+              ]}
+            >
+              <Feather
+                name="message-circle"
+                size={14}
+                color={activeTab === 'family' ? colors.terracotta : colors.mutedForeground}
+              />
+              <Text
+                style={[
+                  styles.switcherText,
+                  {
+                    color: activeTab === 'family' ? colors.foreground : colors.mutedForeground,
+                  },
+                ]}
+              >
+                {t('messages.familyChat')}
+              </Text>
+              {unreadCount > 0 && (
+                <View style={[styles.badge, { backgroundColor: colors.terracotta }]}>
+                  <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="messages-tab-coach"
+              onPress={() => setActiveTab('coach')}
+              activeOpacity={0.82}
+              style={[
+                styles.switcherPill,
+                activeTab === 'coach' && [
+                  styles.switcherPillActive,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                ],
+              ]}
+            >
+              <Feather
+                name="cpu"
+                size={14}
+                color={activeTab === 'coach' ? colors.sageDeep : colors.mutedForeground}
+              />
+              <Text
+                style={[
+                  styles.switcherText,
+                  {
+                    color: activeTab === 'coach' ? colors.foreground : colors.mutedForeground,
+                  },
+                ]}
+              >
+                {t('messages.aiCoach')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {!isFamilyMember || activeTab === 'coach' ? (
         <CoachChatView />
+      ) : (
+        <FamilyMessagesView initialKidId={params.kidId} />
       )}
     </View>
   );
@@ -146,9 +160,13 @@ export default function LearnerMessagesScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  roleBarWrap: {
+    paddingHorizontal: 14,
+    paddingBottom: 6,
+  },
   switcherOuter: {
     paddingHorizontal: 14,
-    paddingTop: 6,
+    paddingTop: 2,
     paddingBottom: 8,
   },
   switcherTrack: {

@@ -296,4 +296,17 @@ describe('supabaseDb schema alignment & merge helpers', () => {
     );
     expect(merged).toEqual(['early-bird', 'first-book']);
   });
+
+  it('merges preferred_language cleanly without altering base 001_initial_schema upsert', () => {
+    const baseRow = toSupabaseUserUpsert(SAMPLE_UUID, {
+      ...BASE_PROFILE,
+      preferredLanguage: 'es',
+    }) as Record<string, unknown>;
+    expect(baseRow).not.toHaveProperty('preferred_language');
+
+    const merged = mergeSupabaseUserProfile(BASE_PROFILE, {
+      preferred_language: 'ja',
+    });
+    expect(merged.preferredLanguage).toBe('ja');
+  });
 });

@@ -7,12 +7,14 @@ import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { getDueReviews, ReviewItem, processReviewResult } from '@/utils/reviewQueue';
 import { FlashcardDeckModal } from './FlashcardDeckModal';
 import { APP_ART } from '@/constants/appArt';
 
 export function ReviewQueueCard() {
   const colors = useColors();
+  const { t } = useLanguage();
   const { user } = useAuth();
   const userId = user?.uid || 'guest_user';
   const { dueFlashcards, flashcards } = useCoach();
@@ -90,11 +92,13 @@ export function ReviewQueueCard() {
             <Image source={APP_ART.flashcards} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
           </View>
           <Text style={[styles.title, { color: colors.foreground }]}>
-            {items.length > 0 ? 'Spaced Repetition Review' : 'Concept Flashcards'}
+            {items.length > 0 ? t('home.spacedRepetition') : t('home.conceptFlashcards')}
           </Text>
         </View>
         <Text style={[styles.count, { color: colors.mutedForeground }]}>
-          {items.length > 0 ? `${items.length} question${items.length === 1 ? '' : 's'} due` : `${dueCardsCount} due`}
+          {items.length > 0
+            ? t('home.questionsDue', { count: items.length })
+            : t('home.dueCount', { count: dueCardsCount })}
         </Text>
       </View>
 
@@ -106,7 +110,7 @@ export function ReviewQueueCard() {
           {showAnswer ? (
             <View style={{ gap: 16 }}>
               <View style={[styles.answerBox, { backgroundColor: `${colors.sage}15`, borderColor: `${colors.sageDeep}40` }]}>
-                <Text style={[styles.correctAnswerLabel, { color: colors.sageDeep }]}>Correct Answer</Text>
+                <Text style={[styles.correctAnswerLabel, { color: colors.sageDeep }]}>{t('home.correctAnswer')}</Text>
                 <Text style={[styles.correctAnswerText, { color: colors.foreground }]}>
                   {activeItem.question.options?.[activeItem.question.correctIndex!]}
                 </Text>
@@ -114,7 +118,7 @@ export function ReviewQueueCard() {
 
               {activeItem.question.evidenceQuote && (
                 <View style={[styles.answerBox, { backgroundColor: `${colors.primary}10`, borderColor: `${colors.primary}30` }]}>
-                  <Text style={[styles.correctAnswerLabel, { color: colors.primary }]}>Original Evidence</Text>
+                  <Text style={[styles.correctAnswerLabel, { color: colors.primary }]}>{t('home.originalEvidence')}</Text>
                   <Text style={[styles.evidenceText, { color: colors.foreground }]}>
                     "{activeItem.question.evidenceQuote}"
                   </Text>
@@ -124,11 +128,11 @@ export function ReviewQueueCard() {
               <View style={styles.actionRow}>
                 <TouchableOpacity style={[styles.btn, { backgroundColor: colors.destructive }]} onPress={() => handleScore(false)}>
                   <Feather name="x" size={16} color="#FFF" />
-                  <Text style={styles.btnText}>Still Missed</Text>
+                  <Text style={styles.btnText}>{t('home.stillMissed')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={[styles.btn, { backgroundColor: colors.sageDeep }]} onPress={() => handleScore(true)}>
                   <Feather name="check" size={16} color="#FFF" />
-                  <Text style={styles.btnText}>Got It</Text>
+                  <Text style={styles.btnText}>{t('home.gotIt')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -138,7 +142,7 @@ export function ReviewQueueCard() {
               style={[styles.revealBtn, { backgroundColor: colors.honey }]}
               activeOpacity={0.8}
             >
-              <Text style={styles.revealText}>Reveal Answer</Text>
+              <Text style={styles.revealText}>{t('home.revealAnswer')}</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -158,8 +162,8 @@ export function ReviewQueueCard() {
           <Feather name="layers" size={15} color={colors.primary} />
           <Text style={[styles.flashcardsStripText, { color: colors.foreground }]} numberOfLines={1}>
             {hasFlashcardAccess
-              ? `SM-2 Flashcards (${dueCardsCount} due)`
-              : 'Unlock SM-2 Concept Flashcards (Pro)'}
+              ? t('home.sm2FlashcardsDue', { count: dueCardsCount })
+              : t('home.unlockSm2Pro')}
           </Text>
         </View>
         <Feather name="chevron-right" size={15} color={colors.mutedForeground} />

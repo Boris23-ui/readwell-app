@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useFamily } from '@/context/FamilyContext';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -13,6 +14,7 @@ import { SymbolView } from 'expo-symbols';
 
 function NativeTabLayout() {
   const { effectiveRole } = useFamily();
+  const { t } = useLanguage();
   const isParent = effectiveRole === 'parent';
   const isKid = effectiveRole === 'kid';
   const isFamily = isParent || isKid;
@@ -21,15 +23,15 @@ function NativeTabLayout() {
     <NativeTabs>
       <NativeTabs.Trigger name="index">
         <Icon sf={{ default: isKid ? 'sparkles' : 'house', selected: isKid ? 'sparkles' : 'house.fill' }} />
-        <Label>{isParent ? 'Hub' : isKid ? 'Quests' : 'Home'}</Label>
+        <Label>{isParent ? t('tabs.hub') : isKid ? t('tabs.quests') : t('tabs.home')}</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="library">
         <Icon sf={{ default: 'books.vertical', selected: 'books.vertical.fill' }} />
-        <Label>{isKid ? 'Books' : 'Library'}</Label>
+        <Label>{isKid ? t('tabs.books') : t('tabs.library')}</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="stats">
         <Icon sf={{ default: isKid ? 'star' : 'chart.bar', selected: isKid ? 'star.fill' : 'chart.bar.fill' }} />
-        <Label>{isKid ? 'Stars' : 'Stats'}</Label>
+        <Label>{isKid ? t('tabs.stars') : t('tabs.stats')}</Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="messages">
         <Icon
@@ -38,12 +40,12 @@ function NativeTabLayout() {
             selected: isFamily ? 'bubble.left.and.bubble.right.fill' : 'sparkles',
           }}
         />
-        <Label>{isParent ? 'Family' : isKid ? 'Chat' : 'Coach'}</Label>
+        <Label>{isParent ? t('tabs.family') : isKid ? t('tabs.chat') : t('tabs.coach')}</Label>
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="profile">
         <Icon sf={{ default: 'person.circle', selected: 'person.circle.fill' }} />
-        <Label>{isKid ? 'Me' : 'Profile'}</Label>
+        <Label>{isKid ? t('tabs.me') : t('tabs.profile')}</Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );
@@ -52,6 +54,7 @@ function NativeTabLayout() {
 function ClassicTabLayout() {
   const colors = useColors();
   const { isDark } = useThemeMode();
+  const { t } = useLanguage();
   const { effectiveRole, unreadCount } = useFamily();
   const isParent = effectiveRole === 'parent';
   const isKid = effectiveRole === 'kid';
@@ -137,7 +140,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: isParent ? 'Hub' : isKid ? 'Quests' : 'Home',
+          title: isParent ? t('tabs.hub') : isKid ? t('tabs.quests') : t('tabs.home'),
           tabBarButtonTestID: 'tab-home',
           tabBarIcon: ({ color }) =>
             isIOS ? (
@@ -150,7 +153,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="library"
         options={{
-          title: isKid ? 'Books' : 'Library',
+          title: isKid ? t('tabs.books') : t('tabs.library'),
           tabBarButtonTestID: 'tab-library',
           tabBarIcon: ({ color }) =>
             isIOS ? (
@@ -163,7 +166,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="stats"
         options={{
-          title: isKid ? 'Stars' : 'Stats',
+          title: isKid ? t('tabs.stars') : t('tabs.stats'),
           tabBarButtonTestID: 'tab-stats',
           tabBarIcon: ({ color }) =>
             isIOS ? (
@@ -176,7 +179,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="messages"
         options={{
-          title: isParent ? 'Family' : isKid ? 'Chat' : 'Coach',
+          title: isParent ? t('tabs.family') : isKid ? t('tabs.chat') : t('tabs.coach'),
           tabBarButtonTestID: 'tab-coach',
           tabBarBadge:
             isFamily && unreadCount > 0 ? (unreadCount > 9 ? '9+' : unreadCount) : undefined,
@@ -202,7 +205,7 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: isKid ? 'Me' : 'Profile',
+          title: isKid ? t('tabs.me') : t('tabs.profile'),
           tabBarButtonTestID: 'tab-profile',
           tabBarIcon: ({ color }) =>
             isIOS ? (

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { Book } from '@/types';
 import { estimateReadMinutes } from '@/utils/content';
 
@@ -13,6 +14,7 @@ interface Props {
 
 export function BookCard({ book, onPress, onDelete }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const totalSegments = book.segments.length || (book.pages ? book.pages.length : 1);
   const completedSegments =
     book.status === 'finished'
@@ -28,21 +30,21 @@ export function BookCard({ book, onPress, onDelete }: Props) {
 
   const statusLabel =
     book.status === 'finished'
-      ? 'Finished'
+      ? t('home.finished')
       : book.sourceType === 'pdf' && book.pages?.length
       ? completedSegments === 0
-        ? 'Not started'
-        : `Page ${activeSegment?.pageStart ?? 1} of ${book.pages.length}`
+        ? t('home.notStarted')
+        : t('home.pageOf', { current: activeSegment?.pageStart ?? 1, total: book.pages.length })
       : completedSegments === 0
-      ? 'Not started'
-      : `Section ${Math.min(completedSegments + 1, totalSegments)} of ${totalSegments}`;
+      ? t('home.notStarted')
+      : t('home.sectionOf', { current: Math.min(completedSegments + 1, totalSegments), total: totalSegments });
 
   const ctaLabel =
     book.status === 'finished'
-      ? 'Read again'
+      ? t('home.readAgainLower')
       : completedSegments > 0
-      ? 'Continue'
-      : 'Start';
+      ? t('home.continueShort')
+      : t('home.startShort');
 
   const metaLabel =
     book.sourceType === 'pdf'
@@ -148,7 +150,7 @@ export function BookCard({ book, onPress, onDelete }: Props) {
               {book.title}
             </Text>
             <Text style={[styles.authorSubtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
-              {book.author || 'Imported reading'}
+              {book.author || t('home.importedReading')}
             </Text>
           </View>
         </View>
@@ -168,7 +170,9 @@ export function BookCard({ book, onPress, onDelete }: Props) {
             </View>
             <View style={styles.progressLabelRow}>
               <Text style={[styles.progressMono, { color: colors.mutedForeground }]}>
-                {completedSegments} of {totalSegments} {totalSegments === 1 ? 'section' : 'sections'}
+                {totalSegments === 1
+                  ? t('home.ofSection', { done: completedSegments, total: totalSegments })
+                  : t('home.ofSections', { done: completedSegments, total: totalSegments })}
               </Text>
               <Text style={[styles.progressMono, { color: colors.foreground }]}>
                 {progress}%

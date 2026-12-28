@@ -10,6 +10,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { APP_ART } from '@/constants/appArt';
 import { fetchKidStorySparkApi, type KidStorySparkResponse } from '@/utils/api';
 import type { SharedBookAssignment } from '@/types';
@@ -29,6 +30,7 @@ export function KidQuestCard({
 }: KidQuestCardProps) {
   const colors = useColors();
   const { culturalTheme } = useThemeMode();
+  const { t } = useLanguage();
   const [spark, setSpark] = useState<KidStorySparkResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +51,7 @@ export function KidQuestCard({
       });
       setSpark(res);
     } catch {
-      setError('Could not load a story spark right now. Keep exploring!');
+      setError(t('home.sparkError'));
     } finally {
       setIsLoading(false);
     }
@@ -75,15 +77,19 @@ export function KidQuestCard({
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[styles.eyebrow, { color: colors.primary }]}>
-              {activeSharedBook ? 'YOUR READING QUEST' : `${culturalTheme.shortLabel.toUpperCase()} QUEST`}
+              {activeSharedBook
+                ? t('home.yourReadingQuest')
+                : t('home.questShort', { theme: culturalTheme.shortLabel.toUpperCase() })}
             </Text>
             <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>
-              {activeSharedBook ? bookTitle : `Ready for an adventure, ${kidName}?`}
+              {activeSharedBook
+                ? bookTitle
+                : t('home.questReadyTitle', { name: kidName })}
             </Text>
             <Text style={[styles.sub, { color: colors.mutedForeground }]} numberOfLines={2}>
               {activeSharedBook?.rewardGoal
-                ? `Goal: ${activeSharedBook.rewardGoal}`
-                : `Earn +${goalStars} stars by reading and finishing the AI quiz!`}
+                ? t('home.questGoal', { goal: activeSharedBook.rewardGoal })
+                : t('home.questEarnSub', { stars: goalStars })}
             </Text>
           </View>
           <View style={[styles.starArtBadge, { backgroundColor: `${colors.honey}2E`, borderColor: `${colors.honeyDeep}55` }]}>
@@ -127,7 +133,7 @@ export function KidQuestCard({
             <>
               <Feather name="zap" size={14} color="#1F1C18" />
               <Text style={styles.sparkBtnText}>
-                {spark ? 'New Story Spark' : 'Get a Story Spark'}
+                {spark ? t('home.newStorySpark') : t('home.getStorySpark')}
               </Text>
             </>
           )}
@@ -152,7 +158,7 @@ export function KidQuestCard({
               <View style={[styles.badgePill, { backgroundColor: `${colors.sage}33` }]}>
                 <Feather name="award" size={11} color={colors.sageDeep} />
                 <Text style={[styles.badgePillText, { color: colors.sageDeep }]}>
-                  Next badge: {spark.badgeIdea}
+                  {t('home.nextBadge', { badge: spark.badgeIdea })}
                 </Text>
               </View>
             </View>
@@ -160,7 +166,7 @@ export function KidQuestCard({
               {spark.spark}
             </Text>
             <Text style={[styles.questionText, { color: colors.terracotta }]}>
-              Wonder question: {spark.curiosityQuestion}
+              {t('home.wonderQuestion', { question: spark.curiosityQuestion })}
             </Text>
           </View>
         )}

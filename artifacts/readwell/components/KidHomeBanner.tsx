@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { LiveReadingBadge } from './LiveReadingBadge';
 
 export interface KidHomeBannerProps {
@@ -12,6 +13,7 @@ export interface KidHomeBannerProps {
 
 export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const {
     activeKidId,
     activeKidPreviewId,
@@ -45,7 +47,7 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
           <View style={styles.previewLeft}>
             <Feather name="eye" size={14} color={colors.honeyDeep} />
             <Text style={[styles.previewText, { color: colors.foreground }]} numberOfLines={1}>
-              Viewing as {activeKidProfile?.name || 'Kid'}
+              {t('home.viewingAs', { name: activeKidProfile?.name || t('tabs.me') })}
             </Text>
           </View>
           <TouchableOpacity
@@ -54,7 +56,7 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
             style={[styles.switchBackBtn, { backgroundColor: colors.honey }]}
             activeOpacity={0.85}
           >
-            <Text style={styles.switchBackText}>Switch back to Parent</Text>
+            <Text style={styles.switchBackText}>{t('home.switchBackParent')}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -84,7 +86,7 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
         >
           <Feather name="message-circle" size={14} color={colors.sageDeep} />
           <Text style={[styles.messageBtnText, { color: colors.foreground }]}>
-            Message Parent
+            {t('home.messageParent')}
           </Text>
           {unreadByKid > 0 && (
             <View style={[styles.unreadDot, { backgroundColor: '#22C55E' }]}>
@@ -106,10 +108,10 @@ export function KidHomeBanner({ horizontalPadding = 20 }: KidHomeBannerProps) {
         >
           <Feather name="award" size={15} color={colors.honeyDeep} />
           <Text style={[styles.rewardText, { color: colors.foreground }]} numberOfLines={2}>
-            Latest reward: <Text style={styles.rewardTitle}>{latestReward.title}</Text> (+
+            <Text style={styles.rewardTitle}>{t('home.latestReward', { title: latestReward.title })}</Text> (+
             {latestReward.stars}{' '}
             <Feather name="star" size={11} color={colors.honeyDeep} />)
-            {latestReward.bonusTokens > 0 ? ` · +${latestReward.bonusTokens} tokens` : ''}
+            {latestReward.bonusTokens > 0 ? ` · +${latestReward.bonusTokens}` : ''}
           </Text>
         </View>
       )}

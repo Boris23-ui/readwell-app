@@ -20,6 +20,7 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { CoachMessage, Book } from '@/types';
 import { FlashcardDeckModal } from './FlashcardDeckModal';
 import { OwlMascot } from './OwlMascot';
@@ -70,6 +71,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
   const insets = useSafeAreaInsets();
   const { books } = useApp();
   const { hasFeature, openUpgradeModal } = useEntitlements();
+  const { t } = useLanguage();
   const {
     messages,
     strategy,
@@ -84,10 +86,10 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
 
   const difficultyLabel =
     (strategy?.difficultyLevel ?? 0.5) < 0.38
-      ? 'Gentle'
+      ? t('messages.gentle')
       : (strategy?.difficultyLevel ?? 0.5) > 0.68
-      ? 'Deep'
-      : 'Balanced';
+      ? t('messages.deep')
+      : t('messages.balanced');
 
   const [inputText, setInputText] = useState('');
   const [showEvolutionModal, setShowEvolutionModal] = useState(false);
@@ -164,7 +166,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
           <View style={styles.bubbleFooter}>
             {!isMe ? (
               <Text style={[styles.strategyTag, { color: colors.mutedForeground }]}>
-                Reading Companion
+                {t('messages.readingCompanion')}
               </Text>
             ) : null}
             <Text style={[styles.messageTime, { color: isMe ? '#FFF9' : colors.mutedForeground }]}>
@@ -186,7 +188,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[styles.container, { backgroundColor: isModal ? colors.background : 'transparent' }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? (isModal ? 20 : 64) : 0}
     >
@@ -328,7 +330,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
               { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background },
               Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null,
             ]}
-            placeholder="Ask or reflect on your reading..."
+            placeholder={t('messages.askCoachPlaceholder')}
             placeholderTextColor={colors.mutedForeground}
             value={inputText}
             onChangeText={setInputText}

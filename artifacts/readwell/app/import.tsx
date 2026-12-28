@@ -20,6 +20,15 @@ import * as ImagePicker from 'expo-image-picker';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { useFamily } from '@/context/FamilyContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 import { Book, OriginalFileFormat, Segment } from '@/types';
 import {
   splitIntoParagraphs,
@@ -123,11 +132,11 @@ function WebDropZone({
         setIsDragging(true);
       }}
       style={{
-        borderRadius: 18,
+        borderRadius: colors.radius,
         borderWidth: 2,
         borderStyle: isDragging ? 'solid' : 'dashed',
         borderColor: isDragging ? colors.primary : colors.border,
-        backgroundColor: isDragging ? `${colors.primary}10` : colors.card,
+        backgroundColor: isDragging ? `${colors.primary}10` : `${colors.card}EC`,
         padding: 32,
         display: 'flex',
         flexDirection: 'column' as const,
@@ -445,6 +454,10 @@ export default function ImportScreen() {
   const insets = useSafeAreaInsets();
   const { books, addBook, registerPendingPdfImport, clearPendingPdfImport } = useApp();
   const { entitlement, isPro, openUpgradeModal, getQuota, refreshEntitlements } = useEntitlements();
+  const { effectiveRole } = useFamily();
+  const { isDark, culturalTheme } = useThemeMode();
+  const { languageMeta, isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
 
   const [importMode, setImportMode] = useState<'file' | 'url' | 'paste'>('file');
   const [urlInput, setUrlInput] = useState('');
@@ -452,7 +465,14 @@ export default function ImportScreen() {
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [content, setContent] = useState('');
-  const [language, setLanguage] = useState('English');
+  const [language, setLanguage] = useState(languageMeta.englishName);
+  const [languageTouched, setLanguageTouched] = useState(false);
+
+  useEffect(() => {
+    if (!languageTouched) {
+      setLanguage(languageMeta.englishName);
+    }
+  }, [languageMeta.englishName, languageTouched]);
   const [processing, setProcessing] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState('');
@@ -1026,6 +1046,11 @@ export default function ImportScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <AmbientArtBackdrop
+          source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+          opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'utility')}
+          height={400}
+        />
         {/* Header */}
         <View style={[styles.header, { paddingTop: topPad }]}>
           <TouchableOpacity
@@ -1041,7 +1066,7 @@ export default function ImportScreen() {
           >
             <Feather name="x" size={24} color={colors.foreground} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.foreground }]}>Add Book</Text>
+          <Text style={[styles.headerTitle, { color: colors.foreground }, dirStyle]}>{t('import.addBookTitle')}</Text>
           <TouchableOpacity
             testID="import-submit-btn"
             onPress={handleProcess}
@@ -1055,29 +1080,53 @@ export default function ImportScreen() {
               <ActivityIndicator color="#FFF" size="small" />
             ) : (
               <Text style={[styles.addBtnText, { color: canProcess && !extracting && !isFetchingUrl ? '#FFF' : colors.mutedForeground }]}>
-                Add
+                {t('import.addBtn')}
               </Text>
             )}
           </TouchableOpacity>
         </View>
 
         <ScrollView
-          style={{ flex: 1 }}
+          style={{ flex: 1, backgroundColor: 'transparent' }}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <View style={{ gap: 6 }}>
+            <EditorialRoleBar
+              sectionLabel={
+                effectiveRole === 'parent'
+                  ? 'SHAREABLE FOLIO'
+                  : effectiveRole === 'kid'
+                    ? 'NEW QUEST BOOK'
+                    : 'IMPORT FOLIO'
+              }
+              themePickerTestID="import-theme-picker-btn"
+            />
+            <Text style={{ fontSize: 12.5, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 17 }}>
+              {effectiveRole === 'parent'
+                ? 'Original PDF pages, illustrations, and layouts stay intact when shared with your kids.'
+                : effectiveRole === 'kid'
+                  ? 'Bring a book or story photo — every picture stays just like the original page!'
+                  : 'PDFs, scans, and HTML documents preserve their original pages and embedded images.'}
+            </Text>
+          </View>
+
           {/* ── Plan Quota Banner ──────────────────────────────── */}
           <View
             testID="import-quota-banner"
             style={[
               styles.quotaBanner,
-              { backgroundColor: colors.card, borderColor: isPro ? `${colors.honeyDeep}66` : colors.border },
+              {
+                backgroundColor: `${colors.card}EC`,
+                borderColor: isPro ? `${colors.honeyDeep}66` : colors.border,
+                borderRadius: colors.radius,
+              },
             ]}
           >
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[styles.quotaTitle, { color: colors.foreground }]}>
-                {isPro ? 'Lire Pro Library' : 'Free Plan Limits'}
+              <Text style={[styles.quotaTitle, { color: colors.foreground }, dirStyle]}>
+                {isPro ? t('import.proLibrary') : t('import.freePlanLimits')}
               </Text>
               <Text style={[styles.quotaSub, { color: colors.mutedForeground }]}>
                 {maxBooksLimit === null
@@ -1090,7 +1139,7 @@ export default function ImportScreen() {
                 onPress={() => openUpgradeModal({ feature: 'maxBooks', limit: maxBooksLimit ?? 3, used: currentBooks })}
                 style={[styles.quotaUpgradePill, { backgroundColor: `${colors.honey}33` }]}
               >
-                <Text style={[styles.quotaUpgradeText, { color: colors.honeyDeep }]}>Upgrade</Text>
+                <Text style={[styles.quotaUpgradeText, { color: colors.honeyDeep }]}>{t('common.upgrade')}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -1098,9 +1147,9 @@ export default function ImportScreen() {
           {/* ── Import Mode Switcher ────────────────────────────── */}
           <View style={[styles.modeTabs, { backgroundColor: colors.muted, borderColor: colors.border }]}>
             {([
-              { key: 'file', label: 'File / Scan', icon: 'upload', testID: 'import-tab-file' },
-              { key: 'url', label: 'From URL', icon: 'link', testID: 'import-tab-url' },
-              { key: 'paste', label: 'Paste Text', icon: 'edit-3', testID: 'import-tab-paste' },
+              { key: 'file', label: t('import.tabFile'), icon: 'upload', testID: 'import-tab-file' },
+              { key: 'url', label: t('import.tabUrl'), icon: 'link', testID: 'import-tab-url' },
+              { key: 'paste', label: t('import.tabPaste'), icon: 'edit-3', testID: 'import-tab-paste' },
             ] as const).map((tab) => {
               const active = importMode === tab.key;
               return (
@@ -1131,8 +1180,8 @@ export default function ImportScreen() {
           {/* ── URL Import Panel ─────────────────────────────────── */}
           {importMode === 'url' && !pdfData && (
             <View style={styles.sectionBlock}>
-              <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
-                Import an article from the web
+              <Text style={[styles.sectionLabel, { color: colors.foreground }, dirStyle]}>
+                {t('import.importFromWeb')}
               </Text>
               <View style={styles.urlRow}>
                 <TextInput
@@ -1161,7 +1210,7 @@ export default function ImportScreen() {
                   {isFetchingUrl ? (
                     <ActivityIndicator size="small" color="#FFF" />
                   ) : (
-                    <Text style={styles.urlFetchBtnText}>Fetch</Text>
+                    <Text style={styles.urlFetchBtnText}>{t('import.fetchBtn')}</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -1171,8 +1220,8 @@ export default function ImportScreen() {
           {/* ── File upload zone ─────────────────────────────── */}
           {importMode === 'file' && (
           <View style={styles.sectionBlock}>
-            <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
-              Import from file
+            <Text style={[styles.sectionLabel, { color: colors.foreground }, dirStyle]}>
+              {t('import.importFromFile')}
             </Text>
 
             {Platform.OS === 'web' ? (
@@ -1262,7 +1311,7 @@ export default function ImportScreen() {
           {!pdfData && importMode === 'file' && (
             <View style={styles.dividerRow}>
               <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-              <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or paste text below</Text>
+              <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>{t('import.orPasteBelow')}</Text>
               <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
             </View>
           )}
@@ -1270,12 +1319,15 @@ export default function ImportScreen() {
           {/* ── Language ───────────────────────────────────── */}
           {!pdfData && (
             <View style={styles.field}>
-              <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Document Language</Text>
+              <Text style={[styles.fieldLabel, { color: colors.foreground }, dirStyle]}>{t('import.documentLanguage')}</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
                 {['English', 'Arabic', 'Chinese', 'Italian', 'Spanish', 'French', 'German', 'Portuguese', 'Japanese', 'Russian'].map((lang) => (
                   <TouchableOpacity
                     key={lang}
-                    onPress={() => setLanguage(lang)}
+                    onPress={() => {
+                      setLanguageTouched(true);
+                      setLanguage(lang);
+                    }}
                     style={{
                       paddingHorizontal: 14,
                       paddingVertical: 7,
@@ -1286,7 +1338,7 @@ export default function ImportScreen() {
                     }}
                   >
                     <Text style={{ color: language === lang ? '#FFF' : colors.foreground, fontSize: 13.5, fontFamily: 'Inter_500Medium' }}>
-                      {lang}
+                      {t(`import.langName.${lang}` as any)}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -1296,7 +1348,7 @@ export default function ImportScreen() {
 
           {/* ── Title ──────────────────────────────────────── */}
           <Animated.View entering={FadeInDown.delay(100).springify()} layout={Layout.springify()} style={styles.field}>
-            <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Title *</Text>
+            <Text style={[styles.fieldLabel, { color: colors.foreground }, dirStyle]}>{t('import.titleRequired')}</Text>
             <TextInput
               testID="import-title-input"
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
@@ -1310,7 +1362,7 @@ export default function ImportScreen() {
 
           {/* ── Author ─────────────────────────────────────── */}
           <Animated.View entering={FadeInDown.delay(150).springify()} layout={Layout.springify()} style={styles.field}>
-            <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Author (optional)</Text>
+            <Text style={[styles.fieldLabel, { color: colors.foreground }, dirStyle]}>{t('import.authorOptional')}</Text>
             <TextInput
               testID="import-author-input"
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
@@ -1326,10 +1378,10 @@ export default function ImportScreen() {
           {!pdfData && (
             <Animated.View entering={FadeInDown.delay(200).springify()} layout={Layout.springify()} style={styles.field}>
               <View style={styles.contentHeader}>
-                <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Content *</Text>
+                <Text style={[styles.fieldLabel, { color: colors.foreground }, dirStyle]}>{t('import.contentRequired')}</Text>
                 {content.length > 0 && (
                   <Text style={[styles.wordCount, { color: colors.mutedForeground }]}>
-                    ~{contentWordCount.toLocaleString()} words
+                    {t('import.wordsApprox', { count: contentWordCount.toLocaleString() })}
                   </Text>
                 )}
               </View>

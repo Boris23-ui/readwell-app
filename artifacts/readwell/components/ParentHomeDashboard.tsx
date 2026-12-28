@@ -22,6 +22,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { useApp } from '@/context/CloudAppContext';
 import { useFamily } from '@/context/FamilyContext';
 import { useThemeMode } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { APP_ART } from '@/constants/appArt';
 import { fetchParentAiDigestApi, type ParentAiDigestResponse } from '@/utils/api';
 import { showToast } from '@/utils/alert';
@@ -57,6 +58,7 @@ export function ParentHomeDashboard() {
 
   const { profile } = useApp();
   const { culturalTheme } = useThemeMode();
+  const { t } = useLanguage();
   const {
     family,
     kids,
@@ -139,7 +141,7 @@ export function ParentHomeDashboard() {
 
   const hour = new Date().getHours();
   const greeting =
-    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    hour < 12 ? t('home.goodMorning') : hour < 17 ? t('home.goodAfternoon') : t('home.goodEvening');
   const parentName =
     (family?.parentName || profile?.parentName || profile?.name || 'Parent')
       .trim()
@@ -348,7 +350,7 @@ export function ParentHomeDashboard() {
                 >
                   <Feather name="shield" size={11} color={colors.honeyDeep} />
                   <Text style={{ color: colors.honeyDeep, fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.9 }}>
-                    {colors.roleStyle.roleBadgeLabel} · {culturalTheme.nativeLabel}
+                    {t('home.roleSalon')} · {culturalTheme.nativeLabel}
                   </Text>
                 </View>
 
@@ -443,7 +445,7 @@ export function ParentHomeDashboard() {
               style={[styles.shareBookCta, { backgroundColor: colors.honey }]}
             >
               <Feather name="book-open" size={15} color="#1F1C18" />
-              <Text style={styles.shareBookCtaText}>Share Book</Text>
+              <Text style={styles.shareBookCtaText}>{t('home.shareBook')}</Text>
             </TouchableOpacity>
           </View>
         </Animated.View>
@@ -491,7 +493,7 @@ export function ParentHomeDashboard() {
                   <>
                     <Feather name="zap" size={12} color="#1F1C18" />
                     <Text style={{ color: '#1F1C18', fontSize: 12, fontFamily: 'Inter_700Bold' }}>
-                      {aiDigest ? 'Refresh' : 'Generate'}
+                      {aiDigest ? t('home.refreshPulse') : t('home.generatePulse')}
                     </Text>
                   </>
                 )}
