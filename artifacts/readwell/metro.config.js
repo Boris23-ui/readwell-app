@@ -20,6 +20,11 @@ if (!normalizedFolders.includes(workspaceRoot)) {
 }
 config.watchFolders = Array.from(new Set(normalizedFolders));
 
+config.resolver.nodeModulesPaths = [
+  path.resolve(projectRoot, 'node_modules'),
+  path.resolve(workspaceRoot, 'node_modules'),
+];
+
 // Some pnpm packages (multer, expo-document-picker, etc.) create ephemeral
 // _tmp_* directories inside their own package folder during or after install.
 // Metro's FallbackWatcher tries to watch these and crashes with ENOENT when

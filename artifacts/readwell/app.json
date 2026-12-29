@@ -18,8 +18,13 @@
       "bundleIdentifier": "com.readwell.app",
       "requireFullScreen": false,
       "backgroundColor": "#FFFDF8",
+      "associatedDomains": [
+        "applinks:readwell.app"
+      ],
       "infoPlist": {
+        "NSCameraUsageDescription": "Allow Lire to access your camera to scan book pages.",
         "NSPhotoLibraryUsageDescription": "Allow Lire to select book page photos from your library for text extraction.",
+        "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
@@ -38,6 +43,41 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.INTERNET"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "readwell.app",
+              "pathPrefix": "/login"
+            },
+            {
+              "scheme": "https",
+              "host": "readwell.app",
+              "pathPrefix": "/import"
+            },
+            {
+              "scheme": "https",
+              "host": "readwell.app",
+              "pathPrefix": "/billing"
+            },
+            {
+              "scheme": "https",
+              "host": "readwell.app",
+              "pathPrefix": "/reader"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
       ]
     },
     "web": {
@@ -60,10 +100,13 @@
       "expo-web-browser",
       "./plugins/withLocalAiCleartext",
       "./plugins/withLocalAiNative",
+      "./plugins/withMobileMonorepo",
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Allow Lire to access your camera to scan book pages."
+          "cameraPermission": "Allow Lire to access your camera to scan book pages.",
+          "photosPermission": "Allow Lire to select book page photos from your library for text extraction.",
+          "microphonePermission": false
         }
       ]
     ],

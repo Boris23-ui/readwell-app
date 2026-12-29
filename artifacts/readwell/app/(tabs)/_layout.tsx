@@ -63,8 +63,10 @@ function ClassicTabLayout() {
   const isWeb = Platform.OS === 'web';
   // Floating bar on tablets / wide web; full-width bar on phones that extends
   // under the iOS home indicator and Android edge-to-edge navigation bar.
-  const { tabBar } = useResponsive();
+  const { tabBar, width } = useResponsive();
   const isWide = tabBar.floating;
+  const pillWidth = Math.min(Math.round(width * 0.92), 620);
+  const horizontalInset = Math.max(16, Math.round((width - pillWidth) / 2));
   const activeTabColor = isKid
     ? colors.primary
     : isParent
@@ -90,8 +92,8 @@ function ClassicTabLayout() {
         tabBarStyle: {
           position: 'absolute',
           bottom: tabBar.bottomOffset,
-          left: 0,
-          right: 0,
+          left: isWide && !isWeb ? horizontalInset : 0,
+          right: isWide && !isWeb ? horizontalInset : 0,
           backgroundColor: isIOS ? 'transparent' : colors.card,
           borderTopWidth: isWide ? 0 : isKid ? 2 : 1,
           borderTopColor: isKid ? `${colors.primary}44` : colors.border,
@@ -102,10 +104,14 @@ function ClassicTabLayout() {
           paddingTop: 8,
           ...(isWide
             ? {
-                maxWidth: 620,
-                width: '92%',
-                marginHorizontal: 'auto',
-                alignSelf: 'center',
+                ...(isWeb
+                  ? {
+                      maxWidth: 620,
+                      width: '92%',
+                      marginHorizontal: 'auto',
+                      alignSelf: 'center',
+                    }
+                  : {}),
                 borderRadius: wideRadius,
                 borderWidth: isKid ? 2 : isParent ? 1.5 : 1,
                 borderColor: isKid ? `${colors.primary}55` : `${colors.border}cc`,

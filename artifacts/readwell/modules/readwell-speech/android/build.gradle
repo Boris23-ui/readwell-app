@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.readwellspeech'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.readwellspeech'
+  defaultConfig {
+    minSdkVersion 26
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Zero external dependencies; uses built-in android.speech.tts.TextToSpeech.
+}

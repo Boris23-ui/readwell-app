@@ -535,4 +535,92 @@ describe('Billing Routes (/api/billing/*)', () => {
     ).length;
     expect(cancelCallsAfter).toBe(1);
   });
+
+  describe('GET /api/billing/mobile-return', () => {
+    it('redirects valid readwell://billing URLs forwarding allowed checkout params', async () => {
+      const res = await request(app)
+        .get('/api/billing/mobile-return')
+        .query({
+          appRedirect: 'readwell://billing',
+          status: 'success',
+          token: 'EC-12345',
+          PayerID: 'PAYER99',
+          cycle: 'annual',
+          plan: 'pro',
+          subscription_id: 'I-SUB-77',
+        })
+        .expect(302);
+
+      const location = res.headers.location;
+      expect(location).toBeDefined();
+      const target = new URL(location);
+      expect(target.protocol).toBe('readwell:');
+      expect(target.host).toBe('billing');
+      expect(target.searchParams.get('status')).toBe('success');
+      expect(target.searchParams.get('token')).toBe('EC-12345');
+      expect(target.searchParams.get('PayerID')).toBe('PAYER99');
+      expect(target.searchParams.get('cycle')).toBe('annual');
+      expect(target.searchParams.get('plan')).toBe('pro');
+      expect(target.searchParams.get('subscription_id')).toBe('I-SUB-77');
+    });
+
+    it('preserves pre-existing query params on exp:// redirects and ignores non-allowlisted params', async () => {
+      const res = await request(app)
+        .get('/api/billing/mobile-return')
+        .query({
+          appRedirect: 'exp://127.0.0.1:8081/--/billing?source=mobile&existing=1',
+          tokenPack: 'family_40',
+          cancel: '1',
+          status: 'cancelled',
+          evil: 'drop_me',
+          access_token: 'never_forward',
+          redirect: 'https://evil.example',
+        })
+        .expect(302);
+
+      const target = new URL(res.headers.location);
+      expect(target.protocol).toBe('exp:');
+      expect(target.host).toBe('127.0.0.1:8081');
+      expect(target.pathname).toBe('/--/billing');
+      expect(target.searchParams.get('source')).toBe('mobile');
+      expect(target.searchParams.get('existing')).toBe('1');
+      expect(target.searchParams.get('tokenPack')).toBe('family_40');
+      expect(target.searchParams.get('cancel')).toBe('1');
+      expect(target.searchParams.get('status')).toBe('cancelled');
+      expect(target.searchParams.has('evil')).toBe(false);
+      expect(target.searchParams.has('access_token')).toBe(false);
+      expect(target.searchParams.has('redirect')).toBe(false);
+    });
+
+    it('rejects invalid, non-app-scheme, protocol-relative, and missing appRedirect with 400', async () => {
+      const invalidRedirects = [
+        'https://evil.example',
+        'http://localhost:8081',
+        'javascript:alert(1)',
+        'data:text/html,<script>alert(1)</script>',
+        '//evil.example',
+        'readwell://billing\r\nX-Injected: 1',
+      ];
+
+      for (const bad of invalidRedirects) {
+        const res = await request(app)
+          .get('/api/billing/mobile-return')
+          .query({ appRedirect: bad, status: 'success' })
+          .expect(400);
+        expect(res.body).toEqual({
+          code: 'INVALID_APP_REDIRECT',
+          error: 'appRedirect must use an allowed app scheme (readwell://, exp://, or exps://).',
+        });
+      }
+
+      const missing = await request(app)
+        .get('/api/billing/mobile-return')
+        .query({ status: 'success' })
+        .expect(400);
+      expect(missing.body).toEqual({
+        code: 'INVALID_APP_REDIRECT',
+        error: 'appRedirect must use an allowed app scheme (readwell://, exp://, or exps://).',
+      });
+    });
+  });
 });

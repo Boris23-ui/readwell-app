@@ -16,19 +16,26 @@ API usage, see [`AGENTS.md`](AGENTS.md).
 
 ## Tech stack
 
-- **Mobile app:** Expo 54, React Native, Expo Router, TypeScript
+- **Mobile app:** Expo 54, React Native 0.81.5 (New Architecture + Hermes), Expo Router, TypeScript
+- **Local native modules:** `readwell-local-ai` (Apple Foundation Models / Android AICore Gemini Nano) and `readwell-speech` (iOS `AVSpeechSynthesizer` / Android `TextToSpeech`)
 - **API:** Express 5, TypeScript, OpenAPI-generated client and Zod schemas
-- **AI:** Google Gemini API
+- **AI:** Google Gemini API (server-side) + optional on-device/LAN local AI
 - **Storage:** Replit Object Storage for uploaded PDFs and rendered page images
-- **Workspace:** pnpm workspaces and Node.js 24
+- **Workspace:** pnpm workspaces (`node-linker=hoisted`) and Node.js 22+
 
 ## Project structure
 
 ```text
 artifacts/
-├── api-server/       Express API for extraction, PDF rendering, storage, quizzes, and coach
-├── mockup-sandbox/   Isolated component preview server
-└── readwell/         Expo mobile application
+├── api-server/         Express API (extraction, PDF rendering, storage, quizzes, coach, billing bridge)
+├── browser-extension/  Web clipper companion extension
+├── landing-page/       Marketing & role-entry site
+├── mockup-sandbox/     Isolated component preview server
+└── readwell/           React Native (Expo 54) Android, iOS & web app
+    ├── modules/
+    │   ├── readwell-local-ai/  On-device AI native module (Swift/Kotlin)
+    │   └── readwell-speech/    Zero-dependency native TTS module (Swift/Kotlin)
+    └── plugins/                Expo config plugins (cleartext LAN, minSdk 26, Gradle JVM/AndroidX)
 ```
 
 ## Prerequisites
@@ -87,17 +94,55 @@ Google AI API project associated with the key.
 
 Do not commit these values or put them in the mobile app bundle.
 
-## Run the Expo app
+## Run the React Native app (Android & iOS)
 
-Start the mobile app with the repository's configured Expo workflow:
+Generate the native projects (`android/` locally on Windows/macOS/Linux; `ios/` on macOS/Linux CI or EAS Build):
+
+```bash
+pnpm run mobile:prebuild
+```
+
+Run directly on an Android emulator/device or iOS Simulator/device:
+
+```bash
+# Android (Android Studio / emulator / USB device)
+pnpm run mobile:android
+
+# iOS (macOS + Xcode + CocoaPods)
+pnpm run mobile:ios
+
+# Start Metro for an installed dev client
+pnpm run mobile:dev
+```
+
+Verify monorepo lockfile sync, native autolinking (`readwell-local-ai`, `readwell-speech`), generated Android/iOS config, and native Metro production bundles:
+
+```bash
+pnpm run mobile:verify
+# Or include full Android + iOS Metro export bundles:
+node scripts/mobile/verify-native.mjs --bundle
+```
+
+Build standalone APKs, Android App Bundles, or iOS IPAs with EAS Build:
+
+```bash
+pnpm run mobile:eas:android
+pnpm run mobile:eas:ios
+```
+
+`artifacts/readwell/eas.json` defines `development`, `development-simulator`, `preview` (APK / internal IPA), and `production` (AAB / App Store IPA) profiles. Native PayPal checkout uses `/api/billing/mobile-return` as an allowlisted deep-link bridge (`readwell://`, `exp://`, `exps://`).
+
+For the full Windows (AMD Ryzen / Hypervisor / Android Studio) and macOS + Xcode setup walkthrough, see [`docs/MOBILE_SETUP_GUIDE.md`](docs/MOBILE_SETUP_GUIDE.md). Check your host readiness anytime with:
+
+```bash
+pnpm run mobile:doctor
+```
+
+Start the Expo dev server (e.g. Expo Go) with:
 
 ```bash
 pnpm --filter @workspace/readwell run dev
 ```
-
-The script automatically uses `$REPLIT_EXPO_DEV_DOMAIN` for the API and Metro
-proxy so a physical device can reach the running workspace. Open the generated
-Expo QR code with Expo Go.
 
 For web-only preview:
 

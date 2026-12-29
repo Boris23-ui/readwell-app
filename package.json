@@ -9,7 +9,17 @@
     "desktop:build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/build-desktop.ps1",
     "desktop:install": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/install-shortcuts.ps1",
     "desktop:start": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/launch-readwell.ps1",
-    "desktop:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/stop-readwell.ps1"
+    "desktop:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/desktop/stop-readwell.ps1",
+    "mobile:dev": "pnpm --filter @workspace/readwell run mobile",
+    "mobile:android": "pnpm --filter @workspace/readwell run android",
+    "mobile:ios": "pnpm --filter @workspace/readwell run ios",
+    "mobile:prebuild": "node ./scripts/mobile/prebuild-mobile.mjs",
+    "mobile:verify": "node ./scripts/mobile/verify-native.mjs",
+    "mobile:doctor": "node ./scripts/mobile/doctor-env.mjs",
+    "mobile:setup:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/mobile/setup-windows-host.ps1",
+    "mobile:setup:macos": "bash ./scripts/mobile/setup-macos-host.sh",
+    "mobile:eas:android": "pnpm --filter @workspace/readwell exec eas build --platform android",
+    "mobile:eas:ios": "pnpm --filter @workspace/readwell exec eas build --platform ios"
   },
   "private": true,
   "dependencies": {

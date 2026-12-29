@@ -106,7 +106,160 @@ describe('app.json universal mobile & tablet readiness', () => {
     expect(fs.existsSync(easPath)).toBe(true);
     const eas = JSON.parse(fs.readFileSync(easPath, 'utf8'));
     expect(eas.build?.development?.developmentClient).toBe(true);
+    expect(eas.build?.['development-simulator']?.developmentClient).toBe(true);
+    expect(eas.build?.['development-simulator']?.ios?.simulator).toBe(true);
     expect(eas.build?.preview?.android?.buildType).toBe('apk');
+    expect(eas.build?.preview?.env?.NODE_ENV).toBe('production');
     expect(eas.build?.production?.android?.buildType).toBe('app-bundle');
+    expect(eas.build?.production?.env?.NODE_ENV).toBe('production');
+    expect(eas.build?.production?.autoIncrement).toBe(true);
+  });
+
+  it('keeps runtime and native packages in dependencies instead of devDependencies', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
+    const deps = pkg.dependencies ?? {};
+    const devDeps = pkg.devDependencies ?? {};
+    const requiredRuntimePackages = [
+      'expo',
+      'expo-router',
+      'expo-constants',
+      'expo-document-picker',
+      'expo-font',
+      'expo-haptics',
+      'expo-image',
+      'expo-image-picker',
+      'expo-linking',
+      'expo-splash-screen',
+      'expo-status-bar',
+      'expo-system-ui',
+      'expo-web-browser',
+      'react',
+      'react-dom',
+      'react-native',
+      'react-native-gesture-handler',
+      'react-native-keyboard-controller',
+      'react-native-reanimated',
+      'react-native-safe-area-context',
+      'react-native-screens',
+      'react-native-svg',
+      'react-native-web',
+      'react-native-worklets',
+      '@react-native-async-storage/async-storage',
+      '@tanstack/react-query',
+      '@supabase/supabase-js',
+      '@expo/vector-icons',
+      'zod',
+    ];
+    for (const name of requiredRuntimePackages) {
+      expect(deps[name], `${name} should be in dependencies`).toBeDefined();
+      expect(devDeps[name], `${name} should not be in devDependencies`).toBeUndefined();
+    }
+  });
+
+  it('configures Gradle heap/metaspace, AndroidX, 64-bit ABIs, and TTS queries via withMobileMonorepo', async () => {
+    expect(expo.plugins).toContain('./plugins/withMobileMonorepo');
+
+    const speechManifestPath = path.resolve(
+      __dirname,
+      'modules/readwell-speech/android/src/main/AndroidManifest.xml',
+    );
+    expect(fs.existsSync(speechManifestPath)).toBe(true);
+    expect(fs.readFileSync(speechManifestPath, 'utf8')).toContain('android.intent.action.TTS_SERVICE');
+
+    const withMobileMonorepo = require('./plugins/withMobileMonorepo');
+    const cfg = withMobileMonorepo({ name: 'ReadWell', slug: 'readwell' });
+    const baseProps = [
+      { type: 'property', key: 'org.gradle.jvmargs', value: '-Xmx2048m -XX:MaxMetaspaceSize=512m' },
+      { type: 'property', key: 'reactNativeArchitectures', value: 'armeabi-v7a,arm64-v8a,x86,x86_64' },
+    ];
+    const gradleOut = await cfg.mods.android.gradleProperties({ ...cfg, modResults: baseProps, modRequest: {} });
+    const jvm = gradleOut.modResults.find((p: any) => p.type === 'property' && p.key === 'org.gradle.jvmargs');
+    const androidX = gradleOut.modResults.find((p: any) => p.type === 'property' && p.key === 'android.useAndroidX');
+    const arch = gradleOut.modResults.find((p: any) => p.type === 'property' && p.key === 'reactNativeArchitectures');
+    expect(jvm?.value).toContain('-Xmx4096m');
+    expect(jvm?.value).toContain('-XX:MaxMetaspaceSize=1024m');
+    expect(jvm?.value).toContain('-Dfile.encoding=UTF-8');
+    expect(androidX?.value).toBe('true');
+    expect(arch?.value).toBe('arm64-v8a,x86_64');
+
+    const manifest = { manifest: { queries: [{ intent: [] }], application: [{ $: { 'android:name': '.MainApplication' } }] } };
+    const manifestOut = await cfg.mods.android.manifest({ ...cfg, modResults: manifest, modRequest: {} });
+    const actions = (manifestOut.modResults.manifest.queries ?? []).flatMap((q: any) =>
+      (q.intent ?? []).flatMap((i: any) => (i.action ?? []).map((a: any) => a?.$?.['android:name'])),
+    );
+    expect(actions).toContain('android.intent.action.TTS_SERVICE');
+
+    // Calling again should remain idempotent (no duplicate TTS_SERVICE intent).
+    const manifestOut2 = await cfg.mods.android.manifest({ ...cfg, modResults: manifestOut.modResults, modRequest: {} });
+    const actions2 = (manifestOut2.modResults.manifest.queries ?? []).flatMap((q: any) =>
+      (q.intent ?? []).flatMap((i: any) => (i.action ?? []).map((a: any) => a?.$?.['android:name'])),
+    );
+    expect(actions2.filter((a: string) => a === 'android.intent.action.TTS_SERVICE')).toHaveLength(1);
+  });
+
+  it('blocks unused microphone permissions on Android and expo-image-picker', () => {
+    expect(expo.android?.blockedPermissions).toContain('android.permission.RECORD_AUDIO');
+    const imagePickerPlugin = (expo.plugins ?? []).find(
+      (entry: unknown) => Array.isArray(entry) && entry[0] === 'expo-image-picker',
+    );
+    expect(imagePickerPlugin).toBeDefined();
+    expect(imagePickerPlugin[1]?.microphonePermission).toBe(false);
+    expect(typeof imagePickerPlugin[1]?.photosPermission).toBe('string');
+  });
+
+  it('configures verified deep links for iOS Associated Domains and Android App Links', () => {
+    expect(expo.ios?.associatedDomains).toContain('applinks:readwell.app');
+
+    const filters = expo.android?.intentFilters ?? [];
+    const appLinkFilter = filters.find((f: any) => f.action === 'VIEW' && f.autoVerify === true);
+    expect(appLinkFilter).toBeDefined();
+    expect(appLinkFilter.category).toEqual(expect.arrayContaining(['BROWSABLE', 'DEFAULT']));
+    const prefixes = (appLinkFilter.data ?? [])
+      .filter((d: any) => d.scheme === 'https' && d.host === 'readwell.app')
+      .map((d: any) => d.pathPrefix);
+    expect(prefixes).toEqual(expect.arrayContaining(['/login', '/import', '/billing', '/reader']));
+  });
+
+  it('declares iOS camera usage description and non-exempt encryption flag', () => {
+    const plist = expo.ios?.infoPlist ?? {};
+    expect(typeof plist.NSCameraUsageDescription).toBe('string');
+    expect(plist.NSCameraUsageDescription.length).toBeGreaterThan(10);
+    expect(plist.ITSAppUsesNonExemptEncryption).toBe(false);
+  });
+
+  it('configures Metro nodeModulesPaths for both project and workspace root', () => {
+    const Module = require('node:module');
+    const metroPath = require.resolve('./metro.config.js');
+    const originalLoad = Module._load;
+    delete require.cache[metroPath];
+    let metroConfig: any;
+    try {
+      Module._load = function (request: string, parent: unknown, isMain: boolean) {
+        if (request === 'expo/metro-config') {
+          return {
+            getDefaultConfig: () => ({
+              watchFolders: [],
+              resolver: {},
+            }),
+          };
+        }
+        return originalLoad.call(this, request, parent, isMain);
+      };
+      metroConfig = require(metroPath);
+    } finally {
+      Module._load = originalLoad;
+      delete require.cache[metroPath];
+    }
+
+    const projectModules = fs.realpathSync(path.resolve(__dirname, 'node_modules'));
+    const workspaceModules = fs.realpathSync(path.resolve(__dirname, '../../node_modules'));
+    const workspaceRoot = fs.realpathSync(path.resolve(__dirname, '../..'));
+    expect(metroConfig.resolver?.nodeModulesPaths).toEqual(
+      expect.arrayContaining([projectModules, workspaceModules]),
+    );
+    expect(metroConfig.watchFolders).toContain(workspaceRoot);
+    const blockList = metroConfig.resolver?.blockList;
+    const patterns = Array.isArray(blockList) ? blockList : [blockList];
+    expect(patterns.some((p: RegExp) => p instanceof RegExp && p.test('node_modules/pkg_tmp_123/foo'))).toBe(true);
   });
 });

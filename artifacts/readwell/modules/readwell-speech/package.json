@@ -1,0 +1,7 @@
+{
+  "name": "readwell-speech",
+  "version": "1.0.0",
+  "description": "Zero-dependency local Expo native module providing on-device Text-to-Speech via AVSpeechSynthesizer (iOS) and android.speech.tts.TextToSpeech (Android).",
+  "main": "index.ts",
+  "private": true
+}

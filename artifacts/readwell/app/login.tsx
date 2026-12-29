@@ -30,6 +30,7 @@ import { useThemeMode } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { showAlert } from '@/utils/alert';
 import { supabase } from '@/utils/supabase';
+import { getNativeRedirectUrl } from '@/utils/deepLink';
 import { APP_ART } from '@/constants/appArt';
 import {
   LanguageStripSelector,
@@ -326,7 +327,7 @@ export default function LoginScreen() {
       const redirectTo =
         Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin
           ? `${window.location.origin}/login`
-          : undefined;
+          : getNativeRedirectUrl('/login');
       const { error } = await supabase.auth.resetPasswordForEmail(trimmed, redirectTo ? { redirectTo } : undefined);
       if (error) throw error;
       setConfirmationMessage(t('auth.resetSentMsg', { email: trimmed }));

@@ -95,9 +95,65 @@ function handlePayPalRouteError(res: Response, err: unknown, context: string): v
   });
 }
 
+const ALLOWED_MOBILE_REDIRECT_SCHEMES = ['readwell:', 'exp:', 'exps:'] as const;
+const ALLOWED_MOBILE_REDIRECT_PARAMS = [
+  'status',
+  'cancel',
+  'plan',
+  'cycle',
+  'tokenPack',
+  'token',
+  'orderId',
+  'subscription_id',
+  'subscriptionId',
+  'ba_token',
+  'PayerID',
+] as const;
+
+function parseAllowedMobileRedirect(raw: unknown): URL | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\r\n\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  if (!/^(readwell|exp|exps):\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      !(ALLOWED_MOBILE_REDIRECT_SCHEMES as readonly string[]).includes(
+        parsed.protocol.toLowerCase(),
+      )
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 // 1. Public plan catalog (zero secrets)
 router.get('/billing/plans', (_req, res) => {
   res.json(getPlansCatalog());
+});
+
+// 1b. Mobile checkout return bridge (redirects PayPal HTTPS return back into allowed app scheme)
+router.get('/billing/mobile-return', (req, res) => {
+  const targetUrl = parseAllowedMobileRedirect(req.query.appRedirect);
+  if (!targetUrl) {
+    res.status(400).json({
+      code: 'INVALID_APP_REDIRECT',
+      error: 'appRedirect must use an allowed app scheme (readwell://, exp://, or exps://).',
+    });
+    return;
+  }
+
+  for (const key of ALLOWED_MOBILE_REDIRECT_PARAMS) {
+    const value = req.query[key];
+    if (typeof value === 'string' && !/[\r\n\u0000-\u001f\u007f]/.test(value)) {
+      targetUrl.searchParams.set(key, value);
+    }
+  }
+
+  res.redirect(302, targetUrl.toString());
 });
 
 // 2. Current user entitlements & usage

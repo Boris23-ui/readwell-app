@@ -266,6 +266,22 @@ function WebDropZone({
 
 // ─── Mobile Media Buttons ─────────────────────────────────────────────────────
 
+function inferMimeTypeFromName(name: string, reportedMime?: string | null): string {
+  const cleanReported = typeof reportedMime === 'string' ? reportedMime.trim().toLowerCase() : '';
+  if (cleanReported && cleanReported !== 'application/octet-stream') {
+    return cleanReported;
+  }
+  const lowerName = name.toLowerCase();
+  if (lowerName.endsWith('.md') || lowerName.endsWith('.markdown')) return 'text/markdown';
+  if (lowerName.endsWith('.txt')) return 'text/plain';
+  if (lowerName.endsWith('.html') || lowerName.endsWith('.htm')) return 'text/html';
+  if (lowerName.endsWith('.pdf')) return 'application/pdf';
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+  return cleanReported || 'application/octet-stream';
+}
+
 function MobileMediaButtons({
   onFilePicked,
   isExtracting,
@@ -282,7 +298,14 @@ function MobileMediaButtons({
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'text/plain', 'text/markdown', 'text/html'],
+        type: [
+          'application/pdf',
+          'text/plain',
+          'text/markdown',
+          'text/x-markdown',
+          'text/html',
+          'image/*',
+        ],
         copyToCacheDirectory: true,
         multiple: false,
         // base64 is not needed for upload (we stream the local URI via FormData)
@@ -291,10 +314,39 @@ function MobileMediaButtons({
       });
       if (!result.canceled && result.assets?.[0]) {
         const asset = result.assets[0];
-        onFilePicked(asset.uri, asset.name ?? 'document', asset.mimeType ?? 'application/octet-stream');
+        const fileName = asset.name ?? 'document';
+        const mimeType = inferMimeTypeFromName(fileName, asset.mimeType);
+        onFilePicked(asset.uri, fileName, mimeType);
       }
     } catch (e) {
       console.error('DocumentPicker error', e);
+    }
+  };
+
+  const handlePhotoLibrary = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        await showAlert(
+          'Permission Required',
+          'Photo library permission is required to import a page image.',
+        );
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+      });
+      if (!result.canceled && result.assets?.[0]) {
+        const asset = result.assets[0];
+        const uri = asset.uri;
+        const name = asset.fileName || uri.split('/').pop() || 'photo.jpg';
+        const mimeType = asset.mimeType || 'image/jpeg';
+        onFilePicked(uri, name, mimeType);
+      }
+    } catch (e) {
+      console.error('ImagePicker library error', e);
     }
   };
 
@@ -326,44 +378,85 @@ function MobileMediaButtons({
   return (
     <Animated.View entering={ZoomIn.springify()} layout={Layout.springify()} style={{ gap: 10 }}>
       <TouchableOpacity
+        testID="mobile-pick-file-btn"
         onPress={handlePick}
-      disabled={isExtracting}
-      style={[
-        styles.mobilePickerBtn,
-        {
-          backgroundColor: colors.card,
-          borderColor: colors.border,
-          opacity: isExtracting ? 0.6 : 1,
-        },
-      ]}
-      activeOpacity={0.75}
-    >
-      {isExtracting ? (
-        <>
-          <ActivityIndicator color={colors.primary} />
-          <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
-            {extractingLabel}
-          </Text>
-        </>
-      ) : (
-        <>
-          <View style={[styles.mobilePickerIcon, { backgroundColor: colors.muted }]}>
-            <Feather name="file-text" size={22} color={colors.mutedForeground} />
-          </View>
-          <View style={styles.mobilePickerLabel}>
+        disabled={isExtracting}
+        style={[
+          styles.mobilePickerBtn,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            opacity: isExtracting ? 0.6 : 1,
+          },
+        ]}
+        activeOpacity={0.75}
+      >
+        {isExtracting ? (
+          <>
+            <ActivityIndicator color={colors.primary} />
             <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
-              Choose a file
+              {extractingLabel}
             </Text>
-            <Text style={[styles.mobilePickerSub, { color: colors.mutedForeground }]}>
-              PDF, TXT, Markdown, or HTML
-            </Text>
-          </View>
-          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
-        </>
-      )}
-    </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <View style={[styles.mobilePickerIcon, { backgroundColor: colors.muted }]}>
+              <Feather name="file-text" size={22} color={colors.mutedForeground} />
+            </View>
+            <View style={styles.mobilePickerLabel}>
+              <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
+                Choose a file
+              </Text>
+              <Text style={[styles.mobilePickerSub, { color: colors.mutedForeground }]}>
+                PDF, TXT, Markdown, HTML, or Image
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          </>
+        )}
+      </TouchableOpacity>
 
       <TouchableOpacity
+        testID="mobile-pick-photo-btn"
+        onPress={handlePhotoLibrary}
+        disabled={isExtracting}
+        style={[
+          styles.mobilePickerBtn,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            opacity: isExtracting ? 0.6 : 1,
+          },
+        ]}
+        activeOpacity={0.75}
+      >
+        {isExtracting ? (
+          <>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
+              {extractingLabel}
+            </Text>
+          </>
+        ) : (
+          <>
+            <View style={[styles.mobilePickerIcon, { backgroundColor: colors.muted }]}>
+              <Feather name="image" size={22} color={colors.mutedForeground} />
+            </View>
+            <View style={styles.mobilePickerLabel}>
+              <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
+                Choose from Photos
+              </Text>
+              <Text style={[styles.mobilePickerSub, { color: colors.mutedForeground }]}>
+                Import a saved page photo or screenshot
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          </>
+        )}
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        testID="mobile-take-photo-btn"
         onPress={handleCamera}
         disabled={isExtracting}
         style={[

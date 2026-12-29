@@ -7,7 +7,7 @@ export default defineConfig({
     globals: true,
     pool: 'forks',
     include: ['**/*.test.ts'],
-    exclude: ['node_modules/**', 'dist/**'],
+    exclude: ['node_modules/**', 'dist/**', 'dist-android/**', 'dist-ios/**', 'android/**', 'ios/**', 'static-build/**'],
   },
   resolve: {
     alias: {

@@ -6,6 +6,8 @@ node_modules/
 # Expo
 .expo/
 dist/
+/dist-android/
+/dist-ios/
 web-build/
 /static-build/
 expo-env.d.ts

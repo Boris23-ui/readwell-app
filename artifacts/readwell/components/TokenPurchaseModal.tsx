@@ -18,6 +18,12 @@ import { useColors } from '@/hooks/useColors';
 import { useFamily } from '@/context/FamilyContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { APP_ART } from '@/constants/appArt';
+import { getBaseUrl } from '@/utils/api';
+import {
+  buildMobileBillingBridgeUrls,
+  getNativeRedirectUrl,
+  parseUrlParams,
+} from '@/utils/deepLink';
 import type { FamilyTokenPack } from '@/types';
 
 const FALLBACK_PACKS: FamilyTokenPack[] = [
@@ -92,6 +98,15 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
           ? window.location.origin
           : null;
       const isHttpOrigin = Boolean(webOrigin && /^https?:\/\//i.test(webOrigin));
+      const bridge =
+        Platform.OS !== 'web'
+          ? buildMobileBillingBridgeUrls({
+              serverBaseUrl: getBaseUrl(),
+              appRedirectUrl: getNativeRedirectUrl('/billing'),
+              params: { tokenPack: pack.id },
+              isTokenCheckout: true,
+            })
+          : null;
 
       const session = await startTokenCheckout(
         pack.id,
@@ -100,6 +115,8 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
               returnUrl: `${webOrigin}/billing?tokenPack=${encodeURIComponent(pack.id)}&status=success`,
               cancelUrl: `${webOrigin}/billing?tokenPack=${encodeURIComponent(pack.id)}&cancel=1`,
             }
+          : bridge?.returnUrl && bridge?.cancelUrl
+          ? { returnUrl: bridge.returnUrl, cancelUrl: bridge.cancelUrl }
           : undefined,
       );
 
@@ -109,22 +126,23 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
           window.location.assign(session.approvalUrl);
           return;
         }
-        const authRes = await WebBrowser.openAuthSessionAsync(session.approvalUrl);
+        const authRes = await WebBrowser.openAuthSessionAsync(
+          session.approvalUrl,
+          bridge?.appRedirectUrl,
+        );
         if (authRes.type !== 'success') {
           setError('PayPal checkout was cancelled. No charge was made.');
           return;
         }
         let returnedOrderId = session.orderId;
         if (authRes.url) {
-          try {
-            const parsedUrl = new URL(authRes.url);
-            returnedOrderId =
-              parsedUrl.searchParams.get('token') ||
-              parsedUrl.searchParams.get('orderId') ||
-              session.orderId;
-          } catch {
-            // keep session.orderId
+          const parsedParams = parseUrlParams(authRes.url);
+          if (parsedParams.cancel === '1' || parsedParams.status === 'cancelled') {
+            setError('PayPal checkout was cancelled. No charge was made.');
+            return;
           }
+          returnedOrderId =
+            parsedParams.token || parsedParams.orderId || session.orderId;
         }
         await purchaseTokens({ packId: pack.id, paypalOrderId: returnedOrderId });
         setSuccessInfo({

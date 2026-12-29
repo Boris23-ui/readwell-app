@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -6,6 +6,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { supabase, isSupabaseConfigured } from '../utils/supabase';
 import { setApiGuestId } from '../utils/api';
+import { extractSupabaseAuthCallback, getNativeRedirectUrl } from '../utils/deepLink';
 
 // Ensure any redirect from auth sessions completes properly on web
 WebBrowser.maybeCompleteAuthSession();
@@ -62,7 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const globalParams = useGlobalSearchParams<{ redirect?: string | string[] }>();
   const router = useRouter();
 
-  const extractAuthUser = (supabaseUser: any): AuthUser => {
+  const extractAuthUser = useCallback((supabaseUser: any): AuthUser => {
     const meta = supabaseUser.user_metadata || {};
     const appMeta = supabaseUser.app_metadata || {};
     const isGoogle = appMeta.provider === 'google' || meta.iss?.includes('google');
@@ -84,7 +85,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ? meta.preferred_language.trim()
           : null,
     };
-  };
+  }, []);
+
+  const completeSupabaseCallbackUrl = useCallback(
+    async (urlStr: string): Promise<boolean> => {
+      if (!isSupabaseConfigured() || !urlStr) return false;
+      const { accessToken, refreshToken, code, errorDescription } =
+        extractSupabaseAuthCallback(urlStr);
+
+      if (errorDescription) {
+        throw new Error(errorDescription);
+      }
+
+      if (accessToken && refreshToken) {
+        const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        if (sessionErr) throw sessionErr;
+        if (sessionData.user) {
+          const authUser = extractAuthUser(sessionData.user);
+          setUser(authUser);
+          setIsGuest(false);
+          await AsyncStorage.removeItem(GUEST_MODE_KEY);
+          return true;
+        }
+      }
+
+      if (code) {
+        const { data: sessionData, error: sessionErr } =
+          await supabase.auth.exchangeCodeForSession(code);
+        if (sessionErr) throw sessionErr;
+        if (sessionData.user) {
+          const authUser = extractAuthUser(sessionData.user);
+          setUser(authUser);
+          setIsGuest(false);
+          await AsyncStorage.removeItem(GUEST_MODE_KEY);
+          return true;
+        }
+      }
+
+      return false;
+    },
+    [extractAuthUser],
+  );
 
   // Load saved session or guest mode on mount
   useEffect(() => {
@@ -157,6 +201,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authListener?.subscription.unsubscribe();
     };
   }, []);
+
+  // Handle incoming Supabase auth deep links (OAuth, email confirmation, password reset) on native
+  useEffect(() => {
+    if (Platform.OS === 'web' || !isSupabaseConfigured()) return;
+
+    let active = true;
+    const handleUrl = (url: string | null | undefined) => {
+      if (!active || !url) return;
+      completeSupabaseCallbackUrl(url).catch((err) => {
+        console.warn('Failed to complete Supabase auth deep link:', err);
+      });
+    };
+
+    Linking.getInitialURL()
+      .then((initialUrl) => handleUrl(initialUrl))
+      .catch((err) => {
+        console.warn('Error reading initial deep link URL:', err);
+      });
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      handleUrl(url);
+    });
+
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [completeSupabaseCallbackUrl]);
 
   // Keep API guest/user identity header synchronized with auth state
   useEffect(() => {
@@ -236,7 +308,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Native iOS / Android OAuth Flow with expo-web-browser
-      const redirectUrl = Linking.createURL('/');
+      const redirectUrl = getNativeRedirectUrl('/');
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -250,36 +322,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (data?.url) {
         const res = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
         if (res.type === 'success' && res.url) {
-          const urlStr = res.url;
-          let accessToken: string | null = null;
-          let refreshToken: string | null = null;
-
-          if (urlStr.includes('#')) {
-            const hash = urlStr.substring(urlStr.indexOf('#') + 1);
-            const params = new URLSearchParams(hash);
-            accessToken = params.get('access_token');
-            refreshToken = params.get('refresh_token');
-          } else if (urlStr.includes('?')) {
-            const search = urlStr.substring(urlStr.indexOf('?') + 1);
-            const params = new URLSearchParams(search);
-            accessToken = params.get('access_token');
-            refreshToken = params.get('refresh_token');
-          }
-
-          if (accessToken && refreshToken) {
-            const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-            });
-            if (sessionErr) throw sessionErr;
-            if (sessionData.user) {
-              const googleUser = extractAuthUser(sessionData.user);
-              setUser(googleUser);
-              setIsGuest(false);
-              await AsyncStorage.removeItem(GUEST_MODE_KEY);
-              return;
-            }
-          }
+          const completed = await completeSupabaseCallbackUrl(res.url);
+          if (completed) return;
         }
       }
     } else {
@@ -314,7 +358,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Native iOS / Android OAuth Flow with expo-web-browser
-      const redirectUrl = Linking.createURL('/');
+      const redirectUrl = getNativeRedirectUrl('/');
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'apple',
         options: {
@@ -328,36 +372,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (data?.url) {
         const res = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
         if (res.type === 'success' && res.url) {
-          const urlStr = res.url;
-          let accessToken: string | null = null;
-          let refreshToken: string | null = null;
-
-          if (urlStr.includes('#')) {
-            const hash = urlStr.substring(urlStr.indexOf('#') + 1);
-            const params = new URLSearchParams(hash);
-            accessToken = params.get('access_token');
-            refreshToken = params.get('refresh_token');
-          } else if (urlStr.includes('?')) {
-            const search = urlStr.substring(urlStr.indexOf('?') + 1);
-            const params = new URLSearchParams(search);
-            accessToken = params.get('access_token');
-            refreshToken = params.get('refresh_token');
-          }
-
-          if (accessToken && refreshToken) {
-            const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
-              access_token: accessToken,
-              refresh_token: refreshToken,
-            });
-            if (sessionErr) throw sessionErr;
-            if (sessionData.user) {
-              const appleUser = extractAuthUser(sessionData.user);
-              setUser(appleUser);
-              setIsGuest(false);
-              await AsyncStorage.removeItem(GUEST_MODE_KEY);
-              return;
-            }
-          }
+          const completed = await completeSupabaseCallbackUrl(res.url);
+          if (completed) return;
         }
       }
     } else {
@@ -413,7 +429,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const emailRedirectTo =
         Platform.OS === 'web' && typeof window !== 'undefined'
           ? `${window.location.origin}/login`
-          : undefined;
+          : getNativeRedirectUrl('/login');
       const { data, error } = await supabase.auth.signUp({
         email,
         password,

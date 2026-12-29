@@ -123,6 +123,54 @@ export function buildCsvExport(payload: NotesExportPayload): string {
   return rows.join('\n');
 }
 
+interface LegacyFileSystemLike {
+  cacheDirectory?: string | null;
+  EncodingType?: { UTF8?: string };
+  writeAsStringAsync?: (
+    fileUri: string,
+    contents: string,
+    options?: { encoding?: string },
+  ) => Promise<void>;
+}
+
+function getOptionalLegacyFileSystem(): LegacyFileSystemLike | null {
+  try {
+    const legacyMod = require('expo-file-system/legacy') as LegacyFileSystemLike | undefined;
+    if (legacyMod && legacyMod.cacheDirectory && typeof legacyMod.writeAsStringAsync === 'function') {
+      return legacyMod;
+    }
+  } catch {
+    // Module unavailable in this runtime (e.g. Expo Go, Web, Node/Vitest)
+  }
+
+  try {
+    const mod = require('expo-file-system') as LegacyFileSystemLike | undefined;
+    if (mod && mod.cacheDirectory && typeof mod.writeAsStringAsync === 'function') {
+      return mod;
+    }
+  } catch {
+    // Module unavailable in this runtime (e.g. Expo Go, Web, Node/Vitest)
+  }
+
+  return null;
+}
+
+async function writeExportToCache(filename: string, content: string): Promise<string | null> {
+  const fs = getOptionalLegacyFileSystem();
+  if (!fs || !fs.cacheDirectory || typeof fs.writeAsStringAsync !== 'function') {
+    return null;
+  }
+  try {
+    const baseDir = fs.cacheDirectory.endsWith('/') ? fs.cacheDirectory : `${fs.cacheDirectory}/`;
+    const fileUri = `${baseDir}${filename}`;
+    const encoding = fs.EncodingType?.UTF8 ?? 'utf8';
+    await fs.writeAsStringAsync(fileUri, content, { encoding });
+    return fileUri;
+  } catch {
+    return null;
+  }
+}
+
 export async function exportReaderNotes(
   format: 'markdown' | 'csv',
   payload: NotesExportPayload,
@@ -147,10 +195,19 @@ export async function exportReaderNotes(
     return { content, filename };
   }
 
-  await Share.share({
-    title: filename,
-    message: content,
-  });
+  const fileUri = await writeExportToCache(filename, content);
+  if (Platform.OS === 'ios' && fileUri) {
+    await Share.share({
+      url: fileUri,
+      title: filename,
+      message: content,
+    });
+  } else {
+    await Share.share({
+      title: filename,
+      message: content,
+    });
+  }
 
   return { content, filename };
 }

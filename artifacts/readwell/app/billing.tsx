@@ -30,7 +30,13 @@ import {
   confirmPayPalCheckout,
   createPayPalOrder,
   createPayPalSubscription,
+  getBaseUrl,
 } from '@/utils/api';
+import {
+  buildMobileBillingBridgeUrls,
+  getNativeRedirectUrl,
+  parseUrlParams,
+} from '@/utils/deepLink';
 import { confirmAction, showToast } from '@/utils/alert';
 import type { BillingCycle } from '@/types';
 
@@ -102,6 +108,15 @@ export default function BillingScreen() {
           ? window.location.origin
           : null;
       const isHttpOrigin = Boolean(webOrigin && /^https?:\/\//i.test(webOrigin));
+      const bridge =
+        Platform.OS !== 'web'
+          ? buildMobileBillingBridgeUrls({
+              serverBaseUrl: getBaseUrl(),
+              appRedirectUrl: getNativeRedirectUrl('/billing'),
+              params: { tokenPack: packId },
+              isTokenCheckout: true,
+            })
+          : null;
 
       const session = await startTokenCheckout(
         packId,
@@ -110,6 +125,8 @@ export default function BillingScreen() {
               returnUrl: `${webOrigin}/billing?tokenPack=${encodeURIComponent(packId)}&status=success`,
               cancelUrl: `${webOrigin}/billing?tokenPack=${encodeURIComponent(packId)}&cancel=1`,
             }
+          : bridge?.returnUrl && bridge?.cancelUrl
+          ? { returnUrl: bridge.returnUrl, cancelUrl: bridge.cancelUrl }
           : undefined,
       );
 
@@ -118,7 +135,10 @@ export default function BillingScreen() {
           window.location.assign(session.approvalUrl);
           return;
         }
-        const authRes = await WebBrowser.openAuthSessionAsync(session.approvalUrl);
+        const authRes = await WebBrowser.openAuthSessionAsync(
+          session.approvalUrl,
+          bridge?.appRedirectUrl,
+        );
         if (authRes.type !== 'success') {
           setNotice({
             kind: 'warning',
@@ -129,15 +149,17 @@ export default function BillingScreen() {
         }
         let returnedOrderId = session.orderId;
         if (authRes.url) {
-          try {
-            const parsedUrl = new URL(authRes.url);
-            returnedOrderId =
-              parsedUrl.searchParams.get('token') ||
-              parsedUrl.searchParams.get('orderId') ||
-              session.orderId;
-          } catch {
-            // keep session.orderId
+          const parsedParams = parseUrlParams(authRes.url);
+          if (parsedParams.cancel === '1' || parsedParams.status === 'cancelled') {
+            setNotice({
+              kind: 'warning',
+              title: 'PayPal checkout cancelled',
+              body: 'No payment was taken for the token pack.',
+            });
+            return;
           }
+          returnedOrderId =
+            parsedParams.token || parsedParams.orderId || session.orderId;
         }
         await purchaseTokens({ packId, paypalOrderId: returnedOrderId });
         setNotice({
@@ -311,6 +333,14 @@ export default function BillingScreen() {
           ? window.location.origin
           : null;
       const isHttpOrigin = Boolean(webOrigin && /^https?:\/\//i.test(webOrigin));
+      const bridge =
+        Platform.OS !== 'web'
+          ? buildMobileBillingBridgeUrls({
+              serverBaseUrl: getBaseUrl(),
+              appRedirectUrl: getNativeRedirectUrl('/billing'),
+              params: { plan: 'pro', cycle },
+            })
+          : null;
 
       const payload = {
         billingCycle: cycle,
@@ -319,6 +349,8 @@ export default function BillingScreen() {
               returnUrl: `${webOrigin}/billing?plan=pro&cycle=${cycle}`,
               cancelUrl: `${webOrigin}/billing?plan=pro&cycle=${cycle}&status=cancelled`,
             }
+          : bridge?.returnUrl && bridge?.cancelUrl
+          ? { returnUrl: bridge.returnUrl, cancelUrl: bridge.cancelUrl }
           : {}),
       };
 
@@ -346,19 +378,23 @@ export default function BillingScreen() {
         return;
       }
 
-      const result = await WebBrowser.openAuthSessionAsync(session.approvalUrl);
+      const result = await WebBrowser.openAuthSessionAsync(
+        session.approvalUrl,
+        bridge?.appRedirectUrl,
+      );
       if (result.type === 'success' && result.url) {
         try {
-          const url = new URL(result.url);
+          const parsedParams = parseUrlParams(result.url);
           const nativeReturn = parsePayPalReturnParams({
             cycle,
-            status: url.searchParams.get('status') || undefined,
-            cancel: url.searchParams.get('cancel') || undefined,
-            subscription_id: url.searchParams.get('subscription_id') || undefined,
-            orderId: url.searchParams.get('orderId') || undefined,
-            token: url.searchParams.get('token') || undefined,
-            ba_token: url.searchParams.get('ba_token') || undefined,
-            PayerID: url.searchParams.get('PayerID') || undefined,
+            status: parsedParams.status,
+            cancel: parsedParams.cancel,
+            subscription_id: parsedParams.subscription_id,
+            subscriptionId: parsedParams.subscriptionId,
+            orderId: parsedParams.orderId,
+            token: parsedParams.token,
+            ba_token: parsedParams.ba_token,
+            PayerID: parsedParams.PayerID,
           });
           if (nativeReturn.action === 'confirm') {
             const snapshot = await confirmPayPalCheckout({

@@ -56,6 +56,14 @@ pnpm --filter @workspace/api-server run dev
 
 # Dev Expo app
 pnpm --filter @workspace/readwell run dev
+
+# React Native native builds (Android & iOS)
+pnpm run mobile:prebuild
+pnpm run mobile:android
+pnpm run mobile:ios
+pnpm run mobile:verify
+pnpm run mobile:eas:android
+pnpm run mobile:eas:ios
 ```
 
 ## Workflow
