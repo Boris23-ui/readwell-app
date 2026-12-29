@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import Animated, { FadeInDown, FadeInUp, Layout, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -44,12 +44,14 @@ import {
 import {
   extractTextFromFile,
   extractUrlArticle,
+  fetchStagedClip,
   renderPdf,
   RenderPdfResult,
   deletePdfPages,
   confirmPdfSaved,
   isAbortError,
   isUpgradeRequiredError,
+  type StagedWebClip,
   type UploadFile,
   type UploadProgress,
 } from '@/utils/api';
@@ -458,10 +460,23 @@ export default function ImportScreen() {
   const { isDark, culturalTheme } = useThemeMode();
   const { languageMeta, isRTL, t } = useLanguage();
   const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
+  const prefillParams = useLocalSearchParams<{
+    clipId?: string | string[];
+    autostart?: string | string[];
+    url?: string | string[];
+    text?: string | string[];
+    title?: string | string[];
+    author?: string | string[];
+  }>();
 
   const [importMode, setImportMode] = useState<'file' | 'url' | 'paste'>('file');
   const [urlInput, setUrlInput] = useState('');
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
+  const [isLoadingClip, setIsLoadingClip] = useState(false);
+  const [extensionClipMeta, setExtensionClipMeta] = useState<Pick<
+    StagedWebClip,
+    'kind' | 'url' | 'wordCount' | 'pagesRead' | 'totalPages' | 'truncated'
+  > | null>(null);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [content, setContent] = useState('');
@@ -486,6 +501,114 @@ export default function ImportScreen() {
     fileUrl?: string;
     ocrSkipped?: boolean;
   } | null>(null);
+
+  // ── Prefill from the browser extension ("Read in ReadWell") ──────────────
+  // Preferred path: ?clipId=rwc_... loads the complete staged article or PDF
+  // straight from /api/clips/:id with zero double-extraction and zero truncation.
+  // Fallback path: ?url= or ?text= prefills the form without auto-burning quota.
+  const prefillAppliedRef = useRef(false);
+  useEffect(() => {
+    if (prefillAppliedRef.current) return;
+    const pick = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? '';
+    const clipId = pick(prefillParams.clipId).trim();
+    const shouldAutostart = pick(prefillParams.autostart).trim() === '1';
+    const url = pick(prefillParams.url).trim();
+    const text = pick(prefillParams.text);
+    const prefillTitle = pick(prefillParams.title).trim();
+    const prefillAuthor = pick(prefillParams.author).trim();
+
+    if (clipId && /^rwc_[A-Za-z0-9_-]{16,64}$/.test(clipId)) {
+      prefillAppliedRef.current = true;
+      setIsLoadingClip(true);
+      setError('');
+      setImportMode('paste');
+      void fetchStagedClip(clipId)
+        .then(async (clip) => {
+          const cleanTitle = clip.title.slice(0, 200);
+          const cleanAuthor = clip.author ? clip.author.slice(0, 120) : '';
+          setTitle(cleanTitle);
+          if (cleanAuthor) setAuthor(cleanAuthor);
+          if (clip.url) setUrlInput(clip.url.slice(0, 2048));
+          setContent(clip.text);
+          setSourceFile({
+            name: clip.url || clip.title,
+            chars: clip.text.length,
+          });
+          setExtensionClipMeta({
+            kind: clip.kind,
+            url: clip.url,
+            wordCount: clip.wordCount,
+            pagesRead: clip.pagesRead,
+            totalPages: clip.totalPages,
+            truncated: clip.truncated,
+          });
+
+          // True 1-click browser-to-reader handoff when invoked via "Read in ReadWell"
+          const limit = entitlement.limits.maxBooks;
+          const underBookLimit = limit === null || books.length < limit;
+          if (shouldAutostart && underBookLimit) {
+            const paragraphs = splitIntoParagraphs(clip.text.trim());
+            if (paragraphs.length >= 2) {
+              const rawSegments = groupIntoSegments(paragraphs, 5);
+              const segments: Segment[] = rawSegments.map((paragraphGroup, i) => ({
+                index: i,
+                paragraphs: paragraphGroup,
+              }));
+              const bookId = Date.now().toString() + Math.random().toString(36).substring(2, 9);
+              const book: Book = {
+                id: bookId,
+                title: cleanTitle || 'Web Reading',
+                author: cleanAuthor,
+                content: clip.text.trim().slice(0, 4000),
+                segments,
+                status: 'in_progress',
+                createdAt: new Date().toISOString(),
+                wordCount: countWords(clip.text),
+                currentSegmentIndex: 0,
+                coverColor: randomCoverColor(),
+                sourceType: 'text',
+              };
+              await addBook(book);
+              router.replace(`/reader/${book.id}`);
+            }
+          }
+        })
+        .catch((err: any) => {
+          setError(
+            err?.message ||
+              'Could not load the clip from the browser extension. You can still paste the URL or text below.',
+          );
+          if (/^https?:\/\//i.test(url)) {
+            setImportMode('url');
+            setUrlInput(url.slice(0, 2048));
+          }
+        })
+        .finally(() => {
+          setIsLoadingClip(false);
+        });
+      return;
+    }
+
+    if (!url && !text.trim()) return;
+    prefillAppliedRef.current = true;
+
+    if (prefillTitle) setTitle(prefillTitle.slice(0, 200));
+    if (prefillAuthor) setAuthor(prefillAuthor.slice(0, 120));
+    // Only http(s) URLs are accepted; anything else (javascript:, file:) is ignored.
+    if (/^https?:\/\//i.test(url)) {
+      setImportMode('url');
+      setUrlInput(url.slice(0, 2048));
+    } else if (text.trim()) {
+      setImportMode('paste');
+      setContent(text.slice(0, 20000));
+    }
+  }, [
+    prefillParams.clipId,
+    prefillParams.url,
+    prefillParams.text,
+    prefillParams.title,
+    prefillParams.author,
+  ]);
 
   const maxBooksLimit = entitlement.limits.maxBooks;
   const maxPdfPagesLimit = entitlement.limits.maxPdfPages ?? (isPro ? 150 : 25);
@@ -1111,6 +1234,59 @@ export default function ImportScreen() {
                   : 'PDFs, scans, and HTML documents preserve their original pages and embedded images.'}
             </Text>
           </View>
+
+          {/* ── Browser Extension Handoff Banner ──────────────── */}
+          {(isLoadingClip || extensionClipMeta) && (
+            <View
+              testID="extension-clip-banner"
+              style={[
+                styles.quotaBanner,
+                {
+                  backgroundColor: `${colors.primary}14`,
+                  borderColor: `${colors.primary}55`,
+                  borderRadius: colors.radius,
+                },
+              ]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.quotaTitle, { color: colors.foreground }]}>
+                  {isLoadingClip
+                    ? 'Loading from Browser Extension…'
+                    : extensionClipMeta?.kind === 'pdf'
+                      ? 'PDF imported from Browser Extension'
+                      : 'Imported from Browser Extension'}
+                </Text>
+                {extensionClipMeta && (
+                  <Text style={[styles.quotaSub, { color: colors.mutedForeground }]}>
+                    {extensionClipMeta.wordCount.toLocaleString()} words ready
+                    {extensionClipMeta.kind === 'pdf' &&
+                    extensionClipMeta.truncated &&
+                    extensionClipMeta.pagesRead &&
+                    extensionClipMeta.totalPages
+                      ? ` · first ${extensionClipMeta.pagesRead} of ${extensionClipMeta.totalPages} pages`
+                      : ''}
+                    {' · tap Start Reading to open'}
+                  </Text>
+                )}
+              </View>
+              {isLoadingClip ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <TouchableOpacity
+                  onPress={handleProcess}
+                  disabled={!canProcess || processing}
+                  style={[
+                    styles.quotaUpgradePill,
+                    { backgroundColor: canProcess ? colors.primary : colors.muted },
+                  ]}
+                >
+                  <Text style={[styles.quotaUpgradeText, { color: '#FFF' }]}>
+                    Start Reading
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {/* ── Plan Quota Banner ──────────────────────────────── */}
           <View

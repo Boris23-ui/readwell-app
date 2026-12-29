@@ -128,14 +128,14 @@ describe('POST /api/extract-url (SSRF protection & article extraction)', () => {
     mockFetch.mockResolvedValueOnce(
       new Response('binary', {
         status: 200,
-        headers: { 'Content-Type': 'application/pdf' },
+        headers: { 'Content-Type': 'image/png' },
       }),
     );
 
     await request(app)
       .post('/api/extract-url')
       .set('X-ReadWell-Guest-Id', 'type_size_user')
-      .send({ url: 'https://example.com/file.pdf' })
+      .send({ url: 'https://example.com/file.png' })
       .expect(415);
 
     mockFetch.mockResolvedValueOnce(

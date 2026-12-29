@@ -1,7 +1,12 @@
 import type { EntitlementSnapshot, ExtensionSettings, SavedClip } from './types.ts'
 
-export const DEFAULT_API_URL = 'http://localhost:3000'
-export const DEFAULT_APP_URL = 'http://localhost:8081'
+// Build-time defaults. Release builds set these in .env.production (see .env.example).
+export const DEFAULT_API_URL: string =
+  (import.meta.env?.VITE_READWELL_API_URL as string | undefined)?.replace(/\/+$/, '') ||
+  'http://localhost:3000'
+export const DEFAULT_APP_URL: string =
+  (import.meta.env?.VITE_READWELL_APP_URL as string | undefined)?.replace(/\/+$/, '') ||
+  'http://localhost:8081'
 export const MAX_SAVED_CLIPS = 25
 
 export const STORAGE_KEYS = {

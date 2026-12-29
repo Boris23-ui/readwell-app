@@ -1,9 +1,11 @@
 import { createReadWellOverlay } from './content/drawer.ts'
+import { extractArticle, findEmbeddedPdfUrl, looksLikePdfUrl } from './lib/extract.ts'
 import {
   ApiRequestError,
   evaluateReflection,
   generateQuiz,
   saveArticle,
+  simplifyPassage,
 } from './lib/apiClient.ts'
 import { loadSettings, prependSavedClip } from './lib/storage.ts'
 import type {
@@ -15,33 +17,81 @@ import type {
   RuntimeResult,
   SaveArticleInput,
   SaveArticleResult,
+  SimplifyLevel,
+  SimplifyRequest,
+  SimplifyResponse,
   UpgradeRequiredPayload,
 } from './lib/types.ts'
 
 export function extractPageMetadata(): PageCaptureData {
   const selection = window.getSelection()?.toString().trim() || ''
-  const authorMeta =
-    document.querySelector('meta[name="author"]')?.getAttribute('content') ||
-    document.querySelector('meta[property="article:author"]')?.getAttribute('content') ||
-    undefined
+  const isPdfViewer =
+    document.contentType === 'application/pdf' || looksLikePdfUrl(window.location.href)
 
-  const articleNode =
-    document.querySelector('article') ||
-    document.querySelector('main') ||
-    document.body
-  const rawText = (articleNode?.textContent || '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 24000)
+  let article: ReturnType<typeof extractArticle> | null = null
+  let embeddedPdfUrl: string | undefined
+  if (!isPdfViewer) {
+    try {
+      article = extractArticle(document, window.location.href)
+      embeddedPdfUrl = findEmbeddedPdfUrl(document, window.location.href)
+    } catch {
+      // A hostile/odd DOM must never break selection quizzes or saving.
+      article = null
+    }
+  }
 
   return {
     url: window.location.href,
-    title: document.title || window.location.hostname || 'Web Reading',
-    author: authorMeta?.trim() || undefined,
-    language: document.documentElement.lang || 'en',
+    title: article?.title || document.title || window.location.hostname || 'Web Reading',
+    author: article?.author,
+    language: article?.language || document.documentElement.lang || 'en',
     selectedText: selection,
-    articleText: rawText,
+    articleText: article?.text || '',
+    isPdf: isPdfViewer,
+    embeddedPdfUrl,
+    wordCount: article?.wordCount || 0,
   }
+}
+
+/**
+ * Reads a Supabase auth session from localStorage when running on the ReadWell
+ * web app origin only. Never called on third-party sites.
+ */
+export function extractSupabaseWebSession(
+  storage: Pick<Storage, 'length' | 'key' | 'getItem'>,
+): { authToken: string; userLabel: string } | null {
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i)
+      if (!key || !/^sb-[a-z0-9_-]+-auth-token$/i.test(key)) continue
+      const raw = storage.getItem(key)
+      if (!raw) continue
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const session =
+        parsed.currentSession && typeof parsed.currentSession === 'object'
+          ? (parsed.currentSession as Record<string, unknown>)
+          : parsed
+      const token = typeof session.access_token === 'string' ? session.access_token.trim() : ''
+      if (!token) continue
+      const user =
+        session.user && typeof session.user === 'object'
+          ? (session.user as Record<string, unknown>)
+          : null
+      const meta =
+        user?.user_metadata && typeof user.user_metadata === 'object'
+          ? (user.user_metadata as Record<string, unknown>)
+          : null
+      const userLabel =
+        (typeof meta?.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta?.name === 'string' && meta.name.trim()) ||
+        (typeof user?.email === 'string' && user.email.trim()) ||
+        'Signed-in Reader'
+      return { authToken: token, userLabel }
+    }
+  } catch {
+    // Ignore malformed or restricted storage
+  }
+  return null
 }
 
 function hasChromeRuntime(): boolean {
@@ -121,6 +171,33 @@ async function requestReflectionEvaluation(
   return evaluateReflection(settings, { answer, questionPrompt, segmentText })
 }
 
+async function requestSimplifyPassage(
+  payload: SimplifyRequest,
+): Promise<RuntimeResult<SimplifyResponse>> {
+  if (hasChromeRuntime()) {
+    return sendViaRuntime<SimplifyResponse>({
+      type: 'READWELL_SIMPLIFY_TEXT',
+      payload,
+    })
+  }
+  const settings = await loadSettings()
+  try {
+    const data = await simplifyPassage(settings, payload)
+    return { ok: true, data }
+  } catch (err) {
+    if (err instanceof ApiRequestError) {
+      return {
+        ok: false,
+        status: err.status,
+        code: err.code,
+        error: err.message,
+        upgrade: err.upgrade,
+      }
+    }
+    return { ok: false, error: 'Could not simplify passage via /api/simplify.' }
+  }
+}
+
 async function requestSaveClip(
   input: SaveArticleInput,
 ): Promise<RuntimeResult<SaveArticleResult>> {
@@ -156,6 +233,9 @@ export function initReadWellContentScript() {
   const overlay = createReadWellOverlay({
     onQuizTooltipClick: () => {
       void runQuizForText(currentSelection)
+    },
+    onSimplifyTooltipClick: () => {
+      void runSimplifyForText(currentSelection)
     },
     onSaveTooltipClick: () => {
       void runSaveSelection(currentSelection)
@@ -221,6 +301,53 @@ export function initReadWellContentScript() {
       quiz: result.data,
       bookTitle,
       segmentText: trimmed,
+      appUrl: settings.appUrl,
+    })
+  }
+
+  async function runSimplifyForText(
+    rawText: string,
+    opts?: { bookTitle?: string; targetLevel?: SimplifyLevel },
+  ): Promise<void> {
+    overlay.hideTooltip()
+    const settings = await loadSettings()
+    const trimmed = typeof rawText === 'string' ? rawText.trim() : ''
+    const pageMeta = extractPageMetadata()
+    const bookTitle = opts?.bookTitle?.trim() || pageMeta.title
+    const targetLevel: SimplifyLevel = opts?.targetLevel || 'beginner'
+
+    if (trimmed.length < 30) {
+      overlay.showToast({
+        message: 'Select at least 30 characters to simplify with ReadWell.',
+        variant: 'info',
+        appUrl: settings.appUrl,
+      })
+      return
+    }
+
+    currentSelection = trimmed
+    overlay.showLoading(bookTitle, 'simplify')
+    const result = await requestSimplifyPassage({
+      segmentText: trimmed,
+      targetLevel,
+    })
+
+    if (!result.ok || !result.data) {
+      overlay.showError({
+        bookTitle,
+        message: result.error || 'Could not simplify this passage.',
+        upgrade: result.upgrade,
+        appUrl: settings.appUrl,
+        canSaveInstead: true,
+      })
+      return
+    }
+
+    overlay.showSimplified({
+      bookTitle,
+      originalText: trimmed,
+      simplifiedText: result.data.text,
+      targetLevel,
       appUrl: settings.appUrl,
     })
   }
@@ -323,6 +450,38 @@ export function initReadWellContentScript() {
       return true
     }
 
+    if (message.type === 'READWELL_TRIGGER_SIMPLIFY') {
+      const payload = (message as { payload?: unknown }).payload
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Missing or malformed simplify payload.',
+        })
+        return false
+      }
+      const record = payload as Record<string, unknown>
+      if (typeof record.segmentText !== 'string') {
+        sendResponse({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Simplify payload requires a string segmentText.',
+        })
+        return false
+      }
+      void runSimplifyForText(record.segmentText, {
+        bookTitle: typeof record.bookTitle === 'string' ? record.bookTitle : undefined,
+        targetLevel:
+          record.targetLevel === 'beginner' ||
+          record.targetLevel === 'intermediate' ||
+          record.targetLevel === 'concise'
+            ? record.targetLevel
+            : undefined,
+      }).catch(() => {})
+      sendResponse({ ok: true })
+      return true
+    }
+
     if (message.type === 'READWELL_SHOW_TOAST') {
       const payload = (message as { payload?: unknown }).payload
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -379,12 +538,47 @@ export function initReadWellContentScript() {
     chrome.runtime.onMessage.addListener(onRuntimeMessage)
   }
 
+  // Strictly origin-locked automatic account sync when visiting the ReadWell Web App
+  let lastSyncedToken: string | null = null
+  const trySyncReadWellAppSession = async () => {
+    if (!hasChromeRuntime()) return
+    try {
+      const settings = await loadSettings()
+      const appOrigin = new URL(settings.appUrl).origin
+      if (window.location.origin !== appOrigin) return
+      const session = extractSupabaseWebSession(window.localStorage)
+      const nextToken = session?.authToken || ''
+      if (nextToken === lastSyncedToken) return
+      if (!nextToken && !settings.authToken) return
+      lastSyncedToken = nextToken
+      await sendViaRuntime({
+        type: 'READWELL_SYNC_SESSION',
+        payload: {
+          authToken: nextToken,
+          userLabel: session?.userLabel || '',
+        },
+      })
+    } catch {
+      // Never disturb page execution
+    }
+  }
+
+  const onStorageSync = () => {
+    void trySyncReadWellAppSession()
+  }
+
+  if (hasChromeRuntime()) {
+    void trySyncReadWellAppSession()
+    window.addEventListener('storage', onStorageSync)
+  }
+
   return {
     overlay,
     runQuizForText,
     runSaveSelection,
     destroy: () => {
       document.removeEventListener('mouseup', onMouseUp)
+      window.removeEventListener('storage', onStorageSync)
       if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
         chrome.runtime.onMessage.removeListener(onRuntimeMessage)
       }

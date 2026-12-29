@@ -49,6 +49,17 @@ export interface ReflectionResponse {
   feedback: string
 }
 
+export type SimplifyLevel = 'beginner' | 'intermediate' | 'concise'
+
+export interface SimplifyRequest {
+  segmentText: string
+  targetLevel?: SimplifyLevel
+}
+
+export interface SimplifyResponse {
+  text: string
+}
+
 export interface UpgradeRequiredPayload {
   code: 'UPGRADE_REQUIRED'
   feature: string
@@ -91,6 +102,8 @@ export interface EntitlementSnapshot {
 
 export interface SavedClip {
   id: string
+  /** Server-side /api/clips/:id capability ID for instant full-text handoff to the ReadWell app. */
+  handoffId?: string
   title: string
   author?: string
   url: string
@@ -99,6 +112,12 @@ export interface SavedClip {
   wordCount: number
   savedAt: string
   source: 'url' | 'selection' | 'page'
+  /** 'pdf' when the clip came from a PDF document. */
+  kind?: 'article' | 'pdf'
+  /** PDF only: pages read vs. total (Free plan caps pages). */
+  pagesRead?: number
+  totalPages?: number
+  truncated?: boolean
 }
 
 export interface SaveArticleInput {
@@ -121,16 +140,28 @@ export interface PageCaptureData {
   language: string
   selectedText: string
   articleText: string
+  isPdf?: boolean
+  embeddedPdfUrl?: string
+  wordCount?: number
 }
 
 export type RuntimeMessage =
   | { type: 'READWELL_QUIZ_GENERATE'; payload: GenerateQuizRequest }
   | { type: 'READWELL_QUIZ_REFLECTION'; payload: ReflectionRequest }
+  | { type: 'READWELL_SIMPLIFY_TEXT'; payload: SimplifyRequest }
+  | {
+      type: 'READWELL_TRIGGER_SIMPLIFY'
+      payload: { segmentText: string; bookTitle?: string; targetLevel?: SimplifyLevel }
+      tabId?: number
+    }
   | { type: 'READWELL_GET_ENTITLEMENTS' }
   | { type: 'READWELL_SAVE_ARTICLE'; payload: SaveArticleInput }
+  | { type: 'READWELL_READ_CURRENT_TAB'; payload: SaveArticleInput; tabId?: number }
+  | { type: 'READWELL_OPEN_CLIP'; payload: { clip: SavedClip } }
+  | { type: 'READWELL_SYNC_SESSION'; payload: { authToken: string; userLabel?: string } }
   | { type: 'READWELL_GET_PAGE_CONTENT'; tabId?: number }
-  | { type: 'READWELL_OPEN_APP_URL'; path?: string; url?: string }
-  | { type: 'READWELL_TRIGGER_QUIZ'; payload: GenerateQuizRequest }
+  | { type: 'READWELL_OPEN_APP_URL'; path?: string; url?: string; clip?: SavedClip }
+  | { type: 'READWELL_TRIGGER_QUIZ'; payload: GenerateQuizRequest; tabId?: number }
   | {
       type: 'READWELL_SHOW_TOAST'
       payload: {
