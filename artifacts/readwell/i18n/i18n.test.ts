@@ -4,8 +4,10 @@ import {
   APP_LANGUAGE_CODES,
   DEFAULT_APP_LANGUAGE,
   EN_TRANSLATIONS,
+  THEME_TO_LANGUAGE_CODE,
   TRANSLATIONS,
   resolveAppLanguage,
+  resolveLanguageForCulturalTheme,
   translate,
   tryResolveAppLanguage,
   type TranslationKey,
@@ -102,5 +104,17 @@ describe('i18n module', () => {
     expect(EN_TRANSLATIONS['reader.finishedReadingPage']).toBe("I've finished reading this page");
     expect(EN_TRANSLATIONS['reader.simplifySection']).toBe('Simplify Section');
     expect(EN_TRANSLATIONS['import.addBtn']).toBe('Add');
+  });
+
+  it('maps all 10 languages and all 10 cultural themes in a 1-to-1 bijection', () => {
+    const themeKeys = Object.keys(THEME_TO_LANGUAGE_CODE);
+    expect(themeKeys).toHaveLength(10);
+    expect(new Set(Object.values(THEME_TO_LANGUAGE_CODE)).size).toBe(10);
+
+    for (const code of APP_LANGUAGE_CODES) {
+      const themeId = APP_LANGUAGES[code].culturalThemeId;
+      expect(resolveLanguageForCulturalTheme(themeId)).toBe(code);
+      expect(THEME_TO_LANGUAGE_CODE[themeId]).toBe(code);
+    }
   });
 });

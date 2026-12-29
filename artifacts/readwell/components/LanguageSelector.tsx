@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Image,
   Modal,
@@ -32,17 +32,22 @@ export interface LanguagePickerModalProps {
 export function LanguagePickerModal({
   visible,
   onClose,
-  syncTheme = false,
+  syncTheme = true,
   onSelectLanguage,
 }: LanguagePickerModalProps) {
   const colors = useColors();
   const { width } = useWindowDimensions();
   const { isDark } = useThemeMode();
   const { language, languageMeta, isRTL, setLanguage, t } = useLanguage();
+  const [autoMatchTheme, setAutoMatchTheme] = useState(syncTheme);
   const isWide = width >= 540;
 
+  useEffect(() => {
+    setAutoMatchTheme(syncTheme);
+  }, [syncTheme]);
+
   const handlePick = async (code: AppLanguageCode) => {
-    await setLanguage(code, { syncCulturalTheme: syncTheme });
+    await setLanguage(code, { syncCulturalTheme: autoMatchTheme });
     onSelectLanguage?.(code);
   };
 
@@ -87,6 +92,49 @@ export function LanguagePickerModal({
               activeOpacity={0.8}
             >
               <Feather name="x" size={18} color={colors.foreground} />
+            </TouchableOpacity>
+          </View>
+
+          <View
+            style={{
+              paddingHorizontal: 20,
+              paddingTop: 10,
+              paddingBottom: 4,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <TouchableOpacity
+              testID="language-modal-sync-theme-toggle"
+              onPress={() => setAutoMatchTheme((v) => !v)}
+              activeOpacity={0.8}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 7,
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: autoMatchTheme ? `${colors.primary}66` : colors.border,
+                backgroundColor: autoMatchTheme ? `${colors.primary}14` : colors.muted,
+              }}
+            >
+              <Feather
+                name={autoMatchTheme ? 'check-square' : 'square'}
+                size={13}
+                color={autoMatchTheme ? colors.primary : colors.mutedForeground}
+              />
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  fontFamily: 'Inter_600SemiBold',
+                  color: autoMatchTheme ? colors.primary : colors.mutedForeground,
+                }}
+              >
+                Auto-match Cultural World theme
+              </Text>
             </TouchableOpacity>
           </View>
 

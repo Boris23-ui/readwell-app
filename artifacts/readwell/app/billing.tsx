@@ -16,6 +16,13 @@ import { useColors } from '@/hooks/useColors';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { useFamily } from '@/context/FamilyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 import { getProPlan, parsePayPalReturnParams } from '@/context/entitlementHelpers';
 import {
   ApiRequestError,
@@ -48,6 +55,7 @@ const PRO_HIGHLIGHTS = [
 export default function BillingScreen() {
   const colors = useColors();
   const { t } = useLanguage();
+  const { isDark, culturalTheme } = useThemeMode();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
     plan?: string;
@@ -438,7 +446,21 @@ export default function BillingScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { paddingTop: topPad, borderBottomColor: colors.border }]}>
+      <AmbientArtBackdrop
+        source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+        opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'utility')}
+        height={420}
+      />
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: topPad,
+            borderBottomColor: colors.border,
+            backgroundColor: `${colors.background}D8`,
+          },
+        ]}
+      >
         <TouchableOpacity
           testID="billing-back-btn"
           onPress={() => {
@@ -460,9 +482,21 @@ export default function BillingScreen() {
       </View>
 
       <ScrollView
+        style={{ flex: 1, backgroundColor: 'transparent' }}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: botPad }]}
         showsVerticalScrollIndicator={false}
       >
+        <EditorialRoleBar
+          sectionLabel={
+            effectiveRole === 'parent'
+              ? 'TOKEN VAULT & PRO'
+              : effectiveRole === 'kid'
+                ? 'QUEST PASS'
+                : 'ATELIER MEMBERSHIP'
+          }
+          themePickerTestID="billing-theme-picker-btn"
+        />
+
         {isConfirming && (
           <View style={[styles.noticeCard, { backgroundColor: colors.card, borderColor: colors.primary }]}>
             <ActivityIndicator color={colors.primary} size="small" />
@@ -530,8 +564,9 @@ export default function BillingScreen() {
             style={[
               styles.card,
               {
-                backgroundColor: colors.card,
+                backgroundColor: `${colors.card}F0`,
                 borderColor: `${colors.honeyDeep}77`,
+                borderRadius: colors.radius,
                 shadowColor: colors.shadow,
               },
             ]}
@@ -616,7 +651,8 @@ export default function BillingScreen() {
           style={[
             styles.card,
             {
-              backgroundColor: colors.card,
+              backgroundColor: `${colors.card}F0`,
+              borderRadius: colors.radius,
               borderColor: isPro ? `${colors.honeyDeep}88` : colors.border,
               shadowColor: colors.shadow,
             },

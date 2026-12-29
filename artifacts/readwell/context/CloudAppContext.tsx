@@ -117,7 +117,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tryResolveAppLanguage(user?.preferredLanguage);
         let nextProfile = loadedProfile;
         if (profileLang && (user?.uid || !hasExplicitChoice)) {
-          setLanguage(profileLang).catch(() => {});
+          const existingCulturalTheme = await AsyncStorage.getItem('@readwell/cultural-theme').catch(() => null);
+          setLanguage(profileLang, { syncCulturalTheme: !existingCulturalTheme }).catch(() => {});
           if (!loadedProfile.preferredLanguage) {
             nextProfile = { ...loadedProfile, preferredLanguage: profileLang };
           }

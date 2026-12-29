@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Animated,
   Platform,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -16,8 +17,16 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { buildBookFromSnapshot, useFamily } from '@/context/FamilyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
 import { BadgeItem } from '@/components/BadgeItem';
 import { OwlMascot } from '@/components/OwlMascot';
+import { APP_ART } from '@/constants/appArt';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 import { BadgeKey } from '@/types';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
 
@@ -58,7 +67,12 @@ export default function SessionSummaryScreen() {
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const { getBookById, addBook, updateBook, completeSession, profile, getTodayActivity } = useApp();
-  const { sharedBooks } = useFamily();
+  const { effectiveRole, sharedBooks } = useFamily();
+  const { isDark, culturalTheme } = useThemeMode();
+  const roleCardShape = {
+    borderRadius: colors.radius,
+    borderWidth: colors.roleStyle.borderWidth,
+  };
   const rawBook = getBookById(bookId ?? '');
   const fallbackBook = useMemo(() => {
     if (rawBook || !bookId) return undefined;
@@ -215,17 +229,35 @@ export default function SessionSummaryScreen() {
     : [];
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{
-        paddingTop: topPad,
-        paddingBottom: botPad + 20,
-        width: '100%',
-        maxWidth: 680,
-        alignSelf: 'center',
-      }}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientArtBackdrop
+        source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+        opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'hero')}
+        height={460}
+      />
+      <ScrollView
+        style={[styles.container, { backgroundColor: 'transparent' }]}
+        contentContainerStyle={{
+          paddingTop: topPad,
+          paddingBottom: botPad + 20,
+          width: '100%',
+          maxWidth: 680,
+          alignSelf: 'center',
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ paddingHorizontal: 20, marginBottom: 14 }}>
+          <EditorialRoleBar
+            sectionLabel={
+              effectiveRole === 'parent'
+                ? 'READING FOLIO'
+                : effectiveRole === 'kid'
+                  ? 'QUEST COMPLETE'
+                  : 'SESSION FOLIO'
+            }
+            themePickerTestID="summary-theme-picker-btn"
+          />
+        </View>
       <Animated.View style={{ opacity: fadeAnim, transform: [{ scale: scaleAnim }] }}>
         {/* Score hero — Felt circle instead of gradient */}
         <View style={styles.hero}>
@@ -266,6 +298,32 @@ export default function SessionSummaryScreen() {
             </View>
           )}
 
+          {effectiveRole === 'kid' && !wasSkipped && (
+            <View
+              testID="summary-family-shared-pill"
+              style={{
+                backgroundColor: `${colors.honey}26`,
+                borderColor: `${colors.honeyDeep}66`,
+                borderWidth: 1,
+                borderRadius: 999,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 7,
+              }}
+            >
+              <Image
+                source={APP_ART.rewardStar}
+                style={{ width: 18, height: 18, borderRadius: 5 }}
+                resizeMode="cover"
+              />
+              <Text style={{ fontSize: 11.5, fontFamily: 'Inter_700Bold', color: colors.honeyDeep }}>
+                Quiz score shared with Family Salon!
+              </Text>
+            </View>
+          )}
+
           {showStreak && (profile?.streakCurrent ?? 0) > 0 && (
             <View style={[styles.finishedBadge, { backgroundColor: `${colors.terracotta}18`, borderColor: `${colors.terracotta}55` }]}>
               <Feather name="zap" size={14} color={colors.terracotta} />
@@ -278,7 +336,7 @@ export default function SessionSummaryScreen() {
 
         {/* Stats cards — felt cards */}
         <View style={styles.statsRow}>
-          <View style={[styles.feltStatCard, { backgroundColor: colors.card, borderColor: `${colors.terracotta}55`, shadowColor: colors.shadow }]}>
+          <View style={[styles.feltStatCard, roleCardShape, { backgroundColor: colors.card, borderColor: `${colors.terracotta}55`, shadowColor: colors.shadow }]}>
             <Feather name="clock" size={18} color={colors.terracotta} />
             <Text style={[styles.statVal, { color: colors.foreground }]}>
               {minutesRead > 0 ? `${minutesRead}m` : `${secondsRead}s`}
@@ -287,7 +345,7 @@ export default function SessionSummaryScreen() {
           </View>
 
           {!wasSkipped && (
-            <View style={[styles.feltStatCard, { backgroundColor: colors.card, borderColor: `${colors.slateDeep}55`, shadowColor: colors.shadow }]}>
+            <View style={[styles.feltStatCard, roleCardShape, { backgroundColor: colors.card, borderColor: `${colors.slateDeep}55`, shadowColor: colors.shadow }]}>
               <Feather name="bar-chart-2" size={18} color={colors.slateDeep} />
               <Text style={[styles.statVal, { color: colors.foreground }]}>{comprScore}%</Text>
               <Text style={[styles.statLblMono, { color: colors.mutedForeground }]}>{t('summary.comprUpper')}</Text>
@@ -296,7 +354,7 @@ export default function SessionSummaryScreen() {
 
 
 
-          <View style={[styles.feltStatCard, { backgroundColor: colors.card, borderColor: `${colors.sage}55`, shadowColor: colors.shadow }]}>
+          <View style={[styles.feltStatCard, roleCardShape, { backgroundColor: colors.card, borderColor: `${colors.sage}55`, shadowColor: colors.shadow }]}>
             <Feather name="zap" size={18} color={colors.sageDeep} />
             <Animated.Text style={[styles.statVal, { color: colors.sageDeep }]}>
               {effectiveXpEarned > 0 ? `+${effectiveXpEarned}` : '0'}
@@ -314,6 +372,7 @@ export default function SessionSummaryScreen() {
             style={[
               styles.section,
               styles.feltCardLg,
+              roleCardShape,
               { backgroundColor: colors.card, borderColor: `${colors.slateDeep}44`, shadowColor: colors.shadow },
             ]}
           >
@@ -364,6 +423,7 @@ export default function SessionSummaryScreen() {
             style={[
               styles.section,
               styles.feltCardLg,
+              roleCardShape,
               { backgroundColor: colors.card, borderColor: `${colors.honey}55`, shadowColor: colors.shadow },
             ]}
           >
@@ -427,7 +487,8 @@ export default function SessionSummaryScreen() {
           </TouchableOpacity>
         </View>
       </Animated.View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 

@@ -1530,7 +1530,7 @@ export default function ProfileScreen() {
       <LanguagePickerModal
         visible={showLanguageModal}
         onClose={() => setShowLanguageModal(false)}
-        syncTheme={false}
+        syncTheme={true}
         onSelectLanguage={(code) => {
           updateProfile({ preferredLanguage: code });
         }}

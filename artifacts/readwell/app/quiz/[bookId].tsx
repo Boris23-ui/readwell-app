@@ -10,6 +10,7 @@ import {
   Animated,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -21,6 +22,14 @@ import { useAuth } from '@/context/AuthContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { buildBookFromSnapshot, useFamily } from '@/context/FamilyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
+import { EditorialRoleBar } from '@/components/EditorialRoleBar';
+import { APP_ART } from '@/constants/appArt';
+import {
+  resolveRoleBackdropArt,
+  resolveRoleBackdropOpacity,
+} from '@/constants/culturalThemes';
 import { generateQuiz, evaluateReflection } from '@/utils/api';
 import { Question, Quiz } from '@/types';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
@@ -88,6 +97,7 @@ export default function QuizScreen() {
   const { openUpgradeModal, refreshEntitlements } = useEntitlements();
   const { effectiveRole, activeKidProfile, sharedBooks, reportReadingProgress } = useFamily();
   const { t } = useLanguage();
+  const { isDark, culturalTheme } = useThemeMode();
   const currentUserId = user?.uid || 'guest_user';
   const { getBookById, addBook, profile, cacheSegmentQuiz, updateBook, getTodayActivity } = useApp();
   const rawBook = getBookById(bookId ?? '');
@@ -386,6 +396,25 @@ export default function QuizScreen() {
   if (loading) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <AmbientArtBackdrop
+          source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+          opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'utility')}
+          height={360}
+        />
+        <View
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 18,
+            backgroundColor: '#FFFDF8',
+            borderWidth: 1,
+            borderColor: colors.border,
+            overflow: 'hidden',
+            marginBottom: 4,
+          }}
+        >
+          <Image source={APP_ART.quiz} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+        </View>
         <ActivityIndicator color={colors.primary} size="large" />
         <Text style={[styles.loadingText, { color: colors.foreground }]}>
           {t('quiz.buildingQuiz')}
@@ -519,6 +548,11 @@ export default function QuizScreen() {
       style={[styles.container, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <AmbientArtBackdrop
+        source={resolveRoleBackdropArt(effectiveRole, culturalTheme)}
+        opacity={resolveRoleBackdropOpacity(effectiveRole, isDark, 'utility')}
+        height={360}
+      />
       {/* Header */}
       <View style={[styles.header, { paddingTop: topPad }]}>
         <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -569,11 +603,17 @@ export default function QuizScreen() {
       </View>
 
       <ScrollView
-        style={{ flex: 1 }}
+        style={{ flex: 1, backgroundColor: 'transparent' }}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: botPad + 20 }]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
+        <View style={{ marginBottom: 14 }}>
+          <EditorialRoleBar
+            sectionLabel={effectiveRole === 'kid' ? 'QUEST CHECK' : 'READING CHECK'}
+            themePickerTestID="quiz-theme-picker-btn"
+          />
+        </View>
         <Animated.View style={{ transform: [{ translateX: slideAnim as any }] }}>
           {/* Question type tag */}
           <View style={[styles.typeTag, { backgroundColor: `${book.coverColor}15` }]}>
@@ -729,7 +769,16 @@ export default function QuizScreen() {
       </ScrollView>
 
       {/* Bottom action */}
-      <View style={[styles.footer, { paddingBottom: botPad, borderTopColor: colors.border }]}>
+      <View
+        style={[
+          styles.footer,
+          {
+            paddingBottom: botPad,
+            borderTopColor: colors.border,
+            backgroundColor: `${colors.background}EA`,
+          },
+        ]}
+      >
         {!revealed ? (
           <TouchableOpacity
             testID="quiz-submit-btn"

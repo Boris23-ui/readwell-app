@@ -182,3 +182,22 @@ export function tryResolveAppLanguage(raw: unknown): AppLanguageCode | null {
 export function resolveAppLanguage(raw: unknown): AppLanguageCode {
   return tryResolveAppLanguage(raw) ?? DEFAULT_APP_LANGUAGE;
 }
+
+export const THEME_TO_LANGUAGE_CODE: Record<CulturalThemeId, AppLanguageCode> = {
+  english: 'en',
+  spanish: 'es',
+  french: 'fr',
+  german: 'de',
+  italian: 'it',
+  portuguese: 'pt',
+  russian: 'ru',
+  arabian: 'ar',
+  chinese: 'zh',
+  japanese: 'ja',
+};
+
+export function resolveLanguageForCulturalTheme(
+  themeId: CulturalThemeId,
+): AppLanguageCode {
+  return THEME_TO_LANGUAGE_CODE[themeId] ?? DEFAULT_APP_LANGUAGE;
+}

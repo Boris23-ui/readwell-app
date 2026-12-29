@@ -17,6 +17,12 @@ import {
   CULTURAL_THEMES,
   type CulturalThemeId,
 } from '@/constants/culturalThemes';
+import {
+  APP_LANGUAGES,
+  resolveLanguageForCulturalTheme,
+} from '@/i18n';
+import { useApp } from '@/context/CloudAppContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useThemeMode, type ThemePreference } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 
@@ -41,8 +47,12 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
     setCulturalTheme,
     isDark,
   } = useThemeMode();
+  const { language, setLanguage } = useLanguage();
+  const { updateProfile } = useApp();
 
   const isWide = width >= 540;
+  const matchingLangCode = resolveLanguageForCulturalTheme(culturalThemeId);
+  const matchingLangMeta = APP_LANGUAGES[matchingLangCode];
 
   const handlePickTheme = async (id: CulturalThemeId) => {
     await setCulturalTheme(id);
@@ -229,6 +239,64 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
           </ScrollView>
 
           <View style={[styles.footer, { borderTopColor: colors.border }]}>
+            {matchingLangCode !== language ? (
+              <TouchableOpacity
+                testID="theme-modal-sync-language-btn"
+                onPress={async () => {
+                  await setLanguage(matchingLangCode, { syncCulturalTheme: true });
+                  updateProfile({ preferredLanguage: matchingLangCode }).catch(() => {});
+                }}
+                activeOpacity={0.85}
+                style={{
+                  borderWidth: 1,
+                  borderColor: `${colors.primary}55`,
+                  backgroundColor: `${colors.primary}12`,
+                  borderRadius: 12,
+                  paddingVertical: 9,
+                  paddingHorizontal: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  marginBottom: 8,
+                }}
+              >
+                <Feather name="globe" size={13} color={colors.primary} />
+                <Text
+                  style={{
+                    color: colors.primary,
+                    fontSize: 12,
+                    fontFamily: 'Inter_600SemiBold',
+                  }}
+                  numberOfLines={1}
+                >
+                  Also switch app language to {matchingLangMeta.nativeLabel} ({matchingLangMeta.englishName})
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View
+                testID="theme-modal-language-matched"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  marginBottom: 8,
+                }}
+              >
+                <Feather name="check-circle" size={12} color={colors.sageDeep} />
+                <Text
+                  style={{
+                    color: colors.mutedForeground,
+                    fontSize: 11.5,
+                    fontFamily: 'Inter_500Medium',
+                  }}
+                >
+                  {matchingLangMeta.nativeLabel} app language active
+                </Text>
+              </View>
+            )}
+
             <TouchableOpacity
               onPress={onClose}
               activeOpacity={0.88}

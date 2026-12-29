@@ -71,7 +71,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       setLanguageState(safeCode);
       setHasExplicitChoice(true);
       await AsyncStorage.setItem(APP_LANGUAGE_STORAGE_KEY, safeCode).catch(() => {});
-      if (opts?.syncCulturalTheme) {
+      const shouldSyncTheme = opts?.syncCulturalTheme ?? true;
+      if (shouldSyncTheme) {
         await setCulturalTheme(APP_LANGUAGES[safeCode].culturalThemeId);
       }
     },
