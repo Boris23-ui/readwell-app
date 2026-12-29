@@ -88,9 +88,13 @@ export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const { horizontalPadding } = useResponsive();
-  const params = useLocalSearchParams<{ mode?: string; redirect?: string; invite?: string }>();
-  const initialIsSignup = params.mode === 'signup';
+  const params = useLocalSearchParams<{ mode?: string; redirect?: string; invite?: string; role?: string }>();
+  const normalizedRoleParam = typeof params.role === 'string' ? params.role.trim().toLowerCase() : '';
+  const initialIsSignup = params.mode === 'signup' || normalizedRoleParam === 'parent';
   const initialInvite = typeof params.invite === 'string' ? params.invite.trim().toUpperCase() : '';
+  const initialSelectedRole: 'individual' | 'parent' =
+    normalizedRoleParam === 'parent' ? 'parent' : 'individual';
+  const initialShowKidJoin = Boolean(initialInvite) || normalizedRoleParam === 'kid';
   const safeRedirect =
     typeof params.redirect === 'string' &&
     params.redirect.startsWith('/') &&
@@ -99,13 +103,13 @@ export default function LoginScreen() {
       ? params.redirect
       : '/';
 
-  const [selectedRole, setSelectedRole] = useState<'individual' | 'parent'>('individual');
+  const [selectedRole, setSelectedRole] = useState<'individual' | 'parent'>(initialSelectedRole);
   const [kidCount, setKidCount] = useState(1);
   const [kidNames, setKidNames] = useState<string[]>(['']);
   const [familyInviteCode] = useState<string>(() => generateLocalInviteCode(6));
   const [shareConfirmed, setShareConfirmed] = useState(false);
 
-  const [showKidJoin, setShowKidJoin] = useState(Boolean(initialInvite));
+  const [showKidJoin, setShowKidJoin] = useState(initialShowKidJoin);
   const [kidInviteInput, setKidInviteInput] = useState(initialInvite);
   const [isKidJoinLoading, setIsKidJoinLoading] = useState(false);
 
@@ -138,6 +142,22 @@ export default function LoginScreen() {
       setShowKidJoin(true);
     }
   }, [params.invite]);
+
+  useEffect(() => {
+    const roleParam = typeof params.role === 'string' ? params.role.trim().toLowerCase() : '';
+    const hasInvite = typeof params.invite === 'string' && params.invite.trim().length > 0;
+    if (roleParam === 'parent') {
+      setSelectedRole('parent');
+      if (!hasInvite) setShowKidJoin(false);
+      setIsLogin(false);
+      setShowEmailForm(true);
+    } else if (roleParam === 'kid') {
+      setShowKidJoin(true);
+    } else if (roleParam === 'individual') {
+      setSelectedRole('individual');
+      if (!hasInvite) setShowKidJoin(false);
+    }
+  }, [params.role, params.invite]);
 
   const handleSelectRole = (role: Extract<AccountRole, 'individual' | 'parent'>) => {
     setSelectedRole(role);

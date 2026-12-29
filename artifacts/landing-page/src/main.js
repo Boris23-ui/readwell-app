@@ -101,7 +101,7 @@ document.querySelectorAll('a[href^="#"]:not([data-info-modal])').forEach((anchor
 
 // ─── Scroll reveal with IntersectionObserver ───
 const revealElements = document.querySelectorAll(
-  '.feature-card, .step, .testimonial-card, .pricing-card, .section-header, .illustration-img, .showcase-interactive, .cta-card, .ext-download-card, .ext-browser-window, .ext-install-card'
+  '.feature-card, .role-card, .family-sim-shell, .world-stage, .step, .testimonial-card, .pricing-card, .section-header, .illustration-img, .showcase-interactive, .cta-card, .ext-download-card, .ext-browser-window, .ext-install-card'
 );
 
 revealElements.forEach((el) => el.classList.add('reveal'));
@@ -857,19 +857,20 @@ const infoContent = {
   faq: {
     title: 'Help & Frequently Asked Questions',
     html: `
+      <p><strong>How do Parent, Kid, and Individual accounts differ?</strong></p>
+      <p>Parents manage a <em>Family Salon</em> with a Token Vault, shared books, live green reading checkmarks, automatic quiz updates, and 1-tap star rewards. Kids join with a 6-character invite code (no email needed) into an <em>Adventure Quest</em> with original-format illustrated PDFs. Solo readers use the minimalist <em>Reading Atelier</em>.</p>
       <p><strong>How does ReadWell Free vs. Pro work?</strong></p>
-      <p>ReadWell Free includes up to 3 active books, 25 PDF pages/book, 5 quizzes/day, 5 Socratic Coach messages/day, 2 Simplify/day, 3 OCR or URL extracts/day, and 5 Chrome Extension saves/month.</p>
-      <p><strong>What does ReadWell Pro unlock?</strong></p>
-      <p>For $4.99/month or $47.88/year ($3.99/month, Save 20%) via PayPal Business, you unlock unlimited books, up to 150 PDF pages/book with Vision OCR, unlimited quizzes, Coach, Simplify, OCR/URL imports, SM-2 Flashcards, TTS Audio Listen Mode, 1 Streak Freeze/week, and Markdown/CSV notes export.</p>
+      <p>ReadWell Free includes up to 3 active books, 25 PDF pages/book, 5 quizzes/day, 5 Socratic Coach messages/day, 2 Simplify/day, 3 OCR or URL extracts/day, and 5 Browser Extension saves/month. ReadWell Pro ($4.99/mo or $47.88/yr via PayPal Business) unlocks unlimited books, 150 PDF pages/book with OCR, unlimited AI tools, SM-2 Flashcards, TTS Audio Mode, 1 Streak Freeze/week, and notes export.</p>
     `,
   },
   changelog: {
-    title: 'What\'s New in ReadWell',
+    title: 'What\'s New in ReadWell · Lire',
     html: `
       <ul>
+        <li><strong>Parent Family Salon &amp; Kid Adventure Quest:</strong> Token Vault, 6-character kid invite codes, live emerald reading checkmarks, real-time 2-way Family Chat, auto AI Quiz cards, and 1-tap +10 ⭐ star rewards.</li>
+        <li><strong>10 Cultural Language Worlds &amp; Archival Bookplate Art:</strong> Historical museum plates, slow translucent Ken Burns backdrops, mineral palettes, and bi-directional language ↔ theme sync (including Arabic RTL).</li>
+        <li><strong>Original-Format PDF Preservation &amp; Browser Extension v1.2.0:</strong> Keep PDF images intact in their original layout, or clip web essays &amp; arXiv PDFs straight into Lire from Chrome, Edge, Brave, or Arc.</li>
         <li><strong>PayPal Business Pro Billing:</strong> Monthly ($4.99/mo) and Annual ($47.88/yr, Save 20%) plans with instant server-side entitlement syncing.</li>
-        <li><strong>Multi-Agent Socratic Coach &amp; SM-2 Flashcards:</strong> Guided chapter reflections plus spaced repetition review decks.</li>
-        <li><strong>URL Extraction, Vision OCR &amp; TTS Audio Mode:</strong> Import web articles, scanned PDFs, and listen hands-free in Paper, Sepia, or Night themes.</li>
       </ul>
     `,
   },
@@ -1126,6 +1127,324 @@ if (infoModal) {
           ? '✓ Spot on! Evidence: "paused after every section to answer short comprehension questions" (+10 XP)'
           : 'Not quite — the passage contrasts rereading with pausing to answer comprehension questions.';
       }
+    });
+  });
+})();
+
+// ─── 10. Interactive Real-Time Parent <-> Kid Reading Loop Simulator ───
+(function initFamilySimulator() {
+  const shell = document.getElementById('family-live-demo');
+  if (!shell) return;
+
+  const stepBtns = shell.querySelectorAll('.sim-step-btn');
+  const quizCard = document.getElementById('sim-quiz-update');
+  const parentNote = document.getElementById('sim-parent-note');
+  const rewardBanner = document.getElementById('sim-reward-banner');
+  const liveStatus = document.getElementById('sim-live-status');
+  const vaultText = document.getElementById('sim-vault-text');
+  const starsText = document.getElementById('sim-stars-text');
+  const parentHint = document.getElementById('sim-parent-hint');
+  const kidStatus = document.getElementById('sim-kid-status');
+  const inlineRewardBtn = document.getElementById('sim-inline-reward-btn');
+
+  function applySimStep(step) {
+    shell.setAttribute('data-sim-step', step);
+    stepBtns.forEach((btn) => {
+      const active = btn.getAttribute('data-sim-target') === step;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    if (step === 'read') {
+      if (quizCard) quizCard.hidden = true;
+      if (parentNote) parentNote.hidden = true;
+      if (rewardBanner) rewardBanner.hidden = true;
+      if (liveStatus) liveStatus.textContent = 'Zayd is online · Reading The Lantern of Baghdad · p. 1';
+      if (vaultText) vaultText.textContent = '140 tokens';
+      if (starsText) starsText.textContent = '25 ⭐';
+      if (parentHint) parentHint.textContent = 'Real-time presence active — waiting for quiz update';
+      if (kidStatus) kidStatus.textContent = 'Currently reading Page 1 · Your parent sees the green reading check in real time.';
+      if (inlineRewardBtn) {
+        inlineRewardBtn.textContent = 'Award +10 ⭐';
+        inlineRewardBtn.classList.remove('is-sent');
+      }
+    } else if (step === 'quiz') {
+      if (quizCard) quizCard.hidden = false;
+      if (parentNote) parentNote.hidden = true;
+      if (rewardBanner) rewardBanner.hidden = true;
+      if (liveStatus) liveStatus.textContent = 'Zayd finished Chapter 1 Quiz · 5/5 (100%)';
+      if (vaultText) vaultText.textContent = '140 tokens';
+      if (starsText) starsText.textContent = '25 ⭐';
+      if (parentHint) parentHint.textContent = 'Quiz verified — tap Award +10 ⭐ to celebrate!';
+      if (kidStatus) kidStatus.textContent = 'Chapter 1 Quiz passed (5/5)! Waiting for parent encouragement.';
+      if (inlineRewardBtn) {
+        inlineRewardBtn.textContent = 'Award +10 ⭐';
+        inlineRewardBtn.classList.remove('is-sent');
+      }
+    } else if (step === 'reward') {
+      if (quizCard) quizCard.hidden = false;
+      if (parentNote) parentNote.hidden = false;
+      if (rewardBanner) rewardBanner.hidden = false;
+      if (liveStatus) liveStatus.textContent = 'Reward delivered · Zayd received +10 ⭐ in real time';
+      if (vaultText) vaultText.textContent = '130 tokens';
+      if (starsText) starsText.textContent = '35 ⭐';
+      if (parentHint) parentHint.textContent = '10 tokens gifted from Family Vault · Note delivered';
+      if (kidStatus) kidStatus.textContent = 'Reward Unlocked! +10 ⭐ added to Zayd’s adventure log.';
+      if (inlineRewardBtn) {
+        inlineRewardBtn.textContent = 'Sent +10 ⭐ ✓';
+        inlineRewardBtn.classList.add('is-sent');
+      }
+    }
+  }
+
+  stepBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-sim-target');
+      if (target) applySimStep(target);
+    });
+  });
+
+  if (inlineRewardBtn) {
+    inlineRewardBtn.addEventListener('click', () => applySimStep('reward'));
+  }
+
+  applySimStep('read');
+})();
+
+// ─── 11. 10 Historical Cultural Worlds Interactive Gallery ───
+(function initCulturalWorlds() {
+  const stage = document.getElementById('world-stage');
+  const pillContainer = document.getElementById('world-pills');
+  if (!stage || !pillContainer) return;
+
+  const WORLDS = {
+    arabian: {
+      title: 'Arabian Tales',
+      nativeLabel: 'العربية',
+      rtl: true,
+      syncLabel: 'Auto-syncs app language & RTL',
+      heroTitle: 'Young Faris · Knight-Scholar',
+      tradition: 'After al-Wasiti’s Maqamat, Baghdad 1237',
+      mottoNative: 'خير جليس في الزمان كتاب',
+      mottoEn: '“The best companion in all times is a book.”',
+      attr: '— al-Mutanabbi',
+      parentGreeting: '“Ahlan”',
+      kidGreeting: '“Salam”',
+      plate: '/themes/theme-arabian-warrior.jpg',
+      ambient: '/themes/theme-arabian-palace.jpg',
+      swatches: ['#0E7C7B', '#B8333A', '#D4A13E'],
+    },
+    chinese: {
+      title: 'Jade Dynasty',
+      nativeLabel: '中文',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Scholar Watching Rising Clouds',
+      tradition: 'Ma Lin, Southern Song album leaf (c. 1256)',
+      mottoNative: '读书破万卷，下笔如有神',
+      mottoEn: '“Read ten thousand books, and your brush will move as if inspired.”',
+      attr: '— Du Fu',
+      parentGreeting: '“Huānyíng”',
+      kidGreeting: '“Nǐ hǎo”',
+      plate: '/themes/theme-chinese-scholar.jpg',
+      ambient: '/themes/theme-chinese-scholar.jpg',
+      swatches: ['#C0322B', '#2C7A5B', '#D9A441'],
+    },
+    italian: {
+      title: 'Italian Renaissance',
+      nativeLabel: 'Italiano',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Scholar in His Study',
+      tradition: 'Antonello da Messina (c. 1475)',
+      mottoNative: 'Imparare è l’unica cosa di cui la mente non si stanca mai',
+      mottoEn: '“Learning never exhausts the mind.”',
+      attr: '— Leonardo da Vinci',
+      parentGreeting: '“Benvenuti”',
+      kidGreeting: '“Ciao”',
+      plate: '/themes/theme-italian-inventor.jpg',
+      ambient: '/themes/theme-italian-inventor.jpg',
+      swatches: ['#C85D3B', '#28669A', '#5E7F43'],
+    },
+    japanese: {
+      title: 'Sakura Quest',
+      nativeLabel: '日本語',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Sudden Shower at Shin-Ōhashi',
+      tradition: 'Utagawa Hiroshige woodblock (1857)',
+      mottoNative: '塵も積もれば山となる',
+      mottoEn: '“Even dust, piled up, becomes a mountain.”',
+      attr: '— Japanese proverb',
+      parentGreeting: '“Yōkoso”',
+      kidGreeting: '“Konnichiwa”',
+      plate: '/themes/theme-japanese-samurai.jpg',
+      ambient: '/themes/theme-japanese-samurai.jpg',
+      swatches: ['#2E4A7D', '#C95A75', '#C84B31'],
+    },
+    spanish: {
+      title: 'Sol de España',
+      nativeLabel: 'Español',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Alfonso X Manuscript',
+      tradition: 'Cantigas de Santa Maria (c. 1280)',
+      mottoNative: 'El que lee mucho y anda mucho, ve mucho y sabe mucho',
+      mottoEn: '“He who reads much and walks much, sees much and knows much.”',
+      attr: '— Cervantes, Don Quixote',
+      parentGreeting: '“Bienvenidos”',
+      kidGreeting: '“¡Hola”',
+      plate: '/themes/theme-spanish-explorer.jpg',
+      ambient: '/themes/theme-spanish-explorer.jpg',
+      swatches: ['#C85527', '#D99418', '#225D94'],
+    },
+    french: {
+      title: 'Lumière Paris',
+      nativeLabel: 'Français',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Les plaisirs de la ferme',
+      tradition: 'Oberkampf & Hüet Toile de Jouy (c. 1785)',
+      mottoNative: 'On ne voit bien qu’avec le cœur',
+      mottoEn: '“One sees clearly only with the heart.”',
+      attr: '— Saint-Exupéry',
+      parentGreeting: '“Bienvenue”',
+      kidGreeting: '“Bonjour”',
+      plate: '/themes/theme-french-musketeer.jpg',
+      ambient: '/themes/theme-french-musketeer.jpg',
+      swatches: ['#2C4B8E', '#B88B30', '#A84E68'],
+    },
+    german: {
+      title: 'Märchen Forest',
+      nativeLabel: 'Deutsch',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Study of St. Jerome',
+      tradition: 'Albrecht Dürer engraving (1514)',
+      mottoNative: 'Lesen ist ein großes Wunder',
+      mottoEn: '“Reading is a great wonder.”',
+      attr: '— Marie von Ebner-Eschenbach',
+      parentGreeting: '“Willkommen”',
+      kidGreeting: '“Hallo”',
+      plate: '/themes/theme-german-knight.jpg',
+      ambient: '/themes/theme-german-knight.jpg',
+      swatches: ['#2E6F4E', '#B88424', '#8C5A3C'],
+    },
+    portuguese: {
+      title: 'Azulejo Voyages',
+      nativeLabel: 'Português',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Maritime Ship Tile',
+      tradition: '18th-century cobalt ship tile (CMA)',
+      mottoNative: 'Ler é sonhar pela mão de outrem',
+      mottoEn: '“To read is to dream guided by another’s hand.”',
+      attr: '— Fernando Pessoa',
+      parentGreeting: '“Bem-vindos”',
+      kidGreeting: '“Olá”',
+      plate: '/themes/theme-portuguese-navigator.jpg',
+      ambient: '/themes/theme-portuguese-navigator.jpg',
+      swatches: ['#1F5E94', '#D19929', '#3B8A84'],
+    },
+    russian: {
+      title: 'Winter Firebird',
+      nativeLabel: 'Русский',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Prince Ivan & the Firebird',
+      tradition: 'Ivan Bilibin book plate (1899)',
+      mottoNative: 'Чтение — вот лучшее учение',
+      mottoEn: '“Reading is the best learning.”',
+      attr: '— Alexander Pushkin',
+      parentGreeting: '“Dobro pozhalovat”',
+      kidGreeting: '“Privet”',
+      plate: '/themes/theme-russian-firebird.jpg',
+      ambient: '/themes/theme-russian-firebird.jpg',
+      swatches: ['#A82C42', '#31588A', '#D9A33A'],
+    },
+    english: {
+      title: 'Classic Storybook',
+      nativeLabel: 'English',
+      rtl: false,
+      syncLabel: 'Auto-syncs app language & theme',
+      heroTitle: 'Arts & Crafts Pattern',
+      tradition: 'William Morris, Strawberry Thief (CMA)',
+      mottoNative: 'Reading is to the mind what exercise is to the body',
+      mottoEn: '“Reading is to the mind what exercise is to the body.”',
+      attr: '— Joseph Addison',
+      parentGreeting: '“Welcome”',
+      kidGreeting: '“Hello”',
+      plate: '/themes/theme-english-storybook.jpg',
+      ambient: '/themes/theme-english-storybook.jpg',
+      swatches: ['#CF6D4D', '#6A9862', '#B98F2F'],
+    },
+  };
+
+  const heroAmbientImg = document.getElementById('hero-ambient-img');
+  const worldAmbientImg = document.getElementById('world-ambient-img');
+  const worldPlateImg = document.getElementById('world-plate-img');
+  const worldPlateTitle = document.getElementById('world-plate-title');
+  const worldPlateTradition = document.getElementById('world-plate-tradition');
+  const worldNativeLabel = document.getElementById('world-native-label');
+  const worldSyncLabel = document.getElementById('world-sync-label');
+  const worldTitle = document.getElementById('world-title');
+  const worldTradition = document.getElementById('world-tradition');
+  const worldMottoNative = document.getElementById('world-motto-native');
+  const worldMottoEn = document.getElementById('world-motto-en');
+  const worldMottoAttr = document.getElementById('world-motto-attr');
+  const worldSwatches = document.getElementById('world-swatches');
+  const worldParentGreeting = document.getElementById('world-parent-greeting');
+  const worldKidGreeting = document.getElementById('world-kid-greeting');
+  const pills = pillContainer.querySelectorAll('.world-pill');
+
+  function selectWorld(id) {
+    const data = WORLDS[id];
+    if (!data) return;
+
+    pills.forEach((pill) => {
+      const isActive = pill.getAttribute('data-world') === id;
+      pill.classList.toggle('active', isActive);
+      pill.setAttribute('aria-selected', String(isActive));
+    });
+
+    stage.style.setProperty('--world-accent', data.swatches[0]);
+    stage.style.setProperty('--world-accent-2', data.swatches[1]);
+    stage.style.setProperty('--world-accent-3', data.swatches[2]);
+
+    if (worldPlateImg) {
+      worldPlateImg.setAttribute('src', data.plate);
+      worldPlateImg.setAttribute('alt', `${data.title} — ${data.heroTitle}, ${data.tradition}`);
+    }
+    if (worldAmbientImg) worldAmbientImg.setAttribute('src', data.ambient);
+    if (heroAmbientImg) heroAmbientImg.setAttribute('src', data.ambient);
+    if (worldPlateTitle) worldPlateTitle.textContent = data.heroTitle;
+    if (worldPlateTradition) worldPlateTradition.textContent = data.tradition;
+    if (worldNativeLabel) {
+      worldNativeLabel.textContent = data.nativeLabel;
+      worldNativeLabel.setAttribute('dir', data.rtl ? 'rtl' : 'ltr');
+    }
+    if (worldSyncLabel) worldSyncLabel.textContent = data.syncLabel;
+    if (worldTitle) worldTitle.textContent = data.title;
+    if (worldTradition) worldTradition.textContent = data.tradition;
+    if (worldMottoNative) {
+      worldMottoNative.textContent = data.mottoNative;
+      worldMottoNative.setAttribute('dir', data.rtl ? 'rtl' : 'ltr');
+    }
+    if (worldMottoEn) worldMottoEn.textContent = data.mottoEn;
+    if (worldMottoAttr) worldMottoAttr.textContent = data.attr;
+    if (worldParentGreeting) worldParentGreeting.textContent = data.parentGreeting;
+    if (worldKidGreeting) worldKidGreeting.textContent = data.kidGreeting;
+    if (worldSwatches) {
+      worldSwatches.innerHTML = data.swatches
+        .map((hex) => `<span class="world-swatch" style="background:${hex}" title="${hex}"></span>`)
+        .join('');
+    }
+  }
+
+  pills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const id = pill.getAttribute('data-world');
+      if (id) selectWorld(id);
     });
   });
 })();

@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ReadWell — Turn any book into a reading habit</title>
-    <meta name="description" content="ReadWell is your AI reading companion. Import PDFs, scanned pages via Vision OCR, or web URLs, read with Simplify and Audio Listen mode, answer 5-question evidence-quoted quizzes, and retain what you read with a Socratic Coach and SM-2 flashcards." />
+    <title>ReadWell · Lire — Reading habits for families, kids &amp; solo readers</title>
+    <meta name="description" content="ReadWell (Lire) is a minimalist AI reading companion for parents, kids, and individual readers. Share illustrated PDFs in their original format, watch live reading checkmarks, quiz comprehension, send real-time encouragements &amp; star rewards, and explore 10 historical cultural worlds." />
     <meta name="keywords" content="reading app, AI reading companion, reading habits, evidence-quoted quizzes, Socratic reading coach, SM-2 flashcards, PDF OCR, reading streak" />
     <meta property="og:title" content="ReadWell — Turn any book into a reading habit" />
     <meta property="og:description" content="Your warm AI reading companion. Read more, understand deeply, and remember it all." />
@@ -28,11 +28,14 @@
         <a href="#hero" class="nav-logo" id="nav-logo">
           <img src="/logo.jpg" alt="ReadWell" class="nav-logo-img" width="32" height="32" />
           <span>ReadWell</span>
+          <span class="nav-brand-divider" aria-hidden="true">·</span>
+          <span class="nav-brand-lire">Lire</span>
         </a>
         <div class="nav-links" id="nav-links">
+          <a href="#roles" class="nav-link">Family &amp; Roles</a>
+          <a href="#worlds" class="nav-link">10 Worlds</a>
           <a href="#features" class="nav-link">Features</a>
           <a href="#how-it-works" class="nav-link">How it works</a>
-          <a href="#showcase" class="nav-link">App</a>
           <a href="#extension" class="nav-link">Extension</a>
           <a href="#pricing" class="nav-link">Pricing</a>
         </div>
@@ -51,6 +54,8 @@
     <!-- Mobile Navigation Overlay -->
     <div class="mobile-nav-overlay" id="mobile-nav-overlay" aria-hidden="true">
       <div class="mobile-nav-content">
+        <a href="#roles" class="mobile-nav-link">Family &amp; Roles</a>
+        <a href="#worlds" class="mobile-nav-link">10 Cultural Worlds</a>
         <a href="#features" class="mobile-nav-link">Features</a>
         <a href="#how-it-works" class="mobile-nav-link">How it works</a>
         <a href="#showcase" class="mobile-nav-link">App preview</a>
@@ -64,27 +69,47 @@
 
     <!-- Hero Section -->
     <section class="hero" id="hero">
+      <div class="hero-ambient-art" aria-hidden="true">
+        <img id="hero-ambient-img" src="/themes/theme-arabian-palace.jpg" alt="" />
+      </div>
       <div class="hero-bg-shapes" aria-hidden="true"></div>
       <div class="container hero-container">
         <div class="hero-content">
           <div class="hero-badge animate-in">
             <span class="hero-badge-dot"></span>
-            <span>AI Reading Companion • PDF, Web &amp; OCR</span>
+            <span>Lire by ReadWell • Parents, Kids &amp; Solo Readers</span>
           </div>
           <h1 class="hero-title animate-in delay-1">
-            Turn any book into<br />a reading <em>habit</em>
+            Read together,<br />remember it <em>all</em>
           </h1>
           <p class="hero-subtitle animate-in delay-2">
-            Import PDFs, scanned pages via Vision OCR, or any web article URL. Read in focused sessions with Simplify &amp; Audio Listen mode, pass 5-question evidence-quoted quizzes, and remember it all with a Socratic Coach and SM-2 flashcards.
+            A minimalist AI reading companion crafted for three distinct worlds—Parent Family Salon, Kid Adventure Quest, and Individual Reading Atelier. Share illustrated PDFs in their original format, watch live reading checkmarks, send star rewards and messages, and explore 10 historical cultural worlds.
           </p>
           <div class="hero-cta animate-in delay-3">
             <a href="http://localhost:8081/login?mode=signup" class="btn btn-primary btn-lg btn-shimmer" id="btn-hero-start" data-app-path="/login?mode=signup">
               Start reading free
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
             </a>
-            <a href="#how-it-works" class="btn btn-ghost btn-lg" id="btn-hero-learn">
-              See how it works
+            <a href="#roles" class="btn btn-ghost btn-lg" id="btn-hero-learn">
+              Explore the 3 roles
             </a>
+          </div>
+          <div class="hero-doorways animate-in delay-3" aria-label="Choose your reading doorway">
+            <span class="hero-doorways-label">Choose your doorway</span>
+            <div class="hero-doorway-pills">
+              <a href="http://localhost:8081/login?mode=signup&amp;role=parent" class="doorway-pill doorway-pill-parent" id="btn-hero-role-parent" data-app-path="/login?mode=signup&amp;role=parent">
+                <img src="/icon-parent-hub.jpg" alt="" width="20" height="20" />
+                <span>Parent · Family Salon</span>
+              </a>
+              <a href="http://localhost:8081/login?role=kid" class="doorway-pill doorway-pill-kid" id="btn-hero-role-kid" data-app-path="/login?role=kid">
+                <img src="/icon-kid-explorer.jpg" alt="" width="20" height="20" />
+                <span>Kid · Adventure Quest</span>
+              </a>
+              <a href="http://localhost:8081/login?mode=signup&amp;role=individual" class="doorway-pill doorway-pill-individual" id="btn-hero-role-individual" data-app-path="/login?mode=signup&amp;role=individual">
+                <img src="/icon-individual-focus.jpg" alt="" width="20" height="20" />
+                <span>Individual · Reading Atelier</span>
+              </a>
+            </div>
           </div>
           <div class="hero-social-proof animate-in delay-4">
             <div class="avatar-stack" aria-hidden="true">
@@ -101,6 +126,13 @@
         <div class="hero-visual animate-in delay-2">
           <div class="hero-phone-wrapper" id="hero-phone-card">
             <!-- Dynamic floating micro badges -->
+            <div class="hero-floating-badge badge-live-reading" id="badge-live-reading">
+              <span class="live-check-circle" aria-hidden="true">✓</span>
+              <div class="badge-info">
+                <span class="badge-title">Zayd · Reading p. 4 now</span>
+                <span class="badge-meta">Online · Original PDF folio</span>
+              </div>
+            </div>
             <div class="hero-floating-badge badge-streak" id="badge-streak">
               <span class="badge-icon" aria-hidden="true">🔥</span>
               <div class="badge-info">
@@ -211,6 +243,342 @@
       </div>
     </section>
 
+    <!-- Three Distinct Role Experiences & Live Parent-Kid Simulator -->
+    <section class="roles-section" id="roles">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Three Tailored Experiences</span>
+          <h2 class="section-title">One reading sanctuary,<br />crafted for <em>how</em> you read</h2>
+          <p class="section-subtitle">
+            Parents manage a calm Family Salon, kids step into a warm Adventure Quest with a 6-character invite code, and solo readers study inside a distraction-free Reading Atelier.
+          </p>
+        </div>
+
+        <div class="roles-grid">
+          <article class="role-card role-card-parent" id="role-card-parent">
+            <div class="role-card-top">
+              <div class="role-icon-frame">
+                <img src="/icon-parent-hub.jpg" alt="Parent Family Salon emblem" width="56" height="56" />
+              </div>
+              <span class="role-badge role-badge-parent">Family Salon</span>
+            </div>
+            <h3 class="role-title">Parent</h3>
+            <p class="role-lead">Guide every chapter, fund books from your Token Vault, and celebrate progress in real time.</p>
+            <ul class="role-list">
+              <li>
+                <img src="/icon-token-vault.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>Shared <strong>Token Vault</strong> to unlock &amp; assign books</span>
+              </li>
+              <li>
+                <span class="live-check-circle live-check-sm" aria-hidden="true">✓</span>
+                <span>Live emerald reading check (<em>Online · Reading now</em>)</span>
+              </li>
+              <li>
+                <img src="/icon-family-chat.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>Real-time chat with auto AI Quiz score cards</span>
+              </li>
+              <li>
+                <img src="/icon-reward-star.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>1-tap <strong>+10 ⭐</strong> star rewards straight to kids</span>
+              </li>
+            </ul>
+            <a href="http://localhost:8081/login?mode=signup&amp;role=parent" class="role-cta role-cta-parent" data-app-path="/login?mode=signup&amp;role=parent">
+              Create Family Salon &rarr;
+            </a>
+          </article>
+
+          <article class="role-card role-card-kid" id="role-card-kid">
+            <div class="role-card-top">
+              <div class="role-icon-frame">
+                <img src="/icon-kid-explorer.jpg" alt="Kid Adventure Quest emblem" width="56" height="56" />
+              </div>
+              <span class="role-badge role-badge-kid">Adventure Quest</span>
+            </div>
+            <h3 class="role-title">Kid</h3>
+            <p class="role-lead">Join safely with a 6-character code—no email required. Read illustrated stories and earn stars.</p>
+            <ul class="role-list">
+              <li>
+                <span class="role-glyph" aria-hidden="true">🗝</span>
+                <span>Instant <strong>6-character</strong> Family Invite Code join</span>
+              </li>
+              <li>
+                <img src="/icon-import.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>Original-format PDF &amp; illustrated page viewer</span>
+              </li>
+              <li>
+                <img src="/icon-quiz.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>Friendly 5-question AI comprehension quests</span>
+              </li>
+              <li>
+                <img src="/icon-reward-star.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>Safe parent-only chat &amp; live reward banners</span>
+              </li>
+            </ul>
+            <a href="http://localhost:8081/login?role=kid" class="role-cta role-cta-kid" data-app-path="/login?role=kid">
+              Enter Kid Invite Code &rarr;
+            </a>
+          </article>
+
+          <article class="role-card role-card-individual" id="role-card-individual">
+            <div class="role-card-top">
+              <div class="role-icon-frame">
+                <img src="/icon-individual-focus.jpg" alt="Individual Reading Atelier emblem" width="56" height="56" />
+              </div>
+              <span class="role-badge role-badge-individual">Reading Atelier</span>
+            </div>
+            <h3 class="role-title">Individual</h3>
+            <p class="role-lead">A quiet study desk built for deep personal reading, web clipping, and long-term retention.</p>
+            <ul class="role-list">
+              <li>
+                <img src="/icon-import.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>PDF, Vision OCR, URL &amp; MV3 Extension clipping</span>
+              </li>
+              <li>
+                <img src="/icon-gemini.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>Multi-Agent Socratic Coach &amp; memory</span>
+              </li>
+              <li>
+                <img src="/icon-flashcards.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>SM-2 spaced repetition flashcard deck</span>
+              </li>
+              <li>
+                <img src="/icon-tts.jpg" alt="" class="role-mini-icon" width="20" height="20" />
+                <span>Simplify passages &amp; TTS Audio Listen Mode</span>
+              </li>
+            </ul>
+            <a href="http://localhost:8081/login?mode=signup&amp;role=individual" class="role-cta role-cta-individual" data-app-path="/login?mode=signup&amp;role=individual">
+              Enter Reading Atelier &rarr;
+            </a>
+          </article>
+        </div>
+
+        <!-- Interactive Real-Time Parent <-> Kid Loop -->
+        <div class="family-sim-shell" id="family-live-demo" data-sim-step="read">
+          <div class="family-sim-header">
+            <div>
+              <span class="family-sim-eyebrow">Live Real-Time Sync Preview</span>
+              <h3 class="family-sim-title">See the Parent &amp; Kid loop in action</h3>
+            </div>
+            <div class="family-sim-steps" role="tablist" aria-label="Simulate family reading loop">
+              <button type="button" class="sim-step-btn active" role="tab" aria-selected="true" id="sim-btn-read" data-sim-target="read">
+                <span class="sim-step-idx">1</span>
+                <span>Kid opens PDF</span>
+              </button>
+              <button type="button" class="sim-step-btn" role="tab" aria-selected="false" id="sim-btn-quiz" data-sim-target="quiz">
+                <span class="sim-step-idx">2</span>
+                <span>Finishes AI Quiz</span>
+              </button>
+              <button type="button" class="sim-step-btn" role="tab" aria-selected="false" id="sim-btn-reward" data-sim-target="reward">
+                <span class="sim-step-idx">3</span>
+                <span>Send +10 ⭐ Reward</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="family-sim-panes">
+            <!-- Left Pane: Parent Family Salon -->
+            <div class="sim-pane sim-pane-parent" id="sim-pane-parent">
+              <div class="sim-pane-bar">
+                <div class="sim-pane-identity">
+                  <img src="/icon-parent-hub.jpg" alt="" width="24" height="24" />
+                  <strong>Parent · Family Salon</strong>
+                </div>
+                <div class="sim-vault-chip" id="sim-vault-balance">
+                  <img src="/icon-token-vault.jpg" alt="" width="16" height="16" />
+                  <span id="sim-vault-text">140 tokens</span>
+                </div>
+              </div>
+
+              <div class="sim-live-pill" id="sim-live-pill" aria-live="polite">
+                <span class="live-check-circle live-check-sm" aria-hidden="true">✓</span>
+                <span id="sim-live-status">Zayd is online · Reading The Lantern of Baghdad · p. 1</span>
+              </div>
+
+              <div class="sim-chat-stream" id="sim-chat-stream">
+                <div class="sim-msg sim-msg-system">
+                  <span class="sim-msg-kicker">BOOK SHARED · ORIGINAL FORMAT</span>
+                  <p>Sent <strong>The Lantern of Baghdad</strong> (12 illustrated pages) to Zayd.</p>
+                </div>
+                <div class="sim-msg sim-msg-quiz" id="sim-quiz-update" hidden>
+                  <span class="sim-msg-kicker">AI QUIZ UPDATE · 5/5 (100%)</span>
+                  <p>Zayd completed <strong>Chapter 1 Quest</strong> with evidence-quoted mastery.</p>
+                </div>
+                <div class="sim-msg sim-msg-parent" id="sim-parent-note" hidden>
+                  <span class="sim-msg-kicker">YOU · +10 ⭐ SENT</span>
+                  <p>“So proud of your focus on Chapter 1!”</p>
+                </div>
+              </div>
+
+              <div class="sim-parent-footer">
+                <span class="sim-parent-hint" id="sim-parent-hint">Real-time presence active — waiting for quiz update</span>
+                <button type="button" class="sim-reward-action" id="sim-inline-reward-btn">
+                  Award +10 ⭐
+                </button>
+              </div>
+            </div>
+
+            <!-- Right Pane: Kid Adventure Quest -->
+            <div class="sim-pane sim-pane-kid" id="sim-pane-kid">
+              <div class="sim-pane-bar">
+                <div class="sim-pane-identity">
+                  <img src="/icon-kid-explorer.jpg" alt="" width="24" height="24" />
+                  <strong>Zayd · Adventure Quest</strong>
+                </div>
+                <div class="sim-stars-chip" id="sim-kid-stars">
+                  <img src="/icon-reward-star.jpg" alt="" width="16" height="16" />
+                  <span id="sim-stars-text">25 ⭐</span>
+                </div>
+              </div>
+
+              <div class="sim-reward-banner" id="sim-reward-banner" hidden aria-live="polite">
+                <span class="sim-reward-kicker">REWARD UNLOCKED · +10 ⭐</span>
+                <p>Mom/Dad sent 10 stars: “So proud of your focus on Chapter 1!”</p>
+              </div>
+
+              <div class="sim-folio-frame">
+                <div class="sim-folio-art">
+                  <img src="/themes/theme-arabian-warrior.jpg" alt="Original illustrated folio miniature of a young knight-scholar in Baghdad" width="220" height="220" />
+                </div>
+                <div class="sim-folio-meta">
+                  <span class="sim-folio-kicker">ORIGINAL PDF FOLIO · PAGE 1 OF 12</span>
+                  <h4 class="sim-folio-title">The Lantern of Baghdad</h4>
+                  <p class="sim-folio-copy">At the brass-bound gate of the House of Wisdom, young Zayd opened the illuminated folio just as it was printed.</p>
+                  <div class="sim-folio-badge">
+                    <span class="live-check-circle live-check-xs" aria-hidden="true">✓</span>
+                    <span>Original PDF illustration &amp; layout preserved</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-kid-status" id="sim-kid-status" aria-live="polite">
+                Currently reading Page 1 · Your parent sees the green reading check in real time.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10 Historical Cultural Worlds Interactive Gallery -->
+    <section class="worlds-section" id="worlds">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">10 Cultural Language Worlds</span>
+          <h2 class="section-title">Historical art traditions,<br />never generic AI <em>decor</em></h2>
+          <p class="section-subtitle">
+            Every language pairs with an authentic museum plate, mineral pigment palette, literary motto, and slow translucent Ken Burns backdrop—bi-directionally synced with your app language and RTL/LTR direction.
+          </p>
+        </div>
+
+        <div class="world-pills" id="world-pills" role="tablist" aria-label="Choose a cultural language world">
+          <button type="button" class="world-pill active" role="tab" aria-selected="true" data-world="arabian">
+            <span class="world-pill-dot" style="background:#0E7C7B"></span>
+            <span class="world-pill-native">العربية</span>
+            <span class="world-pill-name">Arabian</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="chinese">
+            <span class="world-pill-dot" style="background:#C0322B"></span>
+            <span class="world-pill-native">中文</span>
+            <span class="world-pill-name">Chinese</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="italian">
+            <span class="world-pill-dot" style="background:#C85D3B"></span>
+            <span class="world-pill-native">Italiano</span>
+            <span class="world-pill-name">Italian</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="japanese">
+            <span class="world-pill-dot" style="background:#2E4A7D"></span>
+            <span class="world-pill-native">日本語</span>
+            <span class="world-pill-name">Japanese</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="spanish">
+            <span class="world-pill-dot" style="background:#C85527"></span>
+            <span class="world-pill-native">Español</span>
+            <span class="world-pill-name">Spanish</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="french">
+            <span class="world-pill-dot" style="background:#2C4B8E"></span>
+            <span class="world-pill-native">Français</span>
+            <span class="world-pill-name">French</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="german">
+            <span class="world-pill-dot" style="background:#2E6F4E"></span>
+            <span class="world-pill-native">Deutsch</span>
+            <span class="world-pill-name">German</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="portuguese">
+            <span class="world-pill-dot" style="background:#1F5E94"></span>
+            <span class="world-pill-native">Português</span>
+            <span class="world-pill-name">Portuguese</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="russian">
+            <span class="world-pill-dot" style="background:#A82C42"></span>
+            <span class="world-pill-native">Русский</span>
+            <span class="world-pill-name">Russian</span>
+          </button>
+          <button type="button" class="world-pill" role="tab" aria-selected="false" data-world="english">
+            <span class="world-pill-dot" style="background:#CF6D4D"></span>
+            <span class="world-pill-native">English</span>
+            <span class="world-pill-name">English</span>
+          </button>
+        </div>
+
+        <div class="world-stage" id="world-stage" style="--world-accent:#0E7C7B; --world-accent-2:#B8333A; --world-accent-3:#D4A13E;">
+          <div class="world-ambient-backdrop" aria-hidden="true">
+            <img id="world-ambient-img" src="/themes/theme-arabian-palace.jpg" alt="" />
+          </div>
+
+          <div class="world-stage-grid">
+            <figure class="world-plate-card">
+              <div class="world-plate-frame">
+                <img id="world-plate-img" src="/themes/theme-arabian-warrior.jpg" alt="Arabian Tales — Young Faris, after al-Wasiti's Maqamat, Baghdad 1237" />
+              </div>
+              <figcaption class="world-plate-caption">
+                <strong id="world-plate-title">Young Faris · Knight-Scholar</strong>
+                <span id="world-plate-tradition">After al-Wasiti’s Maqamat, Baghdad 1237</span>
+              </figcaption>
+            </figure>
+
+            <div class="world-details">
+              <div class="world-meta-row">
+                <span class="world-native-pill" id="world-native-label" dir="rtl">العربية</span>
+                <span class="world-sync-pill" id="world-sync-label">Auto-syncs app language &amp; RTL</span>
+              </div>
+
+              <h3 class="world-title" id="world-title">Arabian Tales</h3>
+              <p class="world-tradition" id="world-tradition">After al-Wasiti’s Maqamat, Baghdad 1237</p>
+
+              <blockquote class="world-motto-box">
+                <p class="world-motto-native" id="world-motto-native" dir="rtl">خير جليس في الزمان كتاب</p>
+                <p class="world-motto-en" id="world-motto-en">“The best companion in all times is a book.”</p>
+                <cite class="world-motto-attr" id="world-motto-attr">— al-Mutanabbi</cite>
+              </blockquote>
+
+              <div class="world-swatches-row">
+                <span class="world-swatches-label">Mineral palette</span>
+                <div class="world-swatches" id="world-swatches">
+                  <span class="world-swatch" style="background:#0E7C7B" title="#0E7C7B"></span>
+                  <span class="world-swatch" style="background:#B8333A" title="#B8333A"></span>
+                  <span class="world-swatch" style="background:#D4A13E" title="#D4A13E"></span>
+                </div>
+              </div>
+
+              <div class="world-greetings">
+                <div class="world-greeting-chip">
+                  <span class="world-greeting-role">Parent Salon</span>
+                  <strong id="world-parent-greeting">“Ahlan”</strong>
+                </div>
+                <div class="world-greeting-chip">
+                  <span class="world-greeting-role">Kid Quest</span>
+                  <strong id="world-kid-greeting">“Salam”</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Features Section -->
     <section class="features" id="features">
       <div class="container">
@@ -222,56 +590,56 @@
         <div class="features-grid">
           <div class="feature-card feature-card-highlight" id="feature-quiz">
             <div class="feature-icon feature-icon-terracotta">
-              <img src="/icon-quiz.jpg" alt="5-Question Evidence-Quoted Quizzes" class="feature-icon-img" width="60" height="60" loading="lazy" />
+              <img src="/icon-quiz.jpg" alt="5-Question Evidence-Quoted Quizzes" class="feature-icon-img" width="60" height="60" />
             </div>
             <h3 class="feature-title">5-Question Evidence-Quoted Quizzes</h3>
             <p class="feature-desc">After each section, tackle 5 questions across recall, inference, vocabulary, and reflection—each backed by verbatim quotes from the passage.</p>
           </div>
           <div class="feature-card" id="feature-coach">
             <div class="feature-icon feature-icon-honey">
-              <img src="/icon-gemini.jpg" alt="Multi-Agent Socratic Coach" class="feature-icon-img" width="60" height="60" loading="lazy" />
+              <img src="/icon-gemini.jpg" alt="Multi-Agent Socratic Coach" class="feature-icon-img" width="60" height="60" />
             </div>
             <h3 class="feature-title">Multi-Agent Socratic Coach</h3>
             <p class="feature-desc">Discuss chapters with an adaptive Gemini coach that remembers your reading goals, probes understanding, and connects ideas across books.</p>
           </div>
           <div class="feature-card" id="feature-flashcards">
             <div class="feature-icon feature-icon-slate">
-              <img src="/icon-flashcards.jpg" alt="SM-2 Spaced Repetition Flashcards" class="feature-icon-img" width="64" height="64" loading="lazy" />
+              <img src="/icon-flashcards.jpg" alt="SM-2 Spaced Repetition Flashcards" class="feature-icon-img" width="64" height="64" />
             </div>
             <h3 class="feature-title">SM-2 Spaced Repetition Flashcards</h3>
             <p class="feature-desc">Turn highlights and missed quiz concepts into flashcards scheduled automatically by the proven SM-2 interval algorithm.</p>
           </div>
           <div class="feature-card" id="feature-import">
             <div class="feature-icon feature-icon-terracotta">
-              <img src="/icon-import.jpg" alt="PDF, Vision OCR & URL Extraction" class="feature-icon-img" width="60" height="60" loading="lazy" />
+              <img src="/icon-import.jpg" alt="Original-Format PDF, Vision OCR & URL Extraction" class="feature-icon-img" width="60" height="60" />
             </div>
-            <h3 class="feature-title">PDF, Vision OCR &amp; URL Extraction</h3>
-            <p class="feature-desc">Import native PDFs, extract scanned pages with Gemini Vision OCR, or paste any web article URL into structured reading segments.</p>
+            <h3 class="feature-title">Original-Format PDF, OCR &amp; URL</h3>
+            <p class="feature-desc">Preserve illustrated PDFs and embedded images exactly as published, run Gemini Vision OCR on scans, or paste any web article URL.</p>
           </div>
           <div class="feature-card" id="feature-simplify">
             <div class="feature-icon feature-icon-sage">
-              <img src="/icon-reader.jpg" alt="Simplify Section" class="feature-icon-img" width="60" height="60" loading="lazy" />
+              <img src="/icon-reader.jpg" alt="Simplify Section" class="feature-icon-img" width="60" height="60" />
             </div>
             <h3 class="feature-title">Simplify Section</h3>
             <p class="feature-desc">Hit a dense paragraph? Tap Simplify in Paper, Sepia, or Night mode for an instant plain-language breakdown without losing key nuance.</p>
           </div>
           <div class="feature-card" id="feature-tts">
             <div class="feature-icon feature-icon-sage">
-              <img src="/icon-tts.jpg" alt="TTS Audio Listen Mode" class="feature-icon-img" width="64" height="64" loading="lazy" />
+              <img src="/icon-tts.jpg" alt="TTS Audio Listen Mode" class="feature-icon-img" width="64" height="64" />
             </div>
             <h3 class="feature-title">TTS Audio Listen Mode</h3>
             <p class="feature-desc">Switch seamlessly to hands-free Audio Listen Mode on books and web articles while keeping your segment progress in sync.</p>
           </div>
           <div class="feature-card" id="feature-streak">
             <div class="feature-icon feature-icon-honey">
-              <img src="/icon-streak.jpg" alt="Streaks, XP & Streak Freeze" class="feature-icon-img" width="60" height="60" loading="lazy" />
+              <img src="/icon-streak.jpg" alt="Streaks, XP & Streak Freeze" class="feature-icon-img" width="60" height="60" />
             </div>
             <h3 class="feature-title">Streaks, XP &amp; Streak Freeze</h3>
             <p class="feature-desc">Build momentum with daily goals, XP levels, milestone badges, and weekly Streak Freeze protection for busy days.</p>
           </div>
           <div class="feature-card" id="feature-extension">
             <div class="feature-icon feature-icon-slate">
-              <img src="/icon-dashboard.jpg" alt="Chrome Browser Extension" class="feature-icon-img" width="60" height="60" loading="lazy" />
+              <img src="/icon-dashboard.jpg" alt="Chrome Browser Extension" class="feature-icon-img" width="60" height="60" />
             </div>
             <h3 class="feature-title">Browser Extension</h3>
             <p class="feature-desc">Send any web article, PDF, or right-clicked link into ReadWell in one click — or open the inline Quiz Me drawer right inside your browser.</p>
@@ -285,7 +653,7 @@
     <section class="illustration-break">
       <div class="container">
         <div class="illustration-wrapper">
-          <img src="/reading-illustration.jpg" alt="Person reading with floating UI cards showing comprehension score, reading streak, XP points, and chapter progress" class="illustration-img" width="1440" height="1080" loading="lazy" />
+          <img src="/reading-illustration.jpg" alt="Person reading with floating UI cards showing comprehension score, reading streak, XP points, and chapter progress" class="illustration-img" width="1440" height="1080" />
 
           <!-- Dynamic Overlay Cards -->
           <div class="overlay-card card-comp">
@@ -1108,9 +1476,10 @@
           </div>
           <div class="footer-col">
             <h4>Product</h4>
+            <a href="#roles">Family &amp; Roles</a>
+            <a href="#worlds">10 Cultural Worlds</a>
             <a href="#features">Features</a>
             <a href="#how-it-works">How it works</a>
-            <a href="#showcase">App preview</a>
             <a href="#pricing">Pricing</a>
           </div>
           <div class="footer-col">
