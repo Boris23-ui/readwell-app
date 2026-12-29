@@ -209,7 +209,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const addBook = useCallback(async (book: Book) => {
     const currentUserId = user?.uid || 'guest_user';
     setBooks(prev => {
-      const updated = [...prev, book];
+      const updated = prev.some(b => b.id === book.id)
+        ? prev.map(b => (b.id === book.id ? { ...b, ...book } : b))
+        : [...prev, book];
       saveBookToDb(currentUserId, book).catch(console.error);
       return updated;
     });

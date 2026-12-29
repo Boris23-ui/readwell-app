@@ -59,7 +59,7 @@ export default function Onboarding() {
   const { user, loading: authLoading } = useAuth();
   const { language, isRTL, t } = useLanguage();
   const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
-  const { family, kids: familyKids, setupParentFamily, shareInvite } = useFamily();
+  const { family, kids: familyKids, effectiveRole, setupParentFamily, shareInvite } = useFamily();
 
   const [flowMode, setFlowMode] = useState<'individual' | 'parent' | 'kid'>(() => {
     if (profile.accountRole === 'parent') return 'parent';
@@ -97,7 +97,19 @@ export default function Onboarding() {
   useEffect(() => {
     let mounted = true;
     const detectRoleFlow = async () => {
-      if (profile.accountRole === 'parent' || family) {
+      const pendingKidCode = await AsyncStorage.getItem(PENDING_KID_INVITE_KEY);
+      if (
+        profile.accountRole === 'kid' ||
+        effectiveRole === 'kid' ||
+        (pendingKidCode && pendingKidCode.trim())
+      ) {
+        if (mounted) {
+          setFlowMode('kid');
+        }
+        return;
+      }
+
+      if (profile.accountRole === 'parent' || (family && effectiveRole === 'parent')) {
         if (mounted) {
           setFlowMode('parent');
           if (family?.inviteCode) setParentInviteCode(family.inviteCode);
@@ -124,12 +136,6 @@ export default function Onboarding() {
         if (pendingParent.kids.length > 0) {
           setParentKids(pendingParent.kids);
         }
-        return;
-      }
-
-      const pendingKidCode = await AsyncStorage.getItem(PENDING_KID_INVITE_KEY);
-      if ((profile.accountRole === 'kid' || (pendingKidCode && pendingKidCode.trim())) && mounted) {
-        setFlowMode('kid');
       }
     };
     detectRoleFlow();
@@ -137,7 +143,7 @@ export default function Onboarding() {
       mounted = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile.accountRole, family?.id]);
+  }, [profile.accountRole, effectiveRole, family?.id]);
 
   const totalSteps = flowMode === 'parent' ? 2 : flowMode === 'kid' ? 1 : 4;
 

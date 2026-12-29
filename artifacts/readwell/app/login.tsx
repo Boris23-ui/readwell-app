@@ -249,7 +249,7 @@ export default function LoginScreen() {
     try {
       await AsyncStorage.setItem(PENDING_KID_INVITE_KEY, code);
       if (!user) {
-        await continueAsGuest();
+        await continueAsGuest({ distinctRole: 'kid' });
       }
       router.replace(safeRedirect as any);
     } catch {
@@ -354,7 +354,7 @@ export default function LoginScreen() {
     setIsGuestLoading(true);
     try {
       await persistPendingParentIfNeeded();
-      await continueAsGuest();
+      await continueAsGuest(selectedRole === 'parent' ? { distinctRole: 'parent' } : undefined);
       router.replace(safeRedirect as any);
     } catch (error: any) {
       await showAlert(t('common.error'), t('auth.alertGuestErrorMsg'));

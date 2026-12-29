@@ -22,7 +22,7 @@ import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
-import { useFamily } from '@/context/FamilyContext';
+import { buildBookFromSnapshot, useFamily } from '@/context/FamilyContext';
 import { useLanguage } from '@/context/LanguageContext';
 import PdfReader from '@/components/PdfReader';
 import { CoachChatView } from '@/components/CoachChatView';
@@ -62,6 +62,7 @@ export default function ReaderScreen() {
   const isCompactHeader = width < 440;
   const {
     getBookById,
+    addBook,
     updateBook,
     completeSession,
     cacheSegmentQuiz,
@@ -70,9 +71,23 @@ export default function ReaderScreen() {
   } = useApp();
   const { addCard } = useCoach();
   const { isPro, getQuota, hasFeature, openUpgradeModal, refreshEntitlements } = useEntitlements();
-  const { effectiveRole, activeKidProfile, sendPresenceHeartbeat } = useFamily();
+  const { effectiveRole, activeKidProfile, sharedBooks, sendPresenceHeartbeat } = useFamily();
   const { t } = useLanguage();
-  const book = getBookById(bookId ?? '');
+  const rawBook = getBookById(bookId ?? '');
+  const fallbackBook = useMemo(() => {
+    if (rawBook || !bookId) return undefined;
+    const matched = sharedBooks.find(
+      (sb) => sb.bookId === bookId || sb.bookSnapshot?.id === bookId,
+    );
+    return matched ? buildBookFromSnapshot(matched) ?? undefined : undefined;
+  }, [rawBook, bookId, sharedBooks]);
+  const book = rawBook ?? fallbackBook;
+
+  useEffect(() => {
+    if (!rawBook && fallbackBook) {
+      addBook(fallbackBook).catch(() => {});
+    }
+  }, [rawBook, fallbackBook, addBook]);
 
   const [showFinishCard, setShowFinishCard] = useState(false);
   const [showCoachModal, setShowCoachModal] = useState(false);

@@ -435,7 +435,7 @@ function buildOfflineParentState(
   };
 }
 
-function buildBookFromSnapshot(assignment: SharedBookAssignment): Book | null {
+export function buildBookFromSnapshot(assignment: SharedBookAssignment): Book | null {
   const snap = assignment.bookSnapshot;
   if (!snap || typeof snap.id !== 'string' || !snap.id.trim()) return null;
   const title = typeof snap.title === 'string' && snap.title.trim() ? snap.title.trim() : 'Shared Book';
@@ -549,12 +549,11 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     async (opts?: { silent?: boolean }): Promise<FamilyStateSnapshot | null> => {
       if (!opts?.silent) setIsRefreshing(true);
       try {
-        const queryOpts =
-          activeKidPreviewId
-            ? { kidId: activeKidPreviewId }
-            : profile.kidId
-            ? { kidId: profile.kidId }
-            : undefined;
+        const targetKidId =
+          activeKidPreviewId ||
+          profile.kidId ||
+          (stateRef.current.viewerRole === 'kid' ? stateRef.current.activeKidId : undefined);
+        const queryOpts = targetKidId ? { kidId: targetKidId } : undefined;
         const remote = await fetchFamilyState(queryOpts);
         const normalized = normalizeSnapshot(remote);
         setLastError(null);
@@ -655,6 +654,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         }
 
         // 2. Apply pending parent setup or kid invite saved during login
+        let appliedPendingRemote = false;
         if (!applyingPendingRef.current) {
           applyingPendingRef.current = true;
           try {
@@ -667,6 +667,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
                   kids: pendingParent.kids,
                 });
                 await clearPendingParentSetup();
+                appliedPendingRemote = true;
               } catch (err) {
                 console.warn('Auto-apply pending parent setup failed:', err);
               }
@@ -677,6 +678,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
               try {
                 await joinAsKid(pendingKidCode.trim());
                 await AsyncStorage.removeItem(PENDING_KID_INVITE_KEY);
+                appliedPendingRemote = true;
               } catch (err) {
                 console.warn('Auto-apply pending kid invite failed:', err);
               }
@@ -687,7 +689,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         }
 
         // 3. Fetch live state if relevant
-        if (!cancelled) {
+        if (!cancelled && !appliedPendingRemote) {
           await refreshFamily({ silent: true });
         }
       } finally {
@@ -705,14 +707,14 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
 
   // Sync newly shared books assigned to the active kid into CloudAppContext
   useEffect(() => {
-    if (effectiveRole !== 'kid' || !activeKidId) return;
+    if (appLoading || effectiveRole !== 'kid' || !activeKidId) return;
     const assigned = state.sharedBooks.filter((sb) => sb.kidId === activeKidId);
     if (assigned.length === 0) return;
 
     const existingIds = new Set(booksRef.current.map((b) => b.id));
     for (const assignment of assigned) {
       const bookId = assignment.bookSnapshot?.id || assignment.bookId;
-      if (!bookId || existingIds.has(bookId) || syncedBookIdsRef.current.has(bookId)) {
+      if (!bookId || existingIds.has(bookId)) {
         continue;
       }
       const hydrated = buildBookFromSnapshot(assignment);
@@ -724,7 +726,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         });
       }
     }
-  }, [effectiveRole, activeKidId, state.sharedBooks, addBook]);
+  }, [appLoading, effectiveRole, activeKidId, state.sharedBooks, books.length, addBook]);
 
   // Real-time Supabase subscription when configured & family exists
   useEffect(() => {

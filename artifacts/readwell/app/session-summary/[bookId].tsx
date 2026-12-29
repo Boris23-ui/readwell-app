@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -14,6 +14,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
+import { buildBookFromSnapshot, useFamily } from '@/context/FamilyContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { BadgeItem } from '@/components/BadgeItem';
 import { OwlMascot } from '@/components/OwlMascot';
@@ -56,8 +57,23 @@ export default function SessionSummaryScreen() {
   const colors = useColors();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
-  const { getBookById, updateBook, completeSession, profile, getTodayActivity } = useApp();
-  const book = getBookById(bookId ?? '');
+  const { getBookById, addBook, updateBook, completeSession, profile, getTodayActivity } = useApp();
+  const { sharedBooks } = useFamily();
+  const rawBook = getBookById(bookId ?? '');
+  const fallbackBook = useMemo(() => {
+    if (rawBook || !bookId) return undefined;
+    const matched = sharedBooks.find(
+      (sb) => sb.bookId === bookId || sb.bookSnapshot?.id === bookId,
+    );
+    return matched ? buildBookFromSnapshot(matched) ?? undefined : undefined;
+  }, [rawBook, bookId, sharedBooks]);
+  const book = rawBook ?? fallbackBook;
+
+  useEffect(() => {
+    if (!rawBook && fallbackBook) {
+      addBook(fallbackBook).catch(() => {});
+    }
+  }, [rawBook, fallbackBook, addBook]);
 
   const computedMinutes = calculateReadingMinutes(secondsRead);
   const initialTodayMinutes = getTodayActivity()?.minutesRead ?? 0;

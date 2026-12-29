@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useThemeMode } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -36,6 +37,7 @@ export function KidQuestCard({
   const [error, setError] = useState<string | null>(null);
 
   const bookTitle = activeSharedBook?.bookSnapshot?.title || 'your next story';
+  const questBookId = activeSharedBook?.bookSnapshot?.id || activeSharedBook?.bookId || null;
   const progressPct = Math.max(0, Math.min(100, Math.round(activeSharedBook?.progressPct ?? 0)));
   const goalStars = activeSharedBook?.rewardStars ?? 25;
 
@@ -115,6 +117,23 @@ export function KidQuestCard({
               {progressPct}%
             </Text>
           </View>
+        )}
+
+        {questBookId && (
+          <TouchableOpacity
+            testID="kid-quest-open-book-btn"
+            onPress={() => router.push(`/reader/${questBookId}`)}
+            activeOpacity={0.85}
+            style={[
+              styles.sparkBtn,
+              { backgroundColor: colors.primary },
+            ]}
+          >
+            <Feather name="book-open" size={14} color="#FFFDF8" />
+            <Text style={[styles.sparkBtnText, { color: '#FFFDF8' }]}>
+              {progressPct > 0 ? t('home.continueReading') : t('home.startReading')}
+            </Text>
+          </TouchableOpacity>
         )}
 
         <TouchableOpacity

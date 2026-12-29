@@ -395,6 +395,64 @@ function findKidByInviteCode(code: string): KidProfile | undefined {
   return undefined;
 }
 
+function findFamilyByInviteCode(code: string): FamilyGroup | undefined {
+  const normalized = normalizeInviteCode(code);
+  if (!normalized) return undefined;
+  for (const family of families.values()) {
+    if (normalizeInviteCode(family.inviteCode) === normalized) return family;
+  }
+  return undefined;
+}
+
+function resolveKidForInviteCode(
+  code: string,
+  viewerUserId?: string,
+): { family: FamilyGroup; kid: KidProfile } | undefined {
+  const normalized = normalizeInviteCode(code);
+  if (!normalized) return undefined;
+
+  const exactKid = findKidByInviteCode(normalized);
+  if (exactKid) {
+    const family = families.get(exactKid.familyId);
+    if (!family) return undefined;
+    return { family, kid: exactKid };
+  }
+
+  const matchedFamily = findFamilyByInviteCode(normalized);
+  if (!matchedFamily) return undefined;
+
+  const familyKids = findKidsByFamily(matchedFamily.id);
+  if (viewerUserId) {
+    const alreadyLinked = familyKids.find((k) => k.kidUserId === viewerUserId);
+    if (alreadyLinked) return { family: matchedFamily, kid: alreadyLinked };
+  }
+
+  const firstUnlinked = familyKids.find((k) => !k.kidUserId);
+  if (firstUnlinked) return { family: matchedFamily, kid: firstUnlinked };
+
+  if (familyKids.length > 0) return { family: matchedFamily, kid: familyKids[0] };
+
+  const now = new Date().toISOString();
+  const autoKid: KidProfile = {
+    id: makeId('kid'),
+    familyId: matchedFamily.id,
+    parentUserId: matchedFamily.parentUserId,
+    name: 'Reader',
+    avatarColor: AVATAR_COLOR_PALETTE[0],
+    ageBand: 'kid',
+    readingLevel: 'beginner',
+    inviteCode: generateInviteCode(),
+    tokenBalance: DEFAULT_KID_TOKENS,
+    rewardStars: 0,
+    isOnline: false,
+    isReading: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  kids.set(autoKid.id, autoKid);
+  return { family: matchedFamily, kid: autoKid };
+}
+
 function findKidsByFamily(familyId: string): KidProfile[] {
   return Array.from(kids.values())
     .filter((k) => k.familyId === familyId)
@@ -850,15 +908,11 @@ export async function getFamilyState(
 
   // Check if viewer explicitly requests a kid invite code session
   if (options?.kidInviteCode && options.kidInviteCode.trim()) {
-    const kid = findKidByInviteCode(options.kidInviteCode);
-    if (!kid) {
+    const resolved = resolveKidForInviteCode(options.kidInviteCode, viewerUserId);
+    if (!resolved) {
       throw new FamilyStoreError(404, 'INVITE_CODE_NOT_FOUND', 'No kid profile found for that invite code.');
     }
-    const family = families.get(kid.familyId);
-    if (!family) {
-      throw new FamilyStoreError(404, 'FAMILY_NOT_FOUND', 'Family group not found.');
-    }
-    return buildSnapshot(family, 'kid', kid.id);
+    return buildSnapshot(resolved.family, 'kid', resolved.kid.id);
   }
 
   // Parent view if this user owns a family
@@ -976,15 +1030,11 @@ export async function joinKidByInviteCode(
     throw new FamilyStoreError(400, 'INVALID_INVITE_CODE', 'Please enter a valid invite code.');
   }
 
-  const kid = findKidByInviteCode(normalized);
-  if (!kid) {
+  const resolved = resolveKidForInviteCode(normalized, kidUserId);
+  if (!resolved) {
     throw new FamilyStoreError(404, 'INVITE_CODE_NOT_FOUND', 'No kid invite code matched that code.');
   }
-
-  const family = families.get(kid.familyId);
-  if (!family) {
-    throw new FamilyStoreError(404, 'FAMILY_NOT_FOUND', 'Family group for this invite code no longer exists.');
-  }
+  const { family, kid } = resolved;
 
   const now = new Date().toISOString();
   kid.kidUserId = kidUserId;

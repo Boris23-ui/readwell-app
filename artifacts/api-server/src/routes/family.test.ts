@@ -176,6 +176,45 @@ describe('Family Hub API & Store', () => {
     expect(stateByCode.body.activeKidId).toBe(maya.id);
   });
 
+  it('allows kids to join using the family-wide inviteCode and assigns unlinked siblings sequentially', async () => {
+    const setupRes = await request(app)
+      .post('/api/family/setup')
+      .set(asUser('parent_fam'))
+      .send({
+        parentName: 'Sarah',
+        inviteCode: 'FAM777',
+        kids: [{ name: 'Maya' }, { name: 'Leo' }],
+      })
+      .expect(200);
+
+    const [maya, leo] = setupRes.body.kids;
+
+    const join1 = await request(app)
+      .post('/api/family/join')
+      .set(asUser('kid_1'))
+      .send({ inviteCode: 'fam777' })
+      .expect(200);
+    expect(join1.body.kid.id).toBe(maya.id);
+    expect(join1.body.state.viewerRole).toBe('kid');
+    expect(join1.body.state.activeKidId).toBe(maya.id);
+
+    const join2 = await request(app)
+      .post('/api/family/join')
+      .set(asUser('kid_2'))
+      .send({ inviteCode: 'FAM777' })
+      .expect(200);
+    expect(join2.body.kid.id).toBe(leo.id);
+    expect(join2.body.state.viewerRole).toBe('kid');
+    expect(join2.body.state.activeKidId).toBe(leo.id);
+
+    const stateByFamilyCode = await request(app)
+      .get('/api/family/state?kidInviteCode=FAM777')
+      .set(asUser('kid_2'))
+      .expect(200);
+    expect(stateByFamilyCode.body.viewerRole).toBe('kid');
+    expect(stateByFamilyCode.body.activeKidId).toBe(leo.id);
+  });
+
   it('returns token packs, purchases tokens in sandbox & paypal mode, allocates, and rejects insufficient balance', async () => {
     const packsRes = await request(app).get('/api/family/token-packs').expect(200);
     expect(packsRes.body.packs).toEqual(TOKEN_PACKS);

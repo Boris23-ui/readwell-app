@@ -27,7 +27,7 @@ interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   isGuest: boolean;
-  continueAsGuest: () => Promise<void>;
+  continueAsGuest: (opts?: { distinctRole?: 'parent' | 'kid' }) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signInWithApple: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
@@ -97,26 +97,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setIsGuest(true);
         }
 
+        let restoredSessionUser = false;
         if (isSupabaseConfigured()) {
           const { data: { session } } = await supabase.auth.getSession();
           if (session?.user && isMounted) {
-            setUser(extractAuthUser(session.user));
+            const authUser = extractAuthUser(session.user);
+            setApiGuestId(authUser.uid);
+            setUser(authUser);
+            restoredSessionUser = true;
           }
-        } else {
-          // Check for saved local/offline user
+        }
+        if (!restoredSessionUser) {
+          // Check for saved local/offline/distinct-guest user
           const savedUserRaw = await AsyncStorage.getItem(LOCAL_USER_KEY);
           if (savedUserRaw && isMounted) {
             try {
               const parsed = JSON.parse(savedUserRaw);
               if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string' && parsed.id.trim()) {
-                setUser({
+                const restoredUser: AuthUser = {
                   uid: parsed.uid || parsed.id,
                   id: parsed.id.trim(),
                   email: typeof parsed.email === 'string' ? parsed.email : null,
                   displayName: typeof parsed.displayName === 'string' ? parsed.displayName : null,
                   photoUrl: typeof parsed.photoUrl === 'string' ? parsed.photoUrl : null,
                   provider: parsed.provider || 'guest',
-                });
+                };
+                setApiGuestId(restoredUser.uid);
+                setUser(restoredUser);
               }
             } catch {}
           }
@@ -191,8 +198,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, loading, segments, isGuest, pathname, globalParams.redirect, router]);
 
-  const continueAsGuest = async () => {
+  const continueAsGuest = async (opts?: { distinctRole?: 'parent' | 'kid' }) => {
     await AsyncStorage.setItem(GUEST_MODE_KEY, 'true');
+    if (opts?.distinctRole) {
+      const guestUid = `${opts.distinctRole}_guest_${Math.random().toString(36).slice(2, 10)}`;
+      const localGuestUser: AuthUser = {
+        uid: guestUid,
+        id: guestUid,
+        email: null,
+        displayName: opts.distinctRole === 'parent' ? 'Parent' : 'Reader',
+        photoUrl: null,
+        provider: 'guest',
+      };
+      setApiGuestId(guestUid);
+      await AsyncStorage.setItem(LOCAL_USER_KEY, JSON.stringify(localGuestUser));
+      setUser(localGuestUser);
+    }
     setIsGuest(true);
   };
 
