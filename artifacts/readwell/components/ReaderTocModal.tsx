@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import type { Book, Bookmark, Highlight } from '@/types';
 import { extractBookToc } from '@/utils/content';
 
@@ -36,6 +37,7 @@ export function ReaderTocModal({
   onClose,
 }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<'toc' | 'bookmarks' | 'highlights'>('toc');
 
@@ -167,7 +169,7 @@ export function ReaderTocModal({
               bookmarks.length === 0 ? (
                 <View style={styles.emptyWrap}>
                   <Feather name="bookmark" size={28} color={colors.mutedForeground} />
-                  <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No bookmarks yet</Text>
+                  <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t('toc.noBookmarks')}</Text>
                   <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
                     Tap the bookmark icon in the reader header to save your place.
                   </Text>
@@ -210,7 +212,7 @@ export function ReaderTocModal({
             ) : highlights.length === 0 ? (
               <View style={styles.emptyWrap}>
                 <Feather name="edit-3" size={28} color={colors.mutedForeground} />
-                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No highlights yet</Text>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t('toc.noHighlights')}</Text>
                 <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
                   Tap any paragraph while reading and choose Highlight to collect key passages here.
                 </Text>
@@ -252,7 +254,7 @@ export function ReaderTocModal({
                         activeOpacity={0.8}
                       >
                         <Feather name="layers" size={12} color={colors.primary} />
-                        <Text style={[styles.highlightChipText, { color: colors.primary }]}>Flashcard</Text>
+                        <Text style={[styles.highlightChipText, { color: colors.primary }]}>{t('toc.flashcard')}</Text>
                       </TouchableOpacity>
                     )}
                     {onRemoveHighlight && (

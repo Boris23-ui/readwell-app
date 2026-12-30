@@ -15,6 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { useCoach } from '@/context/CoachContext';
 import { useApp } from '@/context/CloudAppContext';
 import { useEntitlements } from '@/context/EntitlementContext';
@@ -29,6 +30,7 @@ interface Props {
 
 export function FlashcardDeckModal({ visible, onClose }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const { flashcards, dueFlashcards, reviewCard, addCard } = useCoach();
   const { books, profile } = useApp();
@@ -129,7 +131,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                 <Feather name="layers" size={20} color={colors.primary} />
               </View>
               <View>
-                <Text style={[styles.title, { color: colors.foreground }]}>Concept Flashcards</Text>
+                <Text style={[styles.title, { color: colors.foreground }]}>{t('fc.title')}</Text>
                 <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
                   {dueFlashcards.length} due for review • SM-2 Spaced Repetition
                 </Text>
@@ -180,7 +182,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             {showAddForm ? (
               <Animated.View entering={FadeInDown.springify()} style={styles.formWrap}>
-                <Text style={[styles.formLabel, { color: colors.foreground }]}>Front (Term or Prompt)</Text>
+                <Text style={[styles.formLabel, { color: colors.foreground }]}>{t('fc.front')}</Text>
                 <TextInput
                   style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
                   placeholder="e.g. Socratic Method"
@@ -189,7 +191,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                   onChangeText={setNewFront}
                 />
 
-                <Text style={[styles.formLabel, { color: colors.foreground, marginTop: 14 }]}>Back (Insight or Definition)</Text>
+                <Text style={[styles.formLabel, { color: colors.foreground, marginTop: 14 }]}>{t('fc.back')}</Text>
                 <TextInput
                   style={[styles.input, styles.multilineInput, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
                   placeholder="e.g. Form of cooperative argumentative dialogue between individuals..."
@@ -227,7 +229,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                     { backgroundColor: newFront.trim() && newBack.trim() ? colors.primary : colors.muted },
                   ]}
                 >
-                  <Text style={styles.primaryBtnText}>Save Flashcard</Text>
+                  <Text style={styles.primaryBtnText}>{t('fc.save')}</Text>
                 </TouchableOpacity>
               </Animated.View>
             ) : deck.length === 0 ? (
@@ -235,7 +237,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                 <Animated.View entering={ZoomIn.springify()} style={[styles.emptyCircle, { backgroundColor: `${colors.primary}12` }]}>
                   <Feather name="check-circle" size={40} color={colors.primary} />
                 </Animated.View>
-                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>All Caught Up!</Text>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t('fc.caughtUp')}</Text>
                 <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
                   No flashcards due right now. The Coach automatically creates concept cards as you explore books.
                 </Text>
@@ -243,7 +245,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                   onPress={() => setShowAddForm(true)}
                   style={[styles.secondaryBtn, { borderColor: colors.primary }]}
                 >
-                  <Text style={[styles.secondaryBtnText, { color: colors.primary }]}>Create Your Own Card</Text>
+                  <Text style={[styles.secondaryBtnText, { color: colors.primary }]}>{t('fc.create')}</Text>
                 </TouchableOpacity>
               </View>
             ) : currentCard ? (
@@ -288,13 +290,13 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                 {/* SM-2 Quality Rating Buttons (visible once flipped) */}
                 {isFlipped ? (
                   <Animated.View entering={FadeInDown.springify()} style={styles.ratingSection}>
-                    <Text style={[styles.ratePrompt, { color: colors.mutedForeground }]}>How well did you recall this?</Text>
+                    <Text style={[styles.ratePrompt, { color: colors.mutedForeground }]}>{t('fc.rate')}</Text>
                     <View style={styles.ratingButtonsRow}>
                       <TouchableOpacity
                         onPress={() => handleRate(0)}
                         style={[styles.rateBtn, { backgroundColor: `${colors.destructive}18`, borderColor: colors.destructive }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.destructive }]}>Again</Text>
+                        <Text style={[styles.rateBtnNum, { color: colors.destructive }]}>{t('fc.again')}</Text>
                         <Text style={[styles.rateBtnSub, { color: colors.destructive }]}>1 day</Text>
                       </TouchableOpacity>
 
@@ -302,7 +304,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                         onPress={() => handleRate(2)}
                         style={[styles.rateBtn, { backgroundColor: `${colors.terracotta}18`, borderColor: colors.terracotta }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.terracotta }]}>Hard</Text>
+                        <Text style={[styles.rateBtnNum, { color: colors.terracotta }]}>{t('fc.hard')}</Text>
                         <Text style={[styles.rateBtnSub, { color: colors.terracotta }]}>2 days</Text>
                       </TouchableOpacity>
 
@@ -310,7 +312,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                         onPress={() => handleRate(4)}
                         style={[styles.rateBtn, { backgroundColor: `${colors.slateDeep}18`, borderColor: colors.slateDeep }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.slateDeep }]}>Good</Text>
+                        <Text style={[styles.rateBtnNum, { color: colors.slateDeep }]}>{t('fc.good')}</Text>
                         <Text style={[styles.rateBtnSub, { color: colors.slateDeep }]}>
                           {Math.max(3, currentCard.intervalDays * 2)}d
                         </Text>
@@ -320,7 +322,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                         onPress={() => handleRate(5)}
                         style={[styles.rateBtn, { backgroundColor: `${colors.sageDeep}18`, borderColor: colors.sageDeep }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.sageDeep }]}>Easy</Text>
+                        <Text style={[styles.rateBtnNum, { color: colors.sageDeep }]}>{t('fc.easy')}</Text>
                         <Text style={[styles.rateBtnSub, { color: colors.sageDeep }]}>
                           {Math.max(5, currentCard.intervalDays * 3)}d
                         </Text>
@@ -333,7 +335,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                     style={[styles.revealBtn, { backgroundColor: `${colors.primary}15` }]}
                   >
                     <Feather name="eye" size={16} color={colors.primary} />
-                    <Text style={[styles.revealBtnText, { color: colors.primary }]}>Tap Card to Reveal Answer</Text>
+                    <Text style={[styles.revealBtnText, { color: colors.primary }]}>{t('fc.reveal')}</Text>
                   </TouchableOpacity>
                 )}
               </View>
