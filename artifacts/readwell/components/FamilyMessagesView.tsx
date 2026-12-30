@@ -18,30 +18,31 @@ import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useFamily } from '@/context/FamilyContext';
 import { useApp } from '@/context/CloudAppContext';
+import { useLanguage } from '@/context/LanguageContext';
 import type { FamilyMessage, KidProfile } from '@/types';
 
 const EMERALD = '#22C55E';
 const EMERALD_DARK = '#16A34A';
 
-const PARENT_QUICK_REPLIES = [
-  'So proud of you!',
-  'Keep reading!',
-  'Tell me what happened!',
-  'Reward unlocked 🎉',
-];
+const PARENT_QUICK_REPLY_KEYS = [
+  'family.parentReply1',
+  'family.parentReply2',
+  'family.parentReply3',
+  'family.parentReply4',
+] as const;
 
-const KID_QUICK_REPLIES = [
-  'I finished a chapter!',
-  'Look at my quiz score!',
-  'Can we get a new book?',
-  "I'm reading now!",
-];
+const KID_QUICK_REPLY_KEYS = [
+  'family.kidReply1',
+  'family.kidReply2',
+  'family.kidReply3',
+  'family.kidReply4',
+] as const;
 
-const REWARD_PRESETS = [
-  'Great reading focus!',
-  'Quiz superstar!',
-  'Finished a chapter!',
-];
+const REWARD_PRESET_KEYS = [
+  'family.rewardPreset1',
+  'family.rewardPreset2',
+  'family.rewardPreset3',
+] as const;
 
 const STAR_OPTIONS = [10, 25, 50] as const;
 const BONUS_TOKEN_OPTIONS = [0, 2, 5] as const;
@@ -57,7 +58,7 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-function formatMessageTime(iso: string): string {
+function formatMessageTime(iso: string, locale?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const now = new Date();
@@ -65,9 +66,9 @@ function formatMessageTime(iso: string): string {
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
-  const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const timeStr = date.toLocaleTimeString(locale || undefined, { hour: 'numeric', minute: '2-digit' });
   if (isToday) return timeStr;
-  const dayStr = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const dayStr = date.toLocaleDateString(locale || undefined, { month: 'short', day: 'numeric' });
   return `${dayStr}, ${timeStr}`;
 }
 
@@ -119,6 +120,8 @@ function getKidStatusLabel(kid: KidProfile | null): { text: string; active: bool
 
 export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
   const colors = useColors();
+  const { languageMeta, isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const { profile } = useApp();
   const {
     family,
@@ -390,7 +393,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
   const renderMessage = useCallback(
     ({ item }: { item: FamilyMessage }) => {
       const isMine = isParent ? item.senderRole === 'parent' : item.senderRole === 'kid';
-      const timeStr = formatMessageTime(item.createdAt);
+      const timeStr = formatMessageTime(item.createdAt, languageMeta.locale);
       const meta = item.metadata || {};
 
       if (item.messageType === 'book_share') {
@@ -430,7 +433,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.richEyebrow, { color: colors.honeyDeep }]}>
-                    Shared Book
+                    {t('family.sharedBook')}
                   </Text>
                   <Text style={[styles.richTitle, { color: colors.foreground }]} numberOfLines={2}>
                     {bookTitle}
@@ -468,7 +471,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                 style={[styles.honeyBtn, { backgroundColor: colors.honey }]}
               >
                 <Feather name="book" size={14} color="#1F1C18" />
-                <Text style={styles.honeyBtnText}>Start Reading</Text>
+                <Text style={styles.honeyBtnText}>{t('home.startReading')}</Text>
               </TouchableOpacity>
             </View>
             {Boolean(timeStr) && (
@@ -501,7 +504,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.richEyebrow, { color: colors.honeyDeep }]}>
-                    Reward Unlocked
+                    {t('family.rewardUnlocked')}
                   </Text>
                   <Text style={[styles.richTitle, { color: colors.foreground }]}>{title}</Text>
                 </View>
@@ -571,7 +574,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.richEyebrow, { color: colors.sageDeep }]}>
-                    AI Quiz Update
+                    {t('family.aiQuizUpdate')}
                   </Text>
                   <Text style={[styles.richTitle, { color: colors.foreground }]} numberOfLines={2}>
                     {bookTitle}
@@ -580,7 +583,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                 {score !== null && (
                   <View style={[styles.scorePill, { backgroundColor: colors.mintWash }]}>
                     <Text style={[styles.scorePillText, { color: colors.sageDeep }]}>
-                      {`${score}% Quiz`}
+                      {t('family.quizPct', { score })}
                     </Text>
                   </View>
                 )}
@@ -590,7 +593,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                 <View style={styles.progressWrap}>
                   <View style={styles.progressLabelRow}>
                     <Text style={[styles.progressLabel, { color: colors.mutedForeground }]}>
-                      Progress
+                      {t('family.progress')}
                     </Text>
                     <Text style={[styles.progressValue, { color: colors.foreground }]}>
                       {`${progressPct}%`}
@@ -642,7 +645,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                       alreadyRewarded && { color: colors.sageDeep },
                     ]}
                   >
-                    {alreadyRewarded ? 'Reward Sent' : 'Send Reward'}
+                    {alreadyRewarded ? t('family.rewardSent') : t('family.sendReward')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -710,11 +713,11 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
         <View style={[styles.emptyIconCircle, { backgroundColor: colors.cardFelt, borderColor: colors.border }]}>
           <Feather name="users" size={28} color={colors.terracotta} />
         </View>
-        <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-          No readers in your family yet
+        <Text style={[styles.emptyTitle, { color: colors.foreground }, dirStyle]}>
+          {t('family.noReadersYet')}
         </Text>
-        <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-          Add a child profile from Home or Profile to share books, see live reading checkmarks, and send rewards.
+        <Text style={[styles.emptySub, { color: colors.mutedForeground }, dirStyle]}>
+          {t('family.noReadersYetSub')}
         </Text>
         <View style={styles.emptyActions}>
           <TouchableOpacity
@@ -723,7 +726,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
             style={[styles.honeyBtn, { backgroundColor: colors.honey, paddingHorizontal: 20 }]}
           >
             <Feather name="home" size={14} color="#1F1C18" />
-            <Text style={styles.honeyBtnText}>Go to Home</Text>
+            <Text style={styles.honeyBtnText}>{t('family.goToHome')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={handleShareInvite}
@@ -734,7 +737,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
             ]}
           >
             <Feather name="share-2" size={14} color={colors.foreground} />
-            <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>Share Invite</Text>
+            <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>{t('family.shareInvite')}</Text>
           </TouchableOpacity>
         </View>
         {Boolean(inviteNote) && (
@@ -744,8 +747,21 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
     );
   }
 
-  const quickReplies = isParent ? PARENT_QUICK_REPLIES : KID_QUICK_REPLIES;
-  const kidStatus = getKidStatusLabel(selectedKid);
+  const quickReplies = (isParent ? PARENT_QUICK_REPLY_KEYS : KID_QUICK_REPLY_KEYS).map((k) => t(k));
+  const kidStatus = !selectedKid
+    ? { text: t('presence.offline'), active: false }
+    : selectedKid.isOnline && selectedKid.isReading
+    ? {
+        text: `${t('presence.readingBook', { title: selectedKid.currentBookTitle?.trim() || t('tabs.books') })}${
+          typeof selectedKid.currentPage === 'number' && selectedKid.currentPage > 0
+            ? ` · p. ${selectedKid.currentPage}`
+            : ''
+        }`,
+        active: true,
+      }
+    : selectedKid.isOnline
+    ? { text: t('presence.online'), active: true }
+    : { text: t('presence.offline'), active: false };
 
   return (
     <KeyboardAvoidingView
@@ -864,7 +880,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                   ]}
                 >
                   <Feather name="award" size={13} color="#1F1C18" />
-                  <Text style={styles.quickRewardBtnText}>Reward</Text>
+                  <Text style={styles.quickRewardBtnText}>{t('home.rewardBtn')}</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -879,7 +895,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
               >
                 <View style={styles.rewardSheetHeader}>
                   <Text style={[styles.rewardSheetTitle, { color: colors.foreground }]}>
-                    {`Send a reward to ${selectedKid.name}`}
+                    {t('family.sendRewardTo', { name: selectedKid.name })}
                   </Text>
                   <TouchableOpacity
                     onPress={() => setShowRewardSheet(false)}
@@ -898,7 +914,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                       color: colors.foreground,
                     },
                   ]}
-                  placeholder="Reward title..."
+                  placeholder={t('family.rewardTitlePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={rewardTitle}
                   onChangeText={setRewardTitle}
@@ -910,9 +926,11 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.chipScrollContent}
                 >
-                  {REWARD_PRESETS.map((preset) => (
+                  {REWARD_PRESET_KEYS.map((presetKey) => {
+                    const preset = t(presetKey);
+                    return (
                     <TouchableOpacity
-                      key={preset}
+                      key={presetKey}
                       onPress={() => setRewardTitle(preset)}
                       style={[
                         styles.presetChip,
@@ -927,12 +945,13 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                         {preset}
                       </Text>
                     </TouchableOpacity>
-                  ))}
+                    );
+                  })}
                 </ScrollView>
 
                 <View style={styles.rewardOptionRow}>
                   <Text style={[styles.rewardOptionLabel, { color: colors.mutedForeground }]}>
-                    Stars
+                    {t('family.starsLabel')}
                   </Text>
                   <View style={styles.rewardOptionGroup}>
                     {STAR_OPTIONS.map((stars) => {
@@ -965,7 +984,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
 
                 <View style={styles.rewardOptionRow}>
                   <Text style={[styles.rewardOptionLabel, { color: colors.mutedForeground }]}>
-                    Bonus
+                    {t('family.bonusLabel')}
                   </Text>
                   <View style={styles.rewardOptionGroup}>
                     {BONUS_TOKEN_OPTIONS.map((tokens) => {
@@ -988,7 +1007,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                               { color: colors.foreground },
                             ]}
                           >
-                            {tokens === 0 ? 'None' : `+${tokens} 🪙`}
+                            {tokens === 0 ? t('common.none') : `+${tokens} 🪙`}
                           </Text>
                         </TouchableOpacity>
                       );
@@ -1012,7 +1031,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
                     <Feather name="award" size={14} color="#1F1C18" />
                   )}
                   <Text style={styles.honeyBtnText}>
-                    {isSendingReward ? 'Sending...' : 'Send Reward'}
+                    {isSendingReward ? t('common.sending') : t('family.sendReward')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1040,7 +1059,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
               <View style={styles.kidConnectedRow}>
                 <View style={[styles.statusDot, { backgroundColor: EMERALD }]} />
                 <Text style={[styles.statusText, { color: EMERALD_DARK }]}>
-                  Connected to Family
+                  {t('family.connectedToFamily')}
                 </Text>
               </View>
             </View>
@@ -1082,13 +1101,13 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
             <View style={[styles.emptyThreadIcon, { backgroundColor: colors.cardFelt }]}>
               <Feather name="message-circle" size={22} color={colors.terracotta} />
             </View>
-            <Text style={[styles.emptyThreadTitle, { color: colors.foreground }]}>
+            <Text style={[styles.emptyThreadTitle, { color: colors.foreground }, dirStyle]}>
               {isParent
-                ? `Say hello to ${selectedKid?.name || 'your reader'}`
-                : `Message ${family?.parentName || 'Parent'}`}
+                ? t('family.sayHelloTo', { name: selectedKid?.name || t('onboarding.readerWord') })
+                : t('family.messageParentName', { name: family?.parentName || t('onboarding.parentWord') })}
             </Text>
-            <Text style={[styles.emptyThreadSub, { color: colors.mutedForeground }]}>
-              Notes, shared books, quiz updates, and rewards appear right here.
+            <Text style={[styles.emptyThreadSub, { color: colors.mutedForeground }, dirStyle]}>
+              {t('family.emptyThreadSub')}
             </Text>
           </View>
         }
@@ -1153,7 +1172,7 @@ export function FamilyMessagesView({ initialKidId }: FamilyMessagesViewProps) {
               color: colors.foreground,
             },
           ]}
-          placeholder="Write a message..."
+          placeholder={t('family.writeMessagePlaceholder')}
           placeholderTextColor={colors.mutedForeground}
           value={draft}
           onChangeText={setDraft}

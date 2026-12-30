@@ -2,8 +2,9 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
 import { useEntitlements } from './EntitlementContext';
-import { useLanguage } from './LanguageContext';
+import { APP_LANGUAGE_STORAGE_KEY, useLanguage } from './LanguageContext';
 import { tryResolveAppLanguage } from '@/i18n';
+import { isSupabaseConfigured, supabase } from '../utils/supabase';
 import {
   UserProfile,
   Book,
@@ -110,20 +111,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const load = async () => {
       const currentUserId = user?.uid || 'guest_user';
       try {
-        // Load Profile
+        // Load Profile & reconcile preferred language without hydration race
         const loadedProfile = await getProfileFromDb(currentUserId, DEFAULT_PROFILE);
+        const storedLangRaw = await AsyncStorage.getItem(APP_LANGUAGE_STORAGE_KEY).catch(() => null);
+        const storedLang = tryResolveAppLanguage(storedLangRaw) ?? (hasExplicitChoice ? language : null);
         const profileLang =
           tryResolveAppLanguage(loadedProfile.preferredLanguage) ??
           tryResolveAppLanguage(user?.preferredLanguage);
+        const isSignedInAccount = Boolean(user?.uid && user.provider !== 'guest');
         let nextProfile = loadedProfile;
-        if (profileLang && (user?.uid || !hasExplicitChoice)) {
-          const existingCulturalTheme = await AsyncStorage.getItem('@readwell/cultural-theme').catch(() => null);
-          setLanguage(profileLang, { syncCulturalTheme: !existingCulturalTheme }).catch(() => {});
-          if (!loadedProfile.preferredLanguage) {
-            nextProfile = { ...loadedProfile, preferredLanguage: profileLang };
+        if (isSignedInAccount) {
+          if (profileLang) {
+            const existingCulturalTheme = await AsyncStorage.getItem('@readwell/cultural-theme').catch(() => null);
+            setLanguage(profileLang, { syncCulturalTheme: !existingCulturalTheme }).catch(() => {});
+            if (loadedProfile.preferredLanguage !== profileLang) {
+              nextProfile = { ...loadedProfile, preferredLanguage: profileLang };
+              saveProfileToDb(currentUserId, nextProfile).catch(() => {});
+            }
+          } else if (storedLang) {
+            nextProfile = { ...loadedProfile, preferredLanguage: storedLang };
+            saveProfileToDb(currentUserId, nextProfile).catch(() => {});
+            if (isSupabaseConfigured()) {
+              supabase.auth.updateUser({ data: { preferred_language: storedLang } }).catch(() => {});
+            }
           }
-        } else if (hasExplicitChoice && !loadedProfile.preferredLanguage) {
-          nextProfile = { ...loadedProfile, preferredLanguage: language };
+        } else {
+          if (storedLang) {
+            if (loadedProfile.preferredLanguage !== storedLang) {
+              nextProfile = { ...loadedProfile, preferredLanguage: storedLang };
+              saveProfileToDb(currentUserId, nextProfile).catch(() => {});
+            }
+          } else if (profileLang) {
+            const existingCulturalTheme = await AsyncStorage.getItem('@readwell/cultural-theme').catch(() => null);
+            setLanguage(profileLang, { syncCulturalTheme: !existingCulturalTheme }).catch(() => {});
+          }
         }
         if (isMounted) setProfile(nextProfile);
 
@@ -195,6 +216,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const currentUserId = user?.uid || 'guest_user';
     setProfile(p);
     await saveProfileToDb(currentUserId, p);
+    const resolvedLang = tryResolveAppLanguage(p.preferredLanguage);
+    if (resolvedLang && user?.uid && user.provider !== 'guest' && isSupabaseConfigured()) {
+      supabase.auth.updateUser({ data: { preferred_language: resolvedLang } }).catch(() => {});
+    }
   }, [user]);
 
   const updateProfile = useCallback(async (partial: Partial<UserProfile>) => {
@@ -204,6 +229,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveProfileToDb(currentUserId, updated).catch(console.error);
       return updated;
     });
+    const resolvedLang = tryResolveAppLanguage(partial.preferredLanguage);
+    if (resolvedLang && user?.uid && user.provider !== 'guest' && isSupabaseConfigured()) {
+      supabase.auth.updateUser({ data: { preferred_language: resolvedLang } }).catch(() => {});
+    }
   }, [user]);
 
 

@@ -71,7 +71,8 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
   const insets = useSafeAreaInsets();
   const { books } = useApp();
   const { hasFeature, openUpgradeModal } = useEntitlements();
-  const { t } = useLanguage();
+  const { languageMeta, isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const {
     messages,
     strategy,
@@ -170,7 +171,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
               </Text>
             ) : null}
             <Text style={[styles.messageTime, { color: isMe ? '#FFF9' : colors.mutedForeground }]}>
-              {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {new Date(item.timestamp).toLocaleTimeString(languageMeta.locale, { hour: '2-digit', minute: '2-digit' })}
             </Text>
           </View>
         </View>
@@ -179,11 +180,11 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
   };
 
   const quickPrompts = [
-    'What Socratic question do you have for me?',
-    'Unpack the core themes in this book',
-    'Why did you adapt your coaching style?',
-    'Create a reading plan for me',
-    'Review my due flashcards',
+    t('coach.prompt1'),
+    t('coach.prompt2'),
+    t('coach.prompt3'),
+    t('coach.prompt4'),
+    t('coach.prompt5'),
   ];
 
   return (
@@ -214,7 +215,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
           >
             <Feather name="book" size={13} color={colors.primary} />
             <Text style={[styles.bookPickerText, { color: colors.foreground }]} numberOfLines={1}>
-              {initialBookContext?.title || selectedBook?.title || 'General Reading'}
+              {initialBookContext?.title || selectedBook?.title || t('coach.generalReading')}
             </Text>
             <Feather name="chevron-down" size={13} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -275,14 +276,14 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
             <Animated.View entering={ZoomIn.springify()} style={[styles.owlCircle, { backgroundColor: `${colors.primary}18` }]}>
               <OwlMascot size={54} variant="reading" />
             </Animated.View>
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Lire Coach</Text>
-            <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-              Your personal Socratic reading companion. Ask thoughtful questions, unpack complex ideas, and let our sessions adapt naturally to your reading pace.
+            <Text style={[styles.emptyTitle, { color: colors.foreground }, dirStyle]}>{t('coach.title')}</Text>
+            <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }, dirStyle]}>
+              {t('coach.welcomeSub')}
             </Text>
 
             {/* Quick Starters */}
             <View style={styles.promptsContainer}>
-              <Text style={[styles.promptsLabel, { color: colors.mutedForeground }]}>Suggested prompts:</Text>
+              <Text style={[styles.promptsLabel, { color: colors.mutedForeground }, dirStyle]}>{t('coach.suggestedPrompts')}</Text>
               {quickPrompts.map((prompt, idx) => (
                 <TouchableOpacity
                   key={idx}
@@ -304,7 +305,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
               </View>
               <View style={[styles.typingBubble, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <ActivityIndicator size="small" color={colors.primary} />
-                <Text style={[styles.typingText, { color: colors.mutedForeground }]}>Coach is reflecting...</Text>
+                <Text style={[styles.typingText, { color: colors.mutedForeground }]}>{t('coach.reflecting')}</Text>
               </View>
             </View>
           ) : null
@@ -369,7 +370,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
       >
         <TouchableOpacity style={styles.pickerOverlay} activeOpacity={1} onPress={() => setShowBookPicker(false)}>
           <View style={[styles.pickerCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.pickerTitle, { color: colors.foreground }]}>Select Book Context</Text>
+            <Text style={[styles.pickerTitle, { color: colors.foreground }, dirStyle]}>{t('coach.selectBookContext')}</Text>
             <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
               <TouchableOpacity
                 onPress={() => {
@@ -379,7 +380,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
                 style={[styles.pickerOption, !selectedBook && { backgroundColor: `${colors.primary}15` }]}
               >
                 <Feather name="globe" size={16} color={colors.primary} />
-                <Text style={[styles.pickerOptionText, { color: colors.foreground }]}>General Reading Conversation</Text>
+                <Text style={[styles.pickerOptionText, { color: colors.foreground }]}>{t('coach.generalConversation')}</Text>
               </TouchableOpacity>
 
               {books.map(b => (
@@ -394,7 +395,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
                   <Feather name="book" size={16} color={b.coverColor || colors.primary} />
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.pickerOptionText, { color: colors.foreground }]} numberOfLines={1}>{b.title}</Text>
-                    <Text style={[styles.pickerOptionSub, { color: colors.mutedForeground }]}>{b.author || 'Unknown'}</Text>
+                    <Text style={[styles.pickerOptionSub, { color: colors.mutedForeground }]}>{b.author || t('common.unknown')}</Text>
                   </View>
                 </TouchableOpacity>
               ))}
@@ -419,8 +420,8 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
                   <Feather name="sliders" size={18} color={colors.primary} />
                 </View>
                 <View>
-                  <Text style={[styles.modalTitle, { color: colors.foreground }]}>Coaching Style</Text>
-                  <Text style={[styles.modalSubtitle, { color: colors.mutedForeground }]}>Personal Reading Companion</Text>
+                  <Text style={[styles.modalTitle, { color: colors.foreground }]}>{t('coach.coachingStyle')}</Text>
+                  <Text style={[styles.modalSubtitle, { color: colors.mutedForeground }]}>{t('messages.readingCompanion')}</Text>
                 </View>
               </View>
               <TouchableOpacity onPress={() => setShowEvolutionModal(false)}>
@@ -432,12 +433,12 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
               {/* Strategy Parameters */}
               <View style={[styles.statBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <View style={styles.statRow}>
-                  <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Tone</Text>
+                  <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{t('coach.tone')}</Text>
                   <Text style={[styles.statValue, { color: colors.foreground }]}>{strategy?.tone}</Text>
                 </View>
 
                 <View style={styles.statRow}>
-                  <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Question Depth</Text>
+                  <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{t('coach.questionDepth')}</Text>
                   <Text style={[styles.statValue, { color: colors.primary }]}>
                     {difficultyLabel}
                   </Text>
@@ -448,53 +449,53 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
                 </View>
 
                 <View style={[styles.statRow, { marginTop: 12 }]}>
-                  <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>Question Style</Text>
+                  <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{t('coach.questionStyle')}</Text>
                   <Text style={[styles.statValue, { color: colors.foreground }]}>{strategy?.preferredQuestionStyle}</Text>
                 </View>
               </View>
 
               {/* Helpful Approaches */}
-              <Text style={[styles.subhead, { color: colors.foreground }]}>Helpful Approaches</Text>
+              <Text style={[styles.subhead, { color: colors.foreground }]}>{t('coach.helpfulApproaches')}</Text>
               <View style={styles.tagsRow}>
-                {strategy?.effectiveTactics?.map((t, i) => (
+                {strategy?.effectiveTactics?.map((tactic, i) => (
                   <View key={i} style={[styles.tacticTag, { backgroundColor: `${colors.sage}15`, borderColor: `${colors.sageDeep}50` }]}>
                     <Feather name="check" size={12} color={colors.sageDeep} />
-                    <Text style={[styles.tacticTagText, { color: colors.sageDeep }]}>{t}</Text>
+                    <Text style={[styles.tacticTagText, { color: colors.sageDeep }]}>{tactic}</Text>
                   </View>
                 ))}
               </View>
 
               {/* Approaches Avoided */}
-              <Text style={[styles.subhead, { color: colors.foreground, marginTop: 14 }]}>Avoided Approaches</Text>
+              <Text style={[styles.subhead, { color: colors.foreground, marginTop: 14 }]}>{t('coach.avoidedApproaches')}</Text>
               <View style={styles.tagsRow}>
-                {strategy?.ineffectiveTactics?.map((t, i) => (
+                {strategy?.ineffectiveTactics?.map((tactic, i) => (
                   <View key={i} style={[styles.tacticTag, { backgroundColor: `${colors.destructive}15`, borderColor: `${colors.destructive}50` }]}>
                     <Feather name="slash" size={12} color={colors.destructive} />
-                    <Text style={[styles.tacticTagText, { color: colors.destructive }]}>{t}</Text>
+                    <Text style={[styles.tacticTagText, { color: colors.destructive }]}>{tactic}</Text>
                   </View>
                 ))}
               </View>
 
               {/* Recent Coaching Adjustments */}
-              <Text style={[styles.subhead, { color: colors.foreground, marginTop: 18 }]}>Recent Coaching Adjustments</Text>
+              <Text style={[styles.subhead, { color: colors.foreground, marginTop: 18 }]}>{t('coach.recentAdjustments')}</Text>
               {strategy?.evolutionHistory && strategy.evolutionHistory.length > 0 ? (
                 strategy.evolutionHistory.map((rec, i) => (
                   <View key={i} style={[styles.historyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                     <View style={styles.historyHeader}>
-                      <Text style={[styles.historyVer, { color: colors.primary }]}>Session Check-In</Text>
+                      <Text style={[styles.historyVer, { color: colors.primary }]}>{t('coach.sessionCheckIn')}</Text>
                       <Text style={[styles.historyDate, { color: colors.mutedForeground }]}>{rec.timestamp.slice(0, 10)}</Text>
                     </View>
                     <Text style={[styles.historyObs, { color: colors.foreground }]}>
-                      <Text style={{ fontWeight: '600' }}>Noticed: </Text>{rec.observation}
+                      <Text style={{ fontWeight: '600' }}>{t('coach.noticed')}</Text>{rec.observation}
                     </Text>
                     <Text style={[styles.historyAdj, { color: colors.mutedForeground }]}>
-                      <Text style={{ fontWeight: '600', color: colors.primary }}>Adjustment: </Text>{rec.adjustmentMade}
+                      <Text style={{ fontWeight: '600', color: colors.primary }}>{t('coach.adjustment')}</Text>{rec.adjustmentMade}
                     </Text>
                   </View>
                 ))
               ) : (
-                <Text style={[styles.emptyHist, { color: colors.mutedForeground }]}>
-                  Your companion is learning what questions resonate best with you as you read and reflect together.
+                <Text style={[styles.emptyHist, { color: colors.mutedForeground }, dirStyle]}>
+                  {t('coach.emptyHistory')}
                 </Text>
               )}
 
@@ -509,7 +510,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
                 ) : (
                   <>
                     <Feather name="refresh-cw" size={16} color="#FFF" />
-                    <Text style={styles.evolveBtnText}>Tune Coaching Style</Text>
+                    <Text style={styles.evolveBtnText}>{t('coach.tuneStyle')}</Text>
                   </>
                 )}
               </TouchableOpacity>

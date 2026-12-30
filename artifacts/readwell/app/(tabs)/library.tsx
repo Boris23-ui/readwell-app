@@ -106,9 +106,9 @@ export default function LibraryScreen() {
         : t('library.booksAndReadings');
   const librarySubtitle =
     effectiveRole === 'parent'
-      ? 'Curate readings and share books with your young readers.'
+      ? t('library.parentSub')
       : effectiveRole === 'kid'
-        ? `${culturalTheme.heroTitle} · Pick a quest book to earn stars!`
+        ? t('library.kidSub', { hero: culturalTheme.heroTitle })
         : culturalTheme.artTradition;
 
   return (
@@ -122,10 +122,10 @@ export default function LibraryScreen() {
         <EditorialRoleBar
           sectionLabel={
             effectiveRole === 'parent'
-              ? 'FAMILY SHELF'
+              ? t('library.familyShelf')
               : effectiveRole === 'kid'
-                ? 'QUEST SHELF'
-                : 'MY LIBRARY'
+                ? t('library.questShelf')
+                : t('library.myLibrary')
           }
           themePickerTestID="library-theme-picker-btn"
         />

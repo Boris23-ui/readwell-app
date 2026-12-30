@@ -36,7 +36,11 @@ import type { KidProfile, SharedBookAssignment } from '@/types';
 const QUICK_TOKEN_AMOUNTS = [1, 2, 5, 10];
 const REWARD_STAR_OPTIONS = [10, 25, 50];
 const REWARD_BONUS_TOKEN_OPTIONS = [0, 2, 5];
-const REWARD_PRESETS = ['Great reading!', 'Movie night pick', 'Extra bedtime story'];
+const REWARD_PRESET_KEYS = [
+  'family.presetGreatReading',
+  'family.presetMovieNight',
+  'family.presetExtraStory',
+] as const;
 
 function getInitials(name: string): string {
   return (
@@ -400,7 +404,7 @@ export function ParentHomeDashboard() {
                 {culturalTheme.parentGreeting} · {greeting}
               </Text>
               <Text style={{ color: colors.foreground, fontSize: 28, fontFamily: 'Newsreader_700Bold', lineHeight: 34, letterSpacing: -0.3 }} numberOfLines={1}>
-                {parentName}’s Family Salon
+                {t('family.salonTitle', { name: parentName })}
               </Text>
               <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: 'Inter_400Regular' }} numberOfLines={1}>
                 {culturalTheme.title} · {culturalTheme.artTradition}
@@ -430,7 +434,7 @@ export function ParentHomeDashboard() {
                 <Image source={APP_ART.tokenVault} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               </View>
               <Text style={[styles.tokenVaultText, { color: colors.foreground }]}>
-                {vaultBalance} Tokens
+                {t('family.tokensCount', { count: vaultBalance })}
               </Text>
               <View style={[styles.tokenPlusCircle, { backgroundColor: colors.honey }]}>
                 <Feather name="plus" size={12} color="#1F1C18" />
@@ -474,10 +478,10 @@ export function ParentHomeDashboard() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.9, color: colors.terracotta }}>
-                  AI FAMILY DIGEST
+                  {t('family.aiDigestEyebrow')}
                 </Text>
                 <Text style={{ fontSize: 16, fontFamily: 'Newsreader_600SemiBold', color: colors.foreground }}>
-                  {aiDigest ? aiDigest.headline : 'Dinner-table reading prompts'}
+                  {aiDigest ? aiDigest.headline : t('family.digestHeadline')}
                 </Text>
               </View>
               <TouchableOpacity
@@ -503,7 +507,7 @@ export function ParentHomeDashboard() {
             <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', lineHeight: 19, color: colors.mutedForeground }}>
               {aiDigest
                 ? aiDigest.summary
-                : 'Generate an AI summary of your kids’ reading activity plus 2 fun questions you can send straight to Family Chat.'}
+                : t('family.digestEmptySub')}
             </Text>
 
             {aiDigest && aiDigest.discussionQuestions.length > 0 && (
@@ -531,7 +535,7 @@ export function ParentHomeDashboard() {
                       style={{ backgroundColor: `${colors.sage}28`, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}
                     >
                       <Text style={{ fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.sageDeep }}>
-                        Ask in Chat
+                        {t('family.askInChat')}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -544,7 +548,7 @@ export function ParentHomeDashboard() {
         <Animated.View entering={FadeInDown.delay(60).duration(300)} style={styles.section}>
           <View style={styles.sectionHeaderRow}>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-              Live Reading Pulse
+              {t('family.liveReadingPulse')}
             </Text>
             <View
               style={[
@@ -579,7 +583,7 @@ export function ParentHomeDashboard() {
                   },
                 ]}
               >
-                {readingCount} reading now · {onlineCount} online
+                {t('family.readingAndOnline', { reading: readingCount, online: onlineCount })}
               </Text>
             </View>
           </View>
@@ -595,10 +599,10 @@ export function ParentHomeDashboard() {
                 <Feather name="users" size={22} color={colors.sageDeep} />
               </View>
               <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                Add your first reader
+                {t('family.addFirstReader')}
               </Text>
               <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-                Create a profile below to share books, send tokens, and cheer them on as they read.
+                {t('family.addFirstReaderSub')}
               </Text>
             </View>
           ) : (
@@ -678,7 +682,7 @@ export function ParentHomeDashboard() {
                       <View style={[styles.miniStatPill, { backgroundColor: `${colors.honey}26` }]}>
                         <Feather name="disc" size={11} color={colors.honeyDeep} />
                         <Text style={[styles.miniStatText, { color: colors.honeyDeep }]}>
-                          {kid.tokenBalance} tokens
+                          {t('family.tokensLower', { count: kid.tokenBalance })}
                         </Text>
                       </View>
                       <View
@@ -686,13 +690,15 @@ export function ParentHomeDashboard() {
                       >
                         <Feather name="star" size={11} color={colors.terracotta} />
                         <Text style={[styles.miniStatText, { color: colors.terracotta }]}>
-                          {kid.rewardStars} stars
+                          {t('family.starsLower', { count: kid.rewardStars })}
                         </Text>
                       </View>
                       <View style={[styles.miniStatPill, { backgroundColor: `${colors.sage}22` }]}>
                         <Feather name="book" size={11} color={colors.sageDeep} />
                         <Text style={[styles.miniStatText, { color: colors.sageDeep }]}>
-                          {sharedCount} {sharedCount === 1 ? 'book' : 'books'}
+                          {sharedCount === 1
+                            ? t('family.bookSingular', { count: sharedCount })
+                            : t('family.booksPlural', { count: sharedCount })}
                         </Text>
                       </View>
                     </View>
@@ -712,7 +718,7 @@ export function ParentHomeDashboard() {
                       >
                         <Feather name="message-circle" size={13} color={colors.foreground} />
                         <Text style={[styles.kidActionText, { color: colors.foreground }]}>
-                          Message
+                          {t('family.actionMessage')}
                         </Text>
                         {unread > 0 && (
                           <View style={styles.actionBadge}>
@@ -728,7 +734,7 @@ export function ParentHomeDashboard() {
                       >
                         <Feather name="share" size={13} color={colors.foreground} />
                         <Text style={[styles.kidActionText, { color: colors.foreground }]}>
-                          Share
+                          {t('common.share')}
                         </Text>
                       </TouchableOpacity>
 
@@ -739,7 +745,7 @@ export function ParentHomeDashboard() {
                       >
                         <Feather name="disc" size={13} color={colors.honeyDeep} />
                         <Text style={[styles.kidActionText, { color: colors.foreground }]}>
-                          Tokens
+                          {t('family.actionTokens')}
                         </Text>
                       </TouchableOpacity>
 
@@ -750,7 +756,7 @@ export function ParentHomeDashboard() {
                       >
                         <Image source={APP_ART.rewardStar} style={{ width: 15, height: 15, borderRadius: 4 }} resizeMode="cover" />
                         <Text style={[styles.kidActionText, { color: colors.honeyDeep }]}>
-                          Reward
+                          {t('home.rewardBtn')}
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -765,10 +771,10 @@ export function ParentHomeDashboard() {
         <Animated.View entering={FadeInDown.delay(120).duration(300)} style={styles.section}>
           <View style={styles.sectionHeaderRow}>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-              Reading & Quiz Feed
+              {t('family.readingQuizFeed')}
             </Text>
             <Text style={[styles.feedCount, { color: colors.mutedForeground }]}>
-              {sortedFeed.length} shared
+              {t('family.sharedCount', { count: sortedFeed.length })}
             </Text>
           </View>
 
@@ -780,7 +786,7 @@ export function ParentHomeDashboard() {
               ]}
             >
               <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-                Books you share with your kids will appear here with live progress and AI quiz scores.
+                {t('family.emptyFeedSub')}
               </Text>
             </View>
           ) : (
@@ -812,10 +818,10 @@ export function ParentHomeDashboard() {
                           style={[styles.feedBookTitle, { color: colors.foreground }]}
                           numberOfLines={1}
                         >
-                          {item.bookSnapshot?.title || 'Shared Book'}
+                          {item.bookSnapshot?.title || t('family.sharedBook')}
                         </Text>
                         <Text style={[styles.feedMeta, { color: colors.mutedForeground }]}>
-                          {kid?.name || 'Kid'} · {progressPct}% read
+                          {kid?.name || t('onboarding.readerWord')} · {t('family.pctRead', { pct: progressPct })}
                         </Text>
                       </View>
 
@@ -830,7 +836,7 @@ export function ParentHomeDashboard() {
                           ]}
                         >
                           <Text style={[styles.quizScoreText, { color: colors.sageDeep }]}>
-                            {Math.round(item.lastQuizScore)}% Quiz
+                            {t('family.quizPct', { score: Math.round(item.lastQuizScore) })}
                           </Text>
                         </View>
                       )}
@@ -856,8 +862,8 @@ export function ParentHomeDashboard() {
                         numberOfLines={1}
                       >
                         {item.rewardGoal
-                          ? `Goal: ${item.rewardGoal} (${item.rewardStars} stars)`
-                          : `Reward: ${item.rewardStars} stars`}
+                          ? t('family.goalWithStars', { goal: item.rewardGoal, stars: item.rewardStars })
+                          : t('family.rewardStarsOnly', { stars: item.rewardStars })}
                       </Text>
 
                       {item.rewardClaimed ? (
@@ -868,7 +874,7 @@ export function ParentHomeDashboard() {
                           ]}
                         >
                           <Feather name="check" size={12} color="#15803D" />
-                          <Text style={styles.rewardedBadgeText}>Rewarded</Text>
+                          <Text style={styles.rewardedBadgeText}>{t('family.rewarded')}</Text>
                         </View>
                       ) : isReadyToReward && kid ? (
                         <TouchableOpacity
@@ -877,7 +883,7 @@ export function ParentHomeDashboard() {
                           activeOpacity={0.85}
                         >
                           <Feather name="award" size={12} color="#1F1C18" />
-                          <Text style={styles.rewardNowText}>Reward Now</Text>
+                          <Text style={styles.rewardNowText}>{t('family.rewardNow')}</Text>
                         </TouchableOpacity>
                       ) : null}
                     </View>
@@ -902,10 +908,10 @@ export function ParentHomeDashboard() {
             <View style={styles.inviteStripHeader}>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={[styles.inviteTitle, { color: colors.foreground }]}>
-                  Add a Child & Share Invite
+                  {t('family.addChildShareInvite')}
                 </Text>
                 <Text style={[styles.inviteSub, { color: colors.mutedForeground }]}>
-                  Family code:{' '}
+                  {t('family.familyCode')}{' '}
                   <Text style={[styles.inviteCode, { color: colors.foreground }]}>
                     {family?.inviteCode || 'READY'}
                   </Text>
@@ -930,7 +936,7 @@ export function ParentHomeDashboard() {
                     { color: copiedKidId === 'family' ? '#16A34A' : colors.foreground },
                   ]}
                 >
-                  {copiedKidId === 'family' ? 'Copied' : 'Share Invite'}
+                  {copiedKidId === 'family' ? t('common.copied') : t('family.shareInvite')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -940,7 +946,7 @@ export function ParentHomeDashboard() {
                 testID="parent-add-kid-input"
                 value={newKidName}
                 onChangeText={setNewKidName}
-                placeholder="Child's name (e.g., Maya)"
+                placeholder={t('family.childExamplePlaceholder')}
                 placeholderTextColor={colors.mutedForeground}
                 onSubmitEditing={handleAddKid}
                 style={[
@@ -973,7 +979,7 @@ export function ParentHomeDashboard() {
                       { color: newKidName.trim() ? '#FFFDF8' : colors.mutedForeground },
                     ]}
                   >
-                    + Add
+                    + {t('common.add')}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -1004,7 +1010,7 @@ export function ParentHomeDashboard() {
                           { color: isCopied ? '#16A34A' : colors.foreground },
                         ]}
                       >
-                        {isCopied ? `${kid.name} copied` : `Invite ${kid.name}`}
+                        {isCopied ? t('family.kidCopied', { name: kid.name }) : t('family.inviteKid', { name: kid.name })}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -1031,10 +1037,10 @@ export function ParentHomeDashboard() {
             onPress={(e) => e.stopPropagation()}
           >
             <Text style={[styles.smallModalTitle, { color: colors.foreground }]}>
-              Give Tokens to {tokenTargetKid?.name}
+              {t('family.giveTokensTo', { name: tokenTargetKid?.name || '' })}
             </Text>
             <Text style={[styles.smallModalSub, { color: colors.mutedForeground }]}>
-              Vault balance: {vaultBalance} tokens
+              {t('family.vaultBalanceTokens', { count: vaultBalance })}
             </Text>
 
             <View style={styles.quickPickRow}>
@@ -1077,7 +1083,7 @@ export function ParentHomeDashboard() {
                 onPress={() => setTokenTargetKid(null)}
                 style={[styles.modalCancelBtn, { backgroundColor: colors.muted }]}
               >
-                <Text style={[styles.modalCancelText, { color: colors.foreground }]}>Cancel</Text>
+                <Text style={[styles.modalCancelText, { color: colors.foreground }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={handleConfirmGiveTokens}
@@ -1087,7 +1093,7 @@ export function ParentHomeDashboard() {
                 {isGivingTokens ? (
                   <ActivityIndicator size="small" color="#1F1C18" />
                 ) : (
-                  <Text style={styles.modalPrimaryText}>Send {selectedGiveAmount}</Text>
+                  <Text style={styles.modalPrimaryText}>{t('family.sendAmount', { amount: selectedGiveAmount })}</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1111,13 +1117,15 @@ export function ParentHomeDashboard() {
             onPress={(e) => e.stopPropagation()}
           >
             <Text style={[styles.smallModalTitle, { color: colors.foreground }]}>
-              Reward {rewardTarget?.kid.name}
+              {t('family.rewardKidTitle', { name: rewardTarget?.kid.name || '' })}
             </Text>
 
             <View style={styles.presetWrap}>
-              {REWARD_PRESETS.map((preset) => (
+              {REWARD_PRESET_KEYS.map((presetKey) => {
+                const preset = t(presetKey);
+                return (
                 <TouchableOpacity
-                  key={preset}
+                  key={presetKey}
                   onPress={() => setRewardTitle(preset)}
                   style={[
                     styles.presetChip,
@@ -1137,13 +1145,14 @@ export function ParentHomeDashboard() {
                     {preset}
                   </Text>
                 </TouchableOpacity>
-              ))}
+                );
+              })}
             </View>
 
             <TextInput
               value={rewardTitle}
               onChangeText={setRewardTitle}
-              placeholder="Reward note"
+              placeholder={t('family.rewardNotePlaceholder')}
               placeholderTextColor={colors.mutedForeground}
               style={[
                 styles.modalInput,
@@ -1156,7 +1165,7 @@ export function ParentHomeDashboard() {
             />
 
             <Text style={[styles.modalFieldLabel, { color: colors.mutedForeground }]}>
-              STARS
+              {t('family.starsUpper')}
             </Text>
             <View style={styles.quickPickRow}>
               {REWARD_STAR_OPTIONS.map((stars) => {
@@ -1187,7 +1196,7 @@ export function ParentHomeDashboard() {
             </View>
 
             <Text style={[styles.modalFieldLabel, { color: colors.mutedForeground }]}>
-              BONUS TOKENS (OPTIONAL)
+              {t('family.bonusTokensUpper')}
             </Text>
             <View style={styles.quickPickRow}>
               {REWARD_BONUS_TOKEN_OPTIONS.map((tok) => {
@@ -1213,7 +1222,7 @@ export function ParentHomeDashboard() {
                         { color: active ? colors.sageDeep : colors.foreground },
                       ]}
                     >
-                      {tok === 0 ? 'None' : `+${tok}`}
+                      {tok === 0 ? t('common.none') : `+${tok}`}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -1229,7 +1238,7 @@ export function ParentHomeDashboard() {
                 onPress={() => setRewardTarget(null)}
                 style={[styles.modalCancelBtn, { backgroundColor: colors.muted }]}
               >
-                <Text style={[styles.modalCancelText, { color: colors.foreground }]}>Cancel</Text>
+                <Text style={[styles.modalCancelText, { color: colors.foreground }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={handleConfirmReward}
@@ -1239,7 +1248,7 @@ export function ParentHomeDashboard() {
                 {isSendingReward ? (
                   <ActivityIndicator size="small" color="#1F1C18" />
                 ) : (
-                  <Text style={styles.modalPrimaryText}>Send Reward</Text>
+                  <Text style={styles.modalPrimaryText}>{t('family.sendReward')}</Text>
                 )}
               </TouchableOpacity>
             </View>

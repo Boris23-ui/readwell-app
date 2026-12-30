@@ -14,6 +14,7 @@ import {
   CalloutKind,
   formatSegmentForBookReader,
 } from '@/utils/content';
+import { useLanguage } from '@/context/LanguageContext';
 import type { Highlight } from '@/types';
 
 export type PaperTheme = 'paper' | 'sepia' | 'night';
@@ -173,6 +174,7 @@ export function BookPageView({
   onAskCoachBlock,
 }: BookPageViewProps) {
   const palette = PAPER_PALETTES[paperTheme] ?? PAPER_PALETTES.paper;
+  const { t } = useLanguage();
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [defineWordsBlockId, setDefineWordsBlockId] = useState<string | null>(null);
 
@@ -255,7 +257,7 @@ export function BookPageView({
             >
               <Feather name="edit-3" size={12} color={highlighted ? '#B98F2F' : palette.ink} />
               <Text style={[styles.blockActionText, { color: highlighted ? '#B98F2F' : palette.ink }]}>
-                {highlighted ? 'Highlighted' : 'Highlight'}
+                {highlighted ? t('reader.highlighted') : t('reader.highlight')}
               </Text>
             </TouchableOpacity>
           )}
@@ -276,7 +278,7 @@ export function BookPageView({
             >
               <Feather name="book-open" size={12} color={showingWords ? coverColor : palette.ink} />
               <Text style={[styles.blockActionText, { color: showingWords ? coverColor : palette.ink }]}>
-                Define Word
+                {t('reader.defineWord')}
               </Text>
             </TouchableOpacity>
           )}
@@ -292,7 +294,7 @@ export function BookPageView({
             >
               <Feather name="layers" size={12} color={palette.ink} />
               <Text style={[styles.blockActionText, { color: palette.ink }]}>
-                Flashcard
+                {t('toc.flashcard')}
               </Text>
             </TouchableOpacity>
           )}
@@ -308,7 +310,7 @@ export function BookPageView({
             >
               <Feather name="message-circle" size={12} color={coverColor} />
               <Text style={[styles.blockActionText, { color: coverColor }]}>
-                Ask Coach
+                {t('word.askCoach')}
               </Text>
             </TouchableOpacity>
           )}
@@ -389,7 +391,7 @@ export function BookPageView({
               <View style={styles.simplifiedBannerLeft}>
                 <Feather name="zap" size={15} color={coverColor} />
                 <Text style={[styles.simplifiedBannerTitle, { color: coverColor }]}>
-                  AI Simplified Book Edition
+                  {t('reader.simplifiedEdition')}
                 </Text>
               </View>
               {onExitSimplified && (
@@ -398,7 +400,7 @@ export function BookPageView({
                   style={[styles.simplifiedRestoreBtn, { borderColor: coverColor }]}
                 >
                   <Text style={[styles.simplifiedRestoreText, { color: coverColor }]}>
-                    Original Text
+                    {t('reader.originalText')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -417,7 +419,7 @@ export function BookPageView({
               >
                 <Feather name="eye" size={12} color={coverColor} />
                 <Text style={[styles.focusActiveText, { color: coverColor }]}>
-                  Paragraph Selected  •  Tap to clear
+                  {t('reader.paragraphSelected')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -716,7 +718,7 @@ export function BookPageView({
                   {activeTtsBlockId === block.id && (
                     <View style={styles.paraMarginRow}>
                       <Text style={[styles.focusedTag, { color: coverColor }]}>
-                        Reading Aloud
+                        {t('reader.readingAloud')}
                       </Text>
                     </View>
                   )}

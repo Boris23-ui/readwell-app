@@ -14,20 +14,21 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { formatUpgradeReason, getProPlan } from '@/context/entitlementHelpers';
-import type { BillingCycle } from '@/types';
+import { getProPlan } from '@/context/entitlementHelpers';
+import type { BillingCycle, UpgradePromptContext } from '@/types';
 
-const PRO_BENEFITS = [
-  'Unlimited active books & up to 150-page PDFs with OCR',
-  'Unlimited AI comprehension quizzes & Socratic Coach chats',
-  'SM-2 Spaced Repetition Flashcard Deck + auto-cards',
-  'Audio Listen Mode (Text-to-Speech) while reading',
-  'Weekly Streak Freeze & Markdown/CSV notes export',
-];
+const PRO_BENEFIT_KEYS = [
+  'billing.proBenefit1',
+  'billing.proBenefit2',
+  'billing.proBenefit3',
+  'billing.proBenefit4',
+  'billing.proBenefit5',
+] as const;
 
 export function UpgradeModal() {
   const colors = useColors();
-  const { t } = useLanguage();
+  const { isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const insets = useSafeAreaInsets();
   const { upgradePrompt, closeUpgradeModal, plansCatalog } = useEntitlements();
   const [cycle, setCycle] = useState<BillingCycle>('annual');
@@ -39,7 +40,35 @@ export function UpgradeModal() {
   const annualPrice = proPlan.annualPrice ?? 47.88;
   const annualMonthly = proPlan.annualMonthlyEquivalent ?? 3.99;
   const savingsPercent = proPlan.savingsPercent ?? 20;
-  const reasonText = formatUpgradeReason(upgradePrompt);
+
+  const getLocalizedReason = (prompt: Partial<UpgradePromptContext>): string => {
+    if (prompt.message && prompt.message.trim()) return prompt.message.trim();
+    switch (prompt.feature) {
+      case 'ttsListen':
+        return t('billing.reasonTts');
+      case 'sm2Flashcards':
+        return t('billing.reasonFlashcards');
+      case 'notesExport':
+        return t('billing.reasonExport');
+      case 'streakFreeze':
+        return t('billing.reasonFreeze');
+      case 'dailyQuizzes':
+        return t('billing.reasonQuizzes', { limit: prompt.limit ?? 5 });
+      case 'dailyCoachMessages':
+        return t('billing.reasonCoach', { limit: prompt.limit ?? 5 });
+      case 'dailySimplifications':
+        return t('billing.reasonSimplify', { limit: prompt.limit ?? 2 });
+      case 'dailyExtracts':
+        return t('billing.reasonExtracts', { limit: prompt.limit ?? 3 });
+      case 'maxBooks':
+        return t('billing.reasonMaxBooks', { limit: prompt.limit ?? 3 });
+      case 'maxPdfPages':
+        return t('billing.reasonMaxPdf', { limit: prompt.limit ?? 25 });
+      default:
+        return t('billing.reasonDefault');
+    }
+  };
+  const reasonText = getLocalizedReason(upgradePrompt);
 
   const handleUpgrade = () => {
     closeUpgradeModal();
@@ -98,10 +127,10 @@ export function UpgradeModal() {
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.title, { color: colors.foreground }]}>
+          <Text style={[styles.title, { color: colors.foreground }, dirStyle]}>
             {t('billing.upgradeTitle')}
           </Text>
-          <Text style={[styles.reasonText, { color: colors.mutedForeground }]}>
+          <Text style={[styles.reasonText, { color: colors.mutedForeground }, dirStyle]}>
             {reasonText}
           </Text>
 
@@ -173,13 +202,13 @@ export function UpgradeModal() {
           </View>
 
           <View style={styles.benefitsList}>
-            {PRO_BENEFITS.map((item) => (
-              <View key={item} style={styles.benefitRow}>
+            {PRO_BENEFIT_KEYS.map((key) => (
+              <View key={key} style={styles.benefitRow}>
                 <View style={[styles.checkCircle, { backgroundColor: `${colors.sage}26` }]}>
                   <Feather name="check" size={12} color={colors.sageDeep} />
                 </View>
-                <Text style={[styles.benefitText, { color: colors.foreground }]}>
-                  {item}
+                <Text style={[styles.benefitText, { color: colors.foreground }, dirStyle]}>
+                  {t(key)}
                 </Text>
               </View>
             ))}
@@ -192,7 +221,7 @@ export function UpgradeModal() {
             activeOpacity={0.85}
           >
             <Text style={styles.ctaText}>
-              Upgrade to Lire Pro
+              {t('profile.upgradeToPro')}
             </Text>
             <Feather name="arrow-right" size={16} color="#1F1C18" />
           </TouchableOpacity>
@@ -207,13 +236,13 @@ export function UpgradeModal() {
             activeOpacity={0.8}
           >
             <Text style={[styles.laterText, { color: colors.sageDeep }]}>
-              Try Local On-Device AI First (Free)
+              {t('billing.tryLocalOnDevice')}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity onPress={closeUpgradeModal} style={styles.laterBtn}>
             <Text style={[styles.laterText, { color: colors.mutedForeground }]}>
-              Continue on Free plan
+              {t('billing.continueFreePlan')}
             </Text>
           </TouchableOpacity>
           </ScrollView>

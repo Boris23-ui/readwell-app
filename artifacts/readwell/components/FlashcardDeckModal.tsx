@@ -173,7 +173,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
             >
               <Feather name="plus" size={14} color={showAddForm ? colors.primary : colors.mutedForeground} />
               <Text style={[styles.tabBtnText, { color: showAddForm ? colors.primary : colors.mutedForeground }]}>
-                New Card
+                {t('fc.newCard')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -185,7 +185,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                 <Text style={[styles.formLabel, { color: colors.foreground }]}>{t('fc.front')}</Text>
                 <TextInput
                   style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
-                  placeholder="e.g. Socratic Method"
+                  placeholder={t('fc.frontPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={newFront}
                   onChangeText={setNewFront}
@@ -194,7 +194,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                 <Text style={[styles.formLabel, { color: colors.foreground, marginTop: 14 }]}>{t('fc.back')}</Text>
                 <TextInput
                   style={[styles.input, styles.multilineInput, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
-                  placeholder="e.g. Form of cooperative argumentative dialogue between individuals..."
+                  placeholder={t('fc.backPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={newBack}
                   onChangeText={setNewBack}
@@ -202,20 +202,20 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                   numberOfLines={4}
                 />
 
-                <Text style={[styles.formLabel, { color: colors.foreground, marginTop: 14 }]}>Card Type</Text>
+                <Text style={[styles.formLabel, { color: colors.foreground, marginTop: 14 }]}>{t('fc.cardType')}</Text>
                 <View style={styles.typeRow}>
-                  {(['concept', 'vocabulary', 'theme', 'quote'] as const).map(t => (
+                  {(['concept', 'vocabulary', 'theme', 'quote'] as const).map(cardType => (
                     <TouchableOpacity
-                      key={t}
-                      onPress={() => setNewType(t)}
+                      key={cardType}
+                      onPress={() => setNewType(cardType)}
                       style={[
                         styles.typeChip,
                         { borderColor: colors.border },
-                        newType === t && { backgroundColor: colors.primary, borderColor: colors.primary },
+                        newType === cardType && { backgroundColor: colors.primary, borderColor: colors.primary },
                       ]}
                     >
-                      <Text style={[styles.typeChipText, { color: newType === t ? '#FFF' : colors.foreground }]}>
-                        {t}
+                      <Text style={[styles.typeChipText, { color: newType === cardType ? '#FFF' : colors.foreground }]}>
+                        {cardType}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -239,7 +239,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                 </Animated.View>
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t('fc.caughtUp')}</Text>
                 <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-                  No flashcards due right now. The Coach automatically creates concept cards as you explore books.
+                  {t('fc.emptySub')}
                 </Text>
                 <TouchableOpacity
                   onPress={() => setShowAddForm(true)}

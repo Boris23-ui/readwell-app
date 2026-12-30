@@ -131,9 +131,10 @@ export function LanguagePickerModal({
                   fontSize: 11.5,
                   fontFamily: 'Inter_600SemiBold',
                   color: autoMatchTheme ? colors.primary : colors.mutedForeground,
+                  writingDirection: isRTL ? 'rtl' : 'ltr',
                 }}
               >
-                Auto-match Cultural World theme
+                {t('lang.autoMatchTheme')}
               </Text>
             </TouchableOpacity>
           </View>

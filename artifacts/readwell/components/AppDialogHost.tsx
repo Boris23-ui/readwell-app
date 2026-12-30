@@ -9,6 +9,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   registerDialogHost,
   registerToastHost,
@@ -19,6 +20,8 @@ import {
 export function AppDialogHost() {
   const colors = useColors();
   const { tabBar } = useResponsive();
+  const { isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const [dialog, setDialog] = useState<AlertDialogRequest | null>(null);
   const [toast, setToast] = useState<ToastRequest | null>(null);
 
@@ -102,11 +105,11 @@ export function AppDialogHost() {
               },
             ]}
           >
-            <Text style={[styles.title, { color: colors.foreground }]}>
+            <Text style={[styles.title, { color: colors.foreground }, dirStyle]}>
               {dialog?.title}
             </Text>
             {dialog?.message ? (
-              <Text style={[styles.message, { color: colors.mutedForeground }]}>
+              <Text style={[styles.message, { color: colors.mutedForeground }, dirStyle]}>
                 {dialog.message}
               </Text>
             ) : null}
@@ -124,7 +127,7 @@ export function AppDialogHost() {
                   activeOpacity={0.8}
                 >
                   <Text style={[styles.cancelText, { color: colors.foreground }]}>
-                    {dialog.cancelText || 'Cancel'}
+                    {dialog.cancelText || t('common.cancel')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -142,7 +145,7 @@ export function AppDialogHost() {
                 activeOpacity={0.85}
               >
                 <Text style={styles.confirmText}>
-                  {dialog?.confirmText || 'OK'}
+                  {dialog?.confirmText || t('common.ok')}
                 </Text>
               </TouchableOpacity>
             </View>

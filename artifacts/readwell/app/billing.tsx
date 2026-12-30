@@ -40,27 +40,27 @@ import {
 import { confirmAction, showToast } from '@/utils/alert';
 import type { BillingCycle } from '@/types';
 
-const FREE_HIGHLIGHTS = [
-  'Up to 3 active books in library',
-  'Up to 25 PDF pages per book',
-  '5 AI comprehension quizzes / day',
-  '5 Socratic Coach messages / day',
-  '2 AI passage simplifications & 3 URL/OCR imports / day',
-  'Distraction-free Paper, Sepia & Night reader + TOC & Bookmarks',
-];
+const FREE_HIGHLIGHT_KEYS = [
+  'billing.freeHighlight1',
+  'billing.freeHighlight2',
+  'billing.freeHighlight3',
+  'billing.freeHighlight4',
+  'billing.freeHighlight5',
+  'billing.freeHighlight6',
+] as const;
 
-const PRO_HIGHLIGHTS = [
-  'Unlimited active books & up to 150 PDF pages/book with OCR',
-  'Unlimited AI comprehension quizzes & Socratic Coach chats',
-  'Unlimited AI simplifications, OCR scans & URL article imports',
-  'SM-2 Spaced Repetition Flashcards + auto-cards from highlights',
-  'Audio Listen Mode (Text-to-Speech) across chapters',
-  '1 Streak Freeze / week + Markdown & CSV notes export',
-];
+const PRO_HIGHLIGHT_KEYS = [
+  'billing.proBenefit1',
+  'billing.proBenefit2',
+  'billing.proBenefit3',
+  'billing.proBenefit4',
+  'billing.proBenefit5',
+] as const;
 
 export default function BillingScreen() {
   const colors = useColors();
-  const { t } = useLanguage();
+  const { languageMeta, isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
   const { isDark, culturalTheme } = useThemeMode();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
@@ -525,10 +525,10 @@ export default function BillingScreen() {
         <EditorialRoleBar
           sectionLabel={
             effectiveRole === 'parent'
-              ? 'TOKEN VAULT & PRO'
+              ? t('billing.sectionParent')
               : effectiveRole === 'kid'
-                ? 'QUEST PASS'
-                : 'ATELIER MEMBERSHIP'
+                ? t('billing.sectionKid')
+                : t('billing.sectionIndividual')
           }
           themePickerTestID="billing-theme-picker-btn"
         />
@@ -537,11 +537,11 @@ export default function BillingScreen() {
           <View style={[styles.noticeCard, { backgroundColor: colors.card, borderColor: colors.primary }]}>
             <ActivityIndicator color={colors.primary} size="small" />
             <View style={{ flex: 1 }}>
-              <Text style={[styles.noticeTitle, { color: colors.foreground }]}>
-                Verifying your PayPal payment…
+              <Text style={[styles.noticeTitle, { color: colors.foreground }, dirStyle]}>
+                {t('billing.verifyingPaypal')}
               </Text>
-              <Text style={[styles.noticeBody, { color: colors.mutedForeground }]}>
-                Confirming subscription status securely with PayPal.
+              <Text style={[styles.noticeBody, { color: colors.mutedForeground }, dirStyle]}>
+                {t('billing.confirmingPaypal')}
               </Text>
             </View>
           </View>
@@ -610,20 +610,20 @@ export default function BillingScreen() {
             <View style={styles.planTopRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Feather name="disc" size={17} color={colors.honeyDeep} />
-                <Text style={[styles.familyTokensTitle, { color: colors.foreground }]}>
-                  Family Book Tokens
+                <Text style={[styles.familyTokensTitle, { color: colors.foreground }, dirStyle]}>
+                  {t('billing.familyBookTokens')}
                 </Text>
               </View>
               <View
                 style={[styles.tierPill, { backgroundColor: `${colors.honey}33` }]}
               >
                 <Text style={[styles.tierPillText, { color: colors.honeyDeep }]}>
-                  {family?.tokenBalance ?? 0} IN VAULT
+                  {t('billing.inVaultUpper', { count: family?.tokenBalance ?? 0 })}
                 </Text>
               </View>
             </View>
-            <Text style={[styles.noticeBody, { color: colors.mutedForeground }]}>
-              Buy reading tokens and share them with your kids to unlock books & AI quizzes.
+            <Text style={[styles.noticeBody, { color: colors.mutedForeground }, dirStyle]}>
+              {t('tokens.subtitle')}
             </Text>
             <View style={styles.tokenPacksList}>
               {(tokenPacks || []).map((pack) => {
@@ -721,36 +721,36 @@ export default function BillingScreen() {
               <Text style={[styles.statusMeta, { color: colors.mutedForeground }]}>
                 {isPro
                   ? entitlement.cancelAtPeriodEnd
-                    ? 'Cancels at period end'
-                    : `Active (${entitlement.billingCycle || 'pro'})`
-                  : 'Default Free Plan'}
+                    ? t('billing.cancelsPeriodEnd')
+                    : `${t('profile.activeUpper')} (${entitlement.billingCycle || 'pro'})`
+                  : t('billing.defaultFreePlan')}
               </Text>
             )}
           </View>
 
           {isPro && entitlement.currentPeriodEnd && (
             <Text style={[styles.periodText, { color: colors.mutedForeground }]}>
-              {entitlement.cancelAtPeriodEnd ? 'Access ends' : 'Renews'} on{' '}
-              {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}
+              {entitlement.cancelAtPeriodEnd ? t('billing.cancelsPeriodEnd') : t('profile.activeUpper')}{' · '}
+              {new Date(entitlement.currentPeriodEnd).toLocaleDateString(languageMeta.locale)}
             </Text>
           )}
 
           <View style={styles.usageGrid}>
             <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <Text style={[styles.usageValue, { color: colors.foreground }]}>
-                {quizQuota.unlimited ? 'Unlimited' : `${quizQuota.used}/${quizQuota.limit}`}
+                {quizQuota.unlimited ? t('billing.unlimited') : `${quizQuota.used}/${quizQuota.limit}`}
               </Text>
               <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>{t('billing.quizzesToday')}</Text>
             </View>
             <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <Text style={[styles.usageValue, { color: colors.foreground }]}>
-                {coachQuota.unlimited ? 'Unlimited' : `${coachQuota.used}/${coachQuota.limit}`}
+                {coachQuota.unlimited ? t('billing.unlimited') : `${coachQuota.used}/${coachQuota.limit}`}
               </Text>
               <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>{t('billing.coachChats')}</Text>
             </View>
             <View style={[styles.usageCell, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <Text style={[styles.usageValue, { color: colors.foreground }]}>
-                {extractQuota.unlimited ? 'Unlimited' : `${extractQuota.used}/${extractQuota.limit}`}
+                {extractQuota.unlimited ? t('billing.unlimited') : `${extractQuota.used}/${extractQuota.limit}`}
               </Text>
               <Text style={[styles.usageLabel, { color: colors.mutedForeground }]}>URL / OCR</Text>
             </View>
@@ -769,11 +769,11 @@ export default function BillingScreen() {
               <Feather name="cpu" size={18} color={colors.sageDeep} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[styles.localAiBannerTitle, { color: colors.foreground }]}>
-                Newer PC, iPhone, or Android? Try Local AI Free
+              <Text style={[styles.localAiBannerTitle, { color: colors.foreground }, dirStyle]}>
+                {t('billing.localAiBannerTitle')}
               </Text>
-              <Text style={[styles.localAiBannerSub, { color: colors.mutedForeground }]}>
-                Run quizzes, simplify & Socratic Coach locally on your device before paying for cloud Pro.
+              <Text style={[styles.localAiBannerSub, { color: colors.mutedForeground }, dirStyle]}>
+                {t('billing.localAiBannerSub')}
               </Text>
             </View>
             <TouchableOpacity
@@ -782,7 +782,7 @@ export default function BillingScreen() {
               style={[styles.localAiBannerBtn, { backgroundColor: colors.sageDeep }]}
               activeOpacity={0.85}
             >
-              <Text style={styles.localAiBannerBtnText}>Set Up Local AI</Text>
+              <Text style={styles.localAiBannerBtnText}>{t('billing.setUpLocalAi')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -882,7 +882,7 @@ export default function BillingScreen() {
               <Text style={[styles.planName, { color: colors.foreground }]}>Lire Pro</Text>
               <View style={[styles.recommendedPill, { backgroundColor: `${colors.honey}33` }]}>
                 <Text style={[styles.recommendedText, { color: colors.honeyDeep }]}>
-                  MOST POPULAR
+                  {t('billing.mostPopular')}
                 </Text>
               </View>
             </View>
@@ -891,15 +891,15 @@ export default function BillingScreen() {
                 ${cycle === 'annual' ? annualMonthly.toFixed(2) : monthlyPrice.toFixed(2)}
               </Text>
               <Text style={[styles.priceUnit, { color: colors.mutedForeground }]}>
-                / month{cycle === 'annual' ? ` (billed $${annualPrice.toFixed(2)}/yr)` : ''}
+                {t('billing.perMonth')}{cycle === 'annual' ? ` ($${annualPrice.toFixed(2)})` : ''}
               </Text>
             </View>
 
             <View style={styles.featureList}>
-              {PRO_HIGHLIGHTS.map((item) => (
-                <View key={item} style={styles.featureRow}>
+              {PRO_HIGHLIGHT_KEYS.map((key) => (
+                <View key={key} style={styles.featureRow}>
                   <Feather name="check" size={14} color={colors.sageDeep} />
-                  <Text style={[styles.featureText, { color: colors.foreground }]}>{item}</Text>
+                  <Text style={[styles.featureText, { color: colors.foreground }, dirStyle]}>{t(key)}</Text>
                 </View>
               ))}
             </View>
@@ -918,7 +918,9 @@ export default function BillingScreen() {
                   <>
                     <Feather name="lock" size={16} color="#1F1C18" />
                     <Text style={styles.paypalBtnText}>
-                      Continue with PayPal ({cycle === 'annual' ? `$${annualPrice.toFixed(2)}/yr` : `$${monthlyPrice.toFixed(2)}/mo`})
+                      {t('billing.continueWithPaypal', {
+                        price: cycle === 'annual' ? `$${annualPrice.toFixed(2)}/yr` : `$${monthlyPrice.toFixed(2)}/mo`,
+                      })}
                     </Text>
                   </>
                 )}
@@ -935,20 +937,20 @@ export default function BillingScreen() {
                   <ActivityIndicator size="small" color={colors.destructive} />
                 ) : (
                   <Text style={[styles.cancelSubBtnText, { color: colors.destructive }]}>
-                    Cancel Subscription
+                    {t('billing.cancelSubscription')}
                   </Text>
                 )}
               </TouchableOpacity>
             ) : (
               <View style={[styles.cancelledBadge, { backgroundColor: colors.muted }]}>
                 <Text style={[styles.cancelledBadgeText, { color: colors.mutedForeground }]}>
-                  Cancellation scheduled for period end
+                  {t('billing.cancellationScheduled')}
                 </Text>
               </View>
             )}
 
             <Text style={[styles.paypalFootnote, { color: colors.mutedForeground }]}>
-              PayPal configured on server: {plansCatalog.paypalConfigured ? 'Yes' : 'Not yet configured'} · Environment: {plansCatalog.environment}
+              PayPal · {plansCatalog.environment}
             </Text>
           </View>
 
@@ -966,13 +968,13 @@ export default function BillingScreen() {
             <Text style={[styles.planName, { color: colors.foreground }]}>Lire Free</Text>
             <View style={styles.priceLine}>
               <Text style={[styles.priceBig, { color: colors.foreground }]}>$0</Text>
-              <Text style={[styles.priceUnit, { color: colors.mutedForeground }]}>/ forever</Text>
+              <Text style={[styles.priceUnit, { color: colors.mutedForeground }]}>{t('billing.perForever')}</Text>
             </View>
             <View style={styles.featureList}>
-              {FREE_HIGHLIGHTS.map((item) => (
-                <View key={item} style={styles.featureRow}>
+              {FREE_HIGHLIGHT_KEYS.map((key) => (
+                <View key={key} style={styles.featureRow}>
                   <Feather name="check" size={14} color={colors.mutedForeground} />
-                  <Text style={[styles.featureText, { color: colors.mutedForeground }]}>{item}</Text>
+                  <Text style={[styles.featureText, { color: colors.mutedForeground }, dirStyle]}>{t(key)}</Text>
                 </View>
               ))}
             </View>

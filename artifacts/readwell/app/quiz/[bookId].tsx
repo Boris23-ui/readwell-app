@@ -48,34 +48,37 @@ const RETRYABLE_QUIZ_ERROR_CODES = new Set([
   'NETWORK_ERROR',
 ]);
 
-function getQuizErrorMessage(code?: string): string {
+function getQuizErrorMessage(
+  code: string | undefined,
+  t: ReturnType<typeof useLanguage>['t'],
+): string {
   switch (code) {
     case 'UPGRADE_REQUIRED':
-      return "You've reached today's Free comprehension quiz limit. Upgrade to Lire Pro for unlimited quizzes.";
+      return t('quiz.errUpgrade');
     case 'NETWORK_ERROR':
-      return "Can't reach the quiz service. Check your internet connection and try again.";
+      return t('quiz.errNetwork');
     case 'TEXT_TOO_LONG':
-      return 'This reading section is too long for a quiz. Try a shorter section.';
+      return t('quiz.errTooLong');
     case 'QUIZ_RATE_LIMITED':
     case 'GEMINI_RATE_LIMITED':
-      return 'Quiz generation is busy right now. Please wait a moment and try again.';
+      return t('quiz.errRateLimited');
     case 'GEMINI_TIMEOUT':
-      return 'Quiz generation took too long. Check your connection and try again.';
+      return t('quiz.errTimeout');
     case 'GEMINI_AUTH_ERROR':
     case 'GEMINI_NOT_CONFIGURED':
-      return 'The quiz service needs to be configured. Please try again later.';
+      return t('quiz.errNotConfigured');
     case 'GEMINI_MODEL_UNAVAILABLE':
-      return 'The quiz model is temporarily unavailable. Please try again later.';
+      return t('quiz.errModelUnavailable');
     case 'GEMINI_INVALID_RESPONSE':
-      return 'The AI returned an unusable quiz. Please try again.';
+      return t('quiz.errInvalidResponse');
     case 'GEMINI_UNAVAILABLE':
-      return 'The quiz service is temporarily unavailable. Please try again.';
+      return t('quiz.errUnavailable');
     case 'QUIZ_GENERATION_FAILED':
-      return "We couldn't build a good check for this section.";
+      return t('quiz.errGenerationFailed');
     case 'LOCAL_AI_UNAVAILABLE':
-      return 'Local AI is offline on this device. Turn on Cloud Fallback in Profile → On-Device & Local AI, or start your local model.';
+      return t('quiz.errLocalUnavailable');
     default:
-      return 'Could not generate quiz. Please try again.';
+      return t('quiz.errDefault');
   }
 }
 
@@ -198,7 +201,7 @@ export default function QuizScreen() {
         if (error?.code === 'TEXT_TOO_SHORT') {
           setLoadError('Text quality too low to generate a useful quiz for this section. The scanned text may be too garbled or short.');
         } else {
-          setLoadError(getQuizErrorMessage(error?.code));
+          setLoadError(getQuizErrorMessage(error?.code, t));
         }
         setLoadErrorCode(error?.code);
         setLoading(false);
@@ -469,7 +472,7 @@ export default function QuizScreen() {
           color={isQualityError ? colors.mutedForeground : colors.destructive}
         />
         <Text style={[styles.errorTxt, { color: colors.foreground }]}>
-          {loadError || 'Failed to load quiz'}
+          {loadError || t('quiz.failedToLoad')}
         </Text>
         {loadErrorCode === 'LOCAL_AI_UNAVAILABLE' && (
           <TouchableOpacity
@@ -477,7 +480,7 @@ export default function QuizScreen() {
             onPress={() => router.push('/(tabs)/profile?openLocalAi=1' as any)}
             style={[styles.retryBtn, { backgroundColor: colors.sageDeep }]}
           >
-            <Text style={styles.retryBtnText}>Configure Local AI</Text>
+            <Text style={styles.retryBtnText}>{t('quiz.configureLocalAi')}</Text>
           </TouchableOpacity>
         )}
         {loadErrorCode === 'UPGRADE_REQUIRED' && (
@@ -488,7 +491,7 @@ export default function QuizScreen() {
               style={[styles.retryBtn, { backgroundColor: colors.honey }]}
             >
               <Text style={[styles.retryBtnText, { color: '#1F1C18' }]}>
-                Upgrade to Lire Pro
+                {t('profile.upgradeToPro')}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -497,7 +500,7 @@ export default function QuizScreen() {
               style={[styles.retryBtn, { backgroundColor: `${colors.sageDeep}22`, borderWidth: 1, borderColor: colors.sageDeep }]}
             >
               <Text style={[styles.retryBtnText, { color: colors.sageDeep }]}>
-                Try Local AI First (Free)
+                {t('quiz.tryLocalAiFree')}
               </Text>
             </TouchableOpacity>
           </>
@@ -572,7 +575,7 @@ export default function QuizScreen() {
             >
               <Feather name="cpu" size={10} color={colors.sageDeep} />
               <Text style={[styles.localAiPillText, { color: colors.sageDeep }]}>
-                Local AI · 0 credits
+                {t('quiz.localAiZeroCredits')}
               </Text>
             </View>
           )}

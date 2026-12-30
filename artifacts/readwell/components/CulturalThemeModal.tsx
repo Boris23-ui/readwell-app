@@ -31,10 +31,14 @@ export interface CulturalThemeModalProps {
   onClose: () => void;
 }
 
-const MODE_OPTIONS: Array<{ id: ThemePreference; label: string; icon: 'sun' | 'moon' | 'monitor' }> = [
-  { id: 'light', label: 'Light', icon: 'sun' },
-  { id: 'dark', label: 'Dark', icon: 'moon' },
-  { id: 'system', label: 'System', icon: 'monitor' },
+const MODE_OPTIONS: Array<{
+  id: ThemePreference;
+  labelKey: 'profile.modeLight' | 'profile.modeDark' | 'profile.modeSystem';
+  icon: 'sun' | 'moon' | 'monitor';
+}> = [
+  { id: 'light', labelKey: 'profile.modeLight', icon: 'sun' },
+  { id: 'dark', labelKey: 'profile.modeDark', icon: 'moon' },
+  { id: 'system', labelKey: 'profile.modeSystem', icon: 'monitor' },
 ];
 
 export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps) {
@@ -47,8 +51,9 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
     setCulturalTheme,
     isDark,
   } = useThemeMode();
-  const { language, setLanguage } = useLanguage();
+  const { language, isRTL, setLanguage, t } = useLanguage();
   const { updateProfile } = useApp();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
 
   const isWide = width >= 540;
   const matchingLangCode = resolveLanguageForCulturalTheme(culturalThemeId);
@@ -82,20 +87,20 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[styles.eyebrow, { color: colors.primary }]}>
-                10 LANGUAGE WORLDS
+              <Text style={[styles.eyebrow, { color: colors.primary }, dirStyle]}>
+                {t('theme.modalEyebrow')}
               </Text>
-              <Text style={[styles.title, { color: colors.foreground }]}>
-                Cultural Themes & Heroes
+              <Text style={[styles.title, { color: colors.foreground }, dirStyle]}>
+                {t('theme.modalTitle')}
               </Text>
-              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                Choose your world’s colors, storybook hero, greeting, and literary motto.
+              <Text style={[styles.subtitle, { color: colors.mutedForeground }, dirStyle]}>
+                {t('theme.modalSubtitle')}
               </Text>
             </View>
             <TouchableOpacity
               testID="theme-modal-close"
               onPress={onClose}
-              accessibilityLabel="Close theme picker"
+              accessibilityLabel={t('common.close')}
               style={[styles.closeBtn, { backgroundColor: colors.muted, borderColor: colors.border }]}
               activeOpacity={0.8}
             >
@@ -139,7 +144,7 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
                         { color: active ? colors.foreground : colors.mutedForeground },
                       ]}
                     >
-                      {opt.label}
+                      {t(opt.labelKey)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -270,7 +275,10 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
                   }}
                   numberOfLines={1}
                 >
-                  Also switch app language to {matchingLangMeta.nativeLabel} ({matchingLangMeta.englishName})
+                  {t('theme.switchAppLanguage', {
+                    native: matchingLangMeta.nativeLabel,
+                    english: matchingLangMeta.englishName,
+                  })}
                 </Text>
               </TouchableOpacity>
             ) : (
@@ -292,7 +300,7 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
                     fontFamily: 'Inter_500Medium',
                   }}
                 >
-                  {matchingLangMeta.nativeLabel} app language active
+                  {t('theme.appLanguageActive', { native: matchingLangMeta.nativeLabel })}
                 </Text>
               </View>
             )}
@@ -303,7 +311,7 @@ export function CulturalThemeModal({ visible, onClose }: CulturalThemeModalProps
               style={[styles.doneBtn, { backgroundColor: colors.primary }]}
             >
               <Text style={styles.doneBtnText}>
-                Apply {CULTURAL_THEMES[culturalThemeId].title}
+                {t('theme.applyWorld', { title: CULTURAL_THEMES[culturalThemeId].title })}
               </Text>
             </TouchableOpacity>
           </View>

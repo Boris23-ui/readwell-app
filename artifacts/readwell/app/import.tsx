@@ -92,6 +92,7 @@ function WebDropZone({
   extractingLabel?: string;
   colors: ReturnType<typeof useColors>;
 }) {
+  const { t } = useLanguage();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const handleDrop = useCallback(
@@ -172,7 +173,7 @@ function WebDropZone({
           </span>
           {/* @ts-ignore */}
           <span style={{ fontSize: 13, color: colors.mutedForeground }}>
-            This only takes a second
+            {t('import.takesASecond')}
           </span>
         </>
       ) : isDragging ? (
@@ -193,7 +194,7 @@ function WebDropZone({
           </div>
           {/* @ts-ignore */}
           <span style={{ fontSize: 17, fontWeight: '700', color: colors.primary }}>
-            Drop it here!
+            {t('import.dropItHere')}
           </span>
         </>
       ) : (
@@ -220,13 +221,13 @@ function WebDropZone({
           <span
             style={{ fontSize: 16, fontWeight: '600', color: colors.foreground, textAlign: 'center' }}
           >
-            Drop a file here
+            {t('import.dropFileHere')}
           </span>
           {/* @ts-ignore */}
           <span
             style={{ fontSize: 13, color: colors.mutedForeground, textAlign: 'center', lineHeight: '1.5' }}
           >
-            or click to browse
+            {t('import.clickToBrowse')}
           </span>
           {/* @ts-ignore */}
           <div
@@ -293,6 +294,7 @@ function MobileMediaButtons({
   extractingLabel?: string;
   colors: ReturnType<typeof useColors>;
 }) {
+  const { t } = useLanguage();
   const handlePick = async () => {
     if (!DocumentPicker) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -329,8 +331,8 @@ function MobileMediaButtons({
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         await showAlert(
-          'Permission Required',
-          'Photo library permission is required to import a page image.',
+          t('import.permissionRequired'),
+          t('import.photoPermissionMsg'),
         );
         return;
       }
@@ -355,7 +357,7 @@ function MobileMediaButtons({
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        await showAlert('Permission Required', 'Camera permission is required to take a picture of a book.');
+        await showAlert(t('import.permissionRequired'), t('import.cameraPermissionMsg'));
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
@@ -405,10 +407,10 @@ function MobileMediaButtons({
             </View>
             <View style={styles.mobilePickerLabel}>
               <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
-                Choose a file
+                {t('import.chooseFile')}
               </Text>
               <Text style={[styles.mobilePickerSub, { color: colors.mutedForeground }]}>
-                PDF, TXT, Markdown, HTML, or Image
+                {t('import.supportedFormats')}
               </Text>
             </View>
             <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
@@ -444,10 +446,10 @@ function MobileMediaButtons({
             </View>
             <View style={styles.mobilePickerLabel}>
               <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
-                Choose from Photos
+                {t('import.chooseFromPhotos')}
               </Text>
               <Text style={[styles.mobilePickerSub, { color: colors.mutedForeground }]}>
-                Import a saved page photo or screenshot
+                {t('import.chooseFromPhotosSub')}
               </Text>
             </View>
             <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
@@ -483,10 +485,10 @@ function MobileMediaButtons({
             </View>
             <View style={styles.mobilePickerLabel}>
               <Text style={[styles.mobilePickerText, { color: colors.foreground }]}>
-                Take a picture
+                {t('import.takePicture')}
               </Text>
               <Text style={[styles.mobilePickerSub, { color: colors.mutedForeground }]}>
-                Scan a book or notebook page
+                {t('import.scanPageSub')}
               </Text>
             </View>
             <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
@@ -1374,7 +1376,7 @@ export default function ImportScreen() {
                   ]}
                 >
                   <Text style={[styles.quotaUpgradeText, { color: '#FFF' }]}>
-                    Start Reading
+                    {t('home.startReading')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -1499,14 +1501,14 @@ export default function ImportScreen() {
                 isDragging={isDragging}
                 setIsDragging={setIsDragging}
                 isExtracting={extracting}
-                extractingLabel={statusMsg || 'Extracting text…'}
+                extractingLabel={statusMsg || t('import.extractingText')}
                 colors={colors}
               />
             ) : (
               <MobileMediaButtons
                 onFilePicked={handleMobileFile}
                 isExtracting={extracting}
-                extractingLabel={statusMsg || 'Extracting text…'}
+                extractingLabel={statusMsg || t('import.extractingText')}
                 colors={colors}
               />
             )}
@@ -1520,7 +1522,7 @@ export default function ImportScreen() {
                     {statusMsg}
                   </Text>
                   <TouchableOpacity onPress={cancelImport} testID="cancel-import">
-                    <Text style={[styles.cancelImportText, { color: colors.primary }]}>Cancel</Text>
+                    <Text style={[styles.cancelImportText, { color: colors.primary }]}>{t('common.cancel')}</Text>
                   </TouchableOpacity>
                 </View>
                 {uploadProgress !== null && (
@@ -1566,8 +1568,8 @@ export default function ImportScreen() {
                     ]}
                   >
                     <Feather name="info" size={14} color={colors.honeyDeep} />
-                    <Text style={[styles.previewText, { color: colors.foreground, flex: 1 }]}>
-                      Original image saved! Text recognition was skipped, so you can read the original image now and optionally add notes below.
+                    <Text style={[styles.previewText, { color: colors.foreground, flex: 1 }, dirStyle]}>
+                      {t('import.imageSavedNoOcr')}
                     </Text>
                   </View>
                 )}
@@ -1621,7 +1623,7 @@ export default function ImportScreen() {
             <TextInput
               testID="import-title-input"
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
-              placeholder="e.g. The Great Gatsby — Chapter 1"
+              placeholder={t('import.titlePlaceholder')}
               placeholderTextColor={colors.mutedForeground}
               value={title}
               onChangeText={setTitle}
@@ -1635,7 +1637,7 @@ export default function ImportScreen() {
             <TextInput
               testID="import-author-input"
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
-              placeholder="e.g. F. Scott Fitzgerald"
+              placeholder={t('import.authorPlaceholder')}
               placeholderTextColor={colors.mutedForeground}
               value={author}
               onChangeText={setAuthor}
@@ -1661,10 +1663,10 @@ export default function ImportScreen() {
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={[styles.pdfSummaryTitle, { color: colors.foreground }]}>
-                      Full text extracted & ready
+                      {t('import.fullTextReady')}
                     </Text>
                     <Text style={[styles.pdfSummaryMeta, { color: colors.mutedForeground }]}>
-                      ~{contentWordCount.toLocaleString()} words · {estimatedSegmentCount.toLocaleString()} reading sections
+                      {t('import.wordsApprox', { count: contentWordCount.toLocaleString() })} · {t('home.sectionsCount', { count: estimatedSegmentCount })}
                     </Text>
                   </View>
                 </View>
@@ -1675,7 +1677,7 @@ export default function ImportScreen() {
                     styles.contentInput,
                     { backgroundColor: colors.card, borderColor: sourceFile ? `${colors.primary}50` : colors.border, color: colors.foreground },
                   ]}
-                  placeholder="Paste your text here, or import a file above…"
+                  placeholder={t('import.contentPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={content}
                   onChangeText={v => {
@@ -1698,10 +1700,10 @@ export default function ImportScreen() {
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={[styles.pdfSummaryTitle, { color: colors.foreground }]}>
-                    PDF ready to read
+                    {t('import.pdfReady')}
                   </Text>
                   <Text style={[styles.pdfSummaryMeta, { color: colors.mutedForeground }]}>
-                    {pdfData.pageCount} {pdfData.pageCount === 1 ? 'page' : 'pages'} · {Math.ceil(pdfData.pageCount / 3)} {Math.ceil(pdfData.pageCount / 3) === 1 ? 'section' : 'sections'} · ~{contentWordCount.toLocaleString()} words
+                    {pdfData.pageCount} · {t('home.sectionsCount', { count: Math.ceil(pdfData.pageCount / 3) })} · {t('import.wordsApprox', { count: contentWordCount.toLocaleString() })}
                   </Text>
                 </View>
               </View>
@@ -1715,7 +1717,7 @@ export default function ImportScreen() {
                   <Feather name="alert-triangle" size={17} color={colors.accent} />
                   <View style={styles.pdfQualityWarningContent}>
                     <Text style={[styles.pdfQualityWarningTitle, { color: colors.foreground }]}>
-                      Quiz generation may be limited
+                      {t('import.quizMayBeLimited')}
                     </Text>
                     <Text style={[styles.pdfQualityWarningText, { color: colors.foreground }]}>
                       {pdfQualityWarning.lowConfidencePageCount} of {pdfQualityWarning.pageCount} {pdfQualityWarning.pageCount === 1 ? 'page' : 'pages'} may be too blurry to read reliably. You can still add this book, but quizzes may be limited for those sections.

@@ -13,6 +13,7 @@ import { Feather } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import Reanimated, { FadeInUp, Layout } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { getBaseUrl, resolveStorageUrl } from '@/utils/api';
 import type { PdfPage } from '@/types';
 
@@ -171,6 +172,7 @@ function WebPdfCanvasPage({
   zoom: number;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
@@ -385,14 +387,14 @@ function WebPdfCanvasPage({
           >
             <Feather name="alert-triangle" size={12} color={colors.honeyDeep} />
             <Text style={[styles.lowConfidenceBadgeText, { color: colors.honeyDeep }]}>
-              Blurry scan — quiz questions may be limited
+              {t('reader.blurryScan')}
             </Text>
           </View>
         )}
       </View>
 
       <Text style={[styles.pageFolio, { color: colors.mutedForeground }]}>
-        Page {page.pageNumber} of {totalPages}
+        {t('home.pageOf', { current: page.pageNumber, total: totalPages })}
       </Text>
     </View>
   );
@@ -424,6 +426,7 @@ export function PdfOriginalPageViewer({
   onSwitchToStudyView,
 }: PdfOriginalPageViewerProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const [zoomIdx, setZoomIdx] = useState(1); // 1.0 (100% Fit Width)
   const [pdfState, setPdfState] = useState<{
     loading: boolean;
@@ -560,10 +563,10 @@ export function PdfOriginalPageViewer({
           >
             <ActivityIndicator size="large" color={colors.primary} />
             <Text style={[styles.loadingTitle, { color: colors.foreground }]}>
-              Rendering original PDF pages…
+              {t('reader.renderingPdf')}
             </Text>
             <Text style={[styles.loadingSub, { color: colors.mutedForeground }]}>
-              Preserving original layout, fonts, diagrams, and formatting
+              {t('reader.preservingLayout')}
             </Text>
           </View>
         ) : (
@@ -635,7 +638,7 @@ export function PdfOriginalPageViewer({
                   <View style={styles.pageErrorOverlay} pointerEvents="none">
                     <Feather name="image" size={20} color={colors.destructive} />
                     <Text style={[styles.pageErrorText, { color: colors.destructive }]}>
-                      Could not load page
+                      {t('reader.couldNotLoadPage')}
                     </Text>
                   </View>
                 )}
@@ -647,17 +650,17 @@ export function PdfOriginalPageViewer({
                     ]}
                     pointerEvents="none"
                     accessibilityRole="alert"
-                    accessibilityLabel="Blurry scan: quiz questions may be limited"
+                    accessibilityLabel={t('reader.blurryScan')}
                   >
                     <Feather name="alert-triangle" size={12} color={colors.honeyDeep} />
                     <Text style={[styles.lowConfidenceBadgeText, { color: colors.honeyDeep }]}>
-                      Blurry scan — quiz questions may be limited
+                      {t('reader.blurryScan')}
                     </Text>
                   </View>
                 )}
               </TouchableOpacity>
               <Text style={[styles.pageFolio, { color: colors.mutedForeground }]}>
-                Page {page.pageNumber} of {totalPages}
+                {t('home.pageOf', { current: page.pageNumber, total: totalPages })}
               </Text>
             </Reanimated.View>
           );
@@ -709,7 +712,7 @@ export function PdfOriginalPageViewer({
             style={[styles.fallbackBtn, { backgroundColor: colors.primary }]}
           >
             <Feather name="external-link" size={15} color="#FFF" />
-            <Text style={styles.fallbackBtnText}>Open Original PDF</Text>
+            <Text style={styles.fallbackBtnText}>{t('reader.openOriginalPdf')}</Text>
           </TouchableOpacity>
         )}
         {onSwitchToStudyView && (
@@ -737,7 +740,7 @@ export function PdfOriginalPageViewer({
                 canOpenNativePdf ? { color: colors.foreground } : null,
               ]}
             >
-              Open Study View
+              {t('reader.openStudyView')}
             </Text>
           </TouchableOpacity>
         )}

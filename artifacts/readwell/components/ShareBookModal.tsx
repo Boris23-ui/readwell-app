@@ -17,6 +17,7 @@ import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useApp } from '@/context/CloudAppContext';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { LivePresenceDot } from './LiveReadingBadge';
 import { TokenPurchaseModal } from './TokenPurchaseModal';
 import { createStarterBook, getRecommendedStarterBooks } from '@/utils/content';
@@ -43,6 +44,8 @@ export function ShareBookModal({
   const colors = useColors();
   const { books, addBook } = useApp();
   const { family, kids, shareBookWithKids } = useFamily();
+  const { isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
 
   const starterBooks = useMemo(() => {
     const picks = getRecommendedStarterBooks([], 3);
@@ -136,15 +139,15 @@ export function ShareBookModal({
     setError(null);
 
     if (!selectedEntry) {
-      setError('Please pick a book to share.');
+      setError(t('share.errPickBook'));
       return;
     }
     if (selectedKidIds.length === 0) {
-      setError('Please select at least one child.');
+      setError(t('share.errSelectKid'));
       return;
     }
     if (insufficientTokens) {
-      setError(`You need ${totalTokenCost} tokens, but have ${walletBalance}.`);
+      setError(t('share.errNeedTokens', { need: totalTokenCost, have: walletBalance }));
       return;
     }
 
@@ -200,16 +203,16 @@ export function ShareBookModal({
             {/* Header */}
             <View style={styles.header}>
               <View style={{ flex: 1, gap: 3 }}>
-                <Text style={[styles.eyebrow, { color: colors.terracotta }]}>
-                  SHARE READING
+                <Text style={[styles.eyebrow, { color: colors.terracotta }, dirStyle]}>
+                  {t('share.eyebrow')}
                 </Text>
-                <Text style={[styles.title, { color: colors.foreground }]}>
-                  Share a Book
+                <Text style={[styles.title, { color: colors.foreground }, dirStyle]}>
+                  {t('share.title')}
                 </Text>
               </View>
               <TouchableOpacity
                 onPress={onClose}
-                accessibilityLabel="Close share book modal"
+                accessibilityLabel={t('common.close')}
                 style={[styles.closeBtn, { backgroundColor: colors.muted }]}
               >
                 <Feather name="x" size={18} color={colors.foreground} />
@@ -221,13 +224,13 @@ export function ShareBookModal({
                 <View style={[styles.confirmedCircle, { backgroundColor: 'rgba(34, 197, 94, 0.14)' }]}>
                   <Feather name="check" size={28} color="#16A34A" />
                 </View>
-                <Text style={[styles.confirmedTitle, { color: colors.foreground }]}>
-                  Shared with {selectedKidIds.length}{' '}
-                  {selectedKidIds.length === 1 ? 'reader' : 'readers'}!
+                <Text style={[styles.confirmedTitle, { color: colors.foreground }, dirStyle]}>
+                  {selectedKidIds.length === 1
+                    ? t('share.sharedWithOne')
+                    : t('share.sharedWithMany', { count: selectedKidIds.length })}
                 </Text>
                 <Text style={[styles.confirmedSub, { color: colors.mutedForeground }]}>
-                  {selectedEntry?.book.title} is now ready on their shelf
-                  {tokensPerKid > 0 ? ` with ${tokensPerKid} tokens each` : ''}.
+                  {selectedEntry?.book.title}
                 </Text>
               </View>
             ) : (
@@ -241,11 +244,11 @@ export function ShareBookModal({
                   <View style={styles.fieldGroup}>
                     <View style={styles.labelRow}>
                       <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>
-                        1. CHOOSE A BOOK
+                        {t('share.stepChooseBook')}
                       </Text>
                       <TouchableOpacity onPress={handleImportNew} activeOpacity={0.75}>
                         <Text style={[styles.linkText, { color: colors.terracotta }]}>
-                          + Import PDF / Book
+                          {t('share.importPdfBook')}
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -291,7 +294,7 @@ export function ShareBookModal({
                                 style={[styles.bookChipMeta, { color: colors.mutedForeground }]}
                                 numberOfLines={1}
                               >
-                                {isStarter ? 'Starter pick' : book.author || 'Library'}
+                                {isStarter ? t('share.starterPick') : book.author || t('tabs.library')}
                               </Text>
                             </View>
                             {active && (
@@ -308,7 +311,7 @@ export function ShareBookModal({
                   {/* Section 2: Kid Selection */}
                   <View style={styles.fieldGroup}>
                     <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>
-                      2. SELECT KIDS
+                      {t('share.stepSelectKids')}
                     </Text>
 
                     {kids.length === 0 ? (
@@ -318,8 +321,8 @@ export function ShareBookModal({
                           { backgroundColor: colors.cardFelt, borderColor: colors.border },
                         ]}
                       >
-                        <Text style={[styles.emptyKidsText, { color: colors.mutedForeground }]}>
-                          Add a child profile on your Family Dashboard first to share books.
+                        <Text style={[styles.emptyKidsText, { color: colors.mutedForeground }, dirStyle]}>
+                          {t('share.addChildFirst')}
                         </Text>
                       </View>
                     ) : (
@@ -372,7 +375,7 @@ export function ShareBookModal({
                                   {kid.name}
                                 </Text>
                                 <Text style={[styles.kidMeta, { color: colors.mutedForeground }]}>
-                                  {kid.tokenBalance} tokens
+                                  {t('family.tokensLower', { count: kid.tokenBalance })}
                                 </Text>
                               </View>
 
@@ -390,7 +393,7 @@ export function ShareBookModal({
                   <View style={styles.fieldGroup}>
                     <View style={styles.labelRow}>
                       <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>
-                        3. TOKENS PER KID
+                        {t('share.stepTokensPerKid')}
                       </Text>
                       <Text
                         style={[
@@ -398,7 +401,7 @@ export function ShareBookModal({
                           { color: insufficientTokens ? colors.destructive : colors.mutedForeground },
                         ]}
                       >
-                        Cost: {totalTokenCost} · Vault: {walletBalance}
+                        {t('share.costVault', { cost: totalTokenCost, vault: walletBalance })}
                       </Text>
                     </View>
 
@@ -446,10 +449,10 @@ export function ShareBookModal({
                         activeOpacity={0.85}
                       >
                         <Text style={[styles.buyHintText, { color: colors.foreground }]}>
-                          Not enough tokens for this share.
+                          {t('share.notEnoughTokens')}
                         </Text>
                         <Text style={[styles.linkText, { color: colors.honeyDeep }]}>
-                          + Buy Tokens
+                          {t('share.buyTokensLink')}
                         </Text>
                       </TouchableOpacity>
                     )}
@@ -458,12 +461,12 @@ export function ShareBookModal({
                   {/* Section 4: Reward Goal & Stars */}
                   <View style={styles.fieldGroup}>
                     <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>
-                      4. REWARD GOAL (OPTIONAL)
+                      {t('share.stepRewardGoal')}
                     </Text>
                     <TextInput
                       value={rewardGoal}
                       onChangeText={setRewardGoal}
-                      placeholder="e.g., 30 min extra screen time"
+                      placeholder={t('share.rewardGoalPlaceholder')}
                       placeholderTextColor={colors.mutedForeground}
                       style={[
                         styles.input,
@@ -477,7 +480,7 @@ export function ShareBookModal({
 
                     <View style={styles.starsRow}>
                       <Text style={[styles.starsLabel, { color: colors.mutedForeground }]}>
-                        Reward Stars:
+                        {t('share.rewardStarsLabel')}
                       </Text>
                       {STAR_OPTIONS.map((stars) => {
                         const active = rewardStars === stars;
@@ -538,12 +541,11 @@ export function ShareBookModal({
                     <>
                       <Feather name="send" size={16} color="#1F1C18" />
                       <Text style={styles.submitBtnText}>
-                        Share Book
-                        {selectedKidIds.length > 0
-                          ? ` with ${selectedKidIds.length} ${
-                              selectedKidIds.length === 1 ? 'Kid' : 'Kids'
-                            }`
-                          : ''}
+                        {selectedKidIds.length === 0
+                          ? t('home.shareBook')
+                          : selectedKidIds.length === 1
+                          ? t('share.shareWithOneKid')
+                          : t('share.shareWithKids', { count: selectedKidIds.length })}
                       </Text>
                     </>
                   )}

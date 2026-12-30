@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 const EMERALD = '#22C55E';
 const EMERALD_BG = 'rgba(34, 197, 94, 0.12)';
@@ -81,6 +82,7 @@ export function LivePresenceDot({
   borderColor = '#FFFFFF',
 }: LivePresenceDotProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const activeReading = isOnline && isReading;
   const pulse = usePulseAnim(activeReading);
 
@@ -97,7 +99,7 @@ export function LivePresenceDot({
     const iconSize = Math.max(9, Math.round(size * 0.6));
     return (
       <View
-        accessibilityLabel="Reading now"
+        accessibilityLabel={t('presence.readingNow')}
         style={[styles.dotWrap, { width: size, height: size }]}
       >
         <Animated.View
@@ -136,7 +138,7 @@ export function LivePresenceDot({
     const dotSize = Math.max(10, Math.round(size * 0.72));
     return (
       <View
-        accessibilityLabel="Online"
+        accessibilityLabel={t('presence.online')}
         style={[
           styles.onlineCircle,
           {
@@ -154,7 +156,7 @@ export function LivePresenceDot({
   const offSize = Math.max(9, Math.round(size * 0.62));
   return (
     <View
-      accessibilityLabel="Offline"
+      accessibilityLabel={t('presence.offline')}
       style={[
         styles.offlineCircle,
         {
@@ -178,7 +180,23 @@ export function LiveReadingBadge({
   compact = false,
 }: LiveReadingBadgeProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const activeReading = isOnline && isReading;
+
+  const formatLocalizedLastSeen = (iso?: string | null): string => {
+    if (!iso) return t('presence.offline');
+    const parsed = new Date(iso).getTime();
+    if (Number.isNaN(parsed)) return t('presence.offline');
+    const diffSec = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
+    if (diffSec < 60) return t('presence.justNow');
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return t('presence.minsAgo', { n: diffMin });
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return t('presence.hoursAgo', { n: diffHr });
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 7) return t('presence.daysAgo', { n: diffDay });
+    return t('presence.offline');
+  };
   const pulse = usePulseAnim(activeReading);
 
   const haloScale = pulse.interpolate({
@@ -241,7 +259,7 @@ export function LiveReadingBadge({
           ]}
           numberOfLines={1}
         >
-          Reading now
+          {t('presence.readingNow')}
           {!compact && cleanTitle ? ` · ${cleanTitle}${pageSuffix}` : ''}
         </Text>
       </View>
@@ -269,7 +287,7 @@ export function LiveReadingBadge({
           ]}
           numberOfLines={1}
         >
-          Online
+          {t('presence.online')}
         </Text>
       </View>
     );
@@ -295,7 +313,7 @@ export function LiveReadingBadge({
         ]}
         numberOfLines={1}
       >
-        {formatRelativeLastSeen(lastSeenAt)}
+        {formatLocalizedLastSeen(lastSeenAt)}
       </Text>
     </View>
   );

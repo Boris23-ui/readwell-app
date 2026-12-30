@@ -250,10 +250,10 @@ export default function SessionSummaryScreen() {
           <EditorialRoleBar
             sectionLabel={
               effectiveRole === 'parent'
-                ? 'READING FOLIO'
+                ? t('summary.readingFolio')
                 : effectiveRole === 'kid'
-                  ? 'QUEST COMPLETE'
-                  : 'SESSION FOLIO'
+                  ? t('summary.questComplete')
+                  : t('summary.sessionFolio')
             }
             themePickerTestID="summary-theme-picker-btn"
           />
@@ -319,7 +319,7 @@ export default function SessionSummaryScreen() {
                 resizeMode="cover"
               />
               <Text style={{ fontSize: 11.5, fontFamily: 'Inter_700Bold', color: colors.honeyDeep }}>
-                Quiz score shared with Family Salon!
+                {t('summary.sharedWithSalon')}
               </Text>
             </View>
           )}

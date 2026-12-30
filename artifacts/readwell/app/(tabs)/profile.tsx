@@ -106,10 +106,10 @@ export default function ProfileScreen() {
         : APP_ART.individualFocus;
   const roleLevelTitle =
     effectiveRole === 'parent'
-      ? 'FAMILY GUARDIAN'
+      ? t('profile.roleGuardian')
       : effectiveRole === 'kid'
-        ? 'YOUNG EXPLORER'
-        : 'ATELIER READER';
+        ? t('profile.roleExplorer')
+        : t('profile.roleAtelier');
   const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [showLevelPicker, setShowLevelPicker] = useState(false);
   const [showIdentityEditor, setShowIdentityEditor] = useState(false);
@@ -334,10 +334,10 @@ export default function ProfileScreen() {
         <EditorialRoleBar
           sectionLabel={
             effectiveRole === 'parent'
-              ? 'GUARDIAN FOLIO'
+              ? t('profile.guardianFolio')
               : effectiveRole === 'kid'
-                ? 'EXPLORER BADGE'
-                : 'READER FOLIO'
+                ? t('profile.explorerBadge')
+                : t('profile.readerFolio')
           }
           onOpenThemeModal={() => setShowThemeModal(true)}
           themePickerTestID="profile-header-theme-btn"
@@ -604,7 +604,7 @@ export default function ProfileScreen() {
                         {kid.name}
                       </Text>
                       <Text style={[styles.familyKidMeta, { color: colors.mutedForeground }]}>
-                        {kid.tokenBalance} tokens · {kid.rewardStars} stars
+                        {t('profile.tokensAndStars', { tokens: kid.tokenBalance, stars: kid.rewardStars })}
                       </Text>
                     </View>
                     <TouchableOpacity
@@ -654,7 +654,7 @@ export default function ProfileScreen() {
                   testID="profile-add-kid-input"
                   value={newKidName}
                   onChangeText={setNewKidName}
-                  placeholder="Child's name"
+                  placeholder={t('profile.childNamePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   onSubmitEditing={handleProfileAddKid}
                   style={[
@@ -667,7 +667,7 @@ export default function ProfileScreen() {
                   disabled={isAddingKid || !newKidName.trim()}
                   style={[styles.nameSaveBtn, { backgroundColor: colors.terracotta }]}
                 >
-                  <Text style={styles.nameSaveBtnText}>{isAddingKid ? '...' : 'Add'}</Text>
+                  <Text style={styles.nameSaveBtnText}>{isAddingKid ? '...' : t('common.add')}</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -707,12 +707,15 @@ export default function ProfileScreen() {
 
         {effectiveRole === 'kid' && (
           <View style={{ gap: 10 }}>
-            <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
-              Connected to{' '}
-              <Text style={{ fontFamily: 'Inter_700Bold', color: colors.foreground }}>
-                {family?.parentName || profile?.parentName || 'your family'}
-              </Text>
-              {activeKidProfile ? ` as ${activeKidProfile.name}` : ''}.
+            <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }, dirStyle]}>
+              {activeKidProfile
+                ? t('profile.connectedToAs', {
+                    family: family?.parentName || profile?.parentName || t('tabs.family'),
+                    kid: activeKidProfile.name,
+                  })
+                : t('profile.connectedToFamily', {
+                    family: family?.parentName || profile?.parentName || t('tabs.family'),
+                  })}
             </Text>
             {activeKidPreviewId && (
               <TouchableOpacity
@@ -725,7 +728,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.85}
               >
                 <Text style={[styles.billingCtaText, { color: '#1F1C18' }]}>
-                  Switch back to Parent
+                  {t('home.switchBackParent')}
                 </Text>
                 <Feather name="arrow-right" size={15} color="#1F1C18" />
               </TouchableOpacity>
@@ -735,15 +738,15 @@ export default function ProfileScreen() {
 
         {effectiveRole === 'individual' && (
           <View style={{ gap: 10 }}>
-            <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }]}>
-              Have kids? Switch to Parent Mode to share books, send reading tokens, and track live reading progress.
+            <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }, dirStyle]}>
+              {t('profile.haveKidsPrompt')}
             </Text>
             {showParentSetup ? (
               <View style={{ gap: 8 }}>
                 <TextInput
                   value={setupParentName}
                   onChangeText={setSetupParentName}
-                  placeholder="Your name (e.g., Alex)"
+                  placeholder={t('profile.parentNameSetupPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   style={[
                     styles.nameInput,
@@ -753,7 +756,7 @@ export default function ProfileScreen() {
                 <TextInput
                   value={setupKidName}
                   onChangeText={setSetupKidName}
-                  placeholder="First child's name (optional)"
+                  placeholder={t('profile.firstChildPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   style={[
                     styles.nameInput,
@@ -765,7 +768,7 @@ export default function ProfileScreen() {
                     onPress={() => setShowParentSetup(false)}
                     style={[styles.familyFooterBtn, { backgroundColor: colors.muted, borderColor: colors.border }]}
                   >
-                    <Text style={[styles.familyFooterBtnText, { color: colors.foreground }]}>Cancel</Text>
+                    <Text style={[styles.familyFooterBtnText, { color: colors.foreground }]}>{t('common.cancel')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={handleSwitchToParent}
@@ -773,7 +776,7 @@ export default function ProfileScreen() {
                     style={[styles.familyFooterBtn, { backgroundColor: colors.honey, borderColor: colors.honeyDeep }]}
                   >
                     <Text style={[styles.familyFooterBtnText, { color: '#1F1C18' }]}>
-                      {isSettingUpParent ? 'Switching...' : 'Start Parent Mode'}
+                      {isSettingUpParent ? t('profile.switching') : t('profile.startParentMode')}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -786,7 +789,7 @@ export default function ProfileScreen() {
                 activeOpacity={0.85}
               >
                 <Text style={[styles.billingCtaText, { color: colors.foreground }]}>
-                  Switch to Parent Mode
+                  {t('profile.switchToParentMode')}
                 </Text>
                 <Feather name="arrow-right" size={15} color={colors.foreground} />
               </TouchableOpacity>
@@ -1123,11 +1126,11 @@ export default function ProfileScreen() {
             <Feather name="cpu" size={18} color={colors.sageDeep} />
           </View>
           <View style={styles.settingLabel}>
-            <Text style={[styles.settingTitle, { color: colors.foreground }]}>On-Device & Local AI</Text>
+            <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.localAiTitle')}</Text>
             <Text style={[styles.settingValue, { color: colors.mutedForeground }]} numberOfLines={1}>
               {localAiConfig.enabled
-                ? `Local first (${localAiConfig.provider}) · Zero credits`
-                : 'Cloud Flash-Lite (tap to enable device AI)'}
+                ? t('profile.localAiEnabledSub', { provider: localAiConfig.provider })
+                : t('profile.localAiDisabledSub')}
             </Text>
           </View>
           <Feather name={showLocalAiPanel ? 'chevron-up' : 'chevron-right'} size={16} color={colors.mutedForeground} />
@@ -1140,9 +1143,9 @@ export default function ProfileScreen() {
               {/* Primary Local-First Toggle */}
               <View style={styles.localToggleRow}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.settingTitle, { color: colors.foreground }]}>Try Local AI First</Text>
-                  <Text style={[styles.localSubText, { color: colors.mutedForeground }]}>
-                    Run AI locally on newer PCs, iPhones & Androids before using cloud/paid AI
+                  <Text style={[styles.settingTitle, { color: colors.foreground }, dirStyle]}>{t('profile.tryLocalAiFirst')}</Text>
+                  <Text style={[styles.localSubText, { color: colors.mutedForeground }, dirStyle]}>
+                    {t('profile.tryLocalAiSub')}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -1171,7 +1174,7 @@ export default function ProfileScreen() {
                       { color: localAiConfig.enabled ? '#FFFDF8' : colors.foreground },
                     ]}
                   >
-                    {localAiConfig.enabled ? 'ON' : 'OFF'}
+                    {localAiConfig.enabled ? t('common.on') : t('common.off')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1213,7 +1216,7 @@ export default function ProfileScreen() {
                   >
                     <Feather name="download" size={14} color={colors.primary} />
                     <Text style={[styles.localTestBtnText, { color: colors.primary }]}>
-                      {preparingLocalAi ? 'Preparing Device AI...' : 'Download / Prepare Device AI'}
+                      {preparingLocalAi ? t('profile.preparingDeviceAi') : t('profile.prepareDeviceAi')}
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1221,7 +1224,7 @@ export default function ProfileScreen() {
 
               {/* Provider Mode Selector */}
               <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground, marginTop: 4 }]}>
-                PREFERRED LOCAL ENGINE
+                {t('profile.preferredLocalEngine')}
               </Text>
               <View style={styles.interestsWrap}>
                 {LOCAL_PROVIDER_OPTIONS.map((opt) => {
@@ -1255,7 +1258,7 @@ export default function ProfileScreen() {
 
               {/* Quick Local Server Presets */}
               <Text style={[styles.identityFieldLabel, { color: colors.mutedForeground, marginTop: 4 }]}>
-                LOCAL SERVER (OLLAMA / LM STUDIO / POCKETPAL)
+                {t('profile.localServerHeader')}
               </Text>
               <View style={styles.interestsWrap}>
                 <TouchableOpacity
@@ -1293,7 +1296,7 @@ export default function ProfileScreen() {
                   testID="profile-local-model-input"
                   value={draftModelName}
                   onChangeText={setDraftModelName}
-                  placeholder="Model name (optional, auto-detected)"
+                  placeholder={t('profile.modelNamePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -1308,18 +1311,18 @@ export default function ProfileScreen() {
                   style={[styles.nameSaveBtn, { backgroundColor: colors.primary }]}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.nameSaveBtnText}>Save</Text>
+                  <Text style={styles.nameSaveBtnText}>{t('common.save')}</Text>
                 </TouchableOpacity>
               </View>
 
               {/* Cloud Fallback Toggle + Test Action */}
               <View style={[styles.localToggleRow, { marginTop: 4 }]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.settingTitle, { fontSize: 13.5, color: colors.foreground }]}>
-                    Fallback to Cloud AI
+                  <Text style={[styles.settingTitle, { fontSize: 13.5, color: colors.foreground }, dirStyle]}>
+                    {t('profile.fallbackCloud')}
                   </Text>
-                  <Text style={[styles.localSubText, { color: colors.mutedForeground }]}>
-                    Use lowest-cost Cloud Flash-Lite if local AI is unavailable
+                  <Text style={[styles.localSubText, { color: colors.mutedForeground }, dirStyle]}>
+                    {t('profile.fallbackCloudSub')}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -1340,7 +1343,7 @@ export default function ProfileScreen() {
                       { color: localAiConfig.fallbackToCloud ? '#FFFDF8' : colors.foreground },
                     ]}
                   >
-                    {localAiConfig.fallbackToCloud ? 'ON' : 'OFF'}
+                    {localAiConfig.fallbackToCloud ? t('common.on') : t('common.off')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1354,7 +1357,7 @@ export default function ProfileScreen() {
               >
                 <Feather name="activity" size={15} color={colors.sageDeep} />
                 <Text style={[styles.localTestBtnText, { color: colors.sageDeep }]}>
-                  {testingLocalAi ? 'Testing Local AI...' : 'Test Local AI'}
+                  {testingLocalAi ? t('profile.testingLocalAi') : t('profile.testLocalAi')}
                 </Text>
               </TouchableOpacity>
 

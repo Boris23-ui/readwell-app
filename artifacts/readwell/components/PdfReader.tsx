@@ -37,6 +37,7 @@ import { useApp } from '@/context/CloudAppContext';
 import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { useFamily } from '@/context/FamilyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { Book, Bookmark, Highlight } from '@/types';
 import { isUpgradeRequiredError, resolveStorageUrl, simplifyText } from '@/utils/api';
 import { type BookBlock, formatSegmentForBookReader, splitIntoParagraphs } from '@/utils/content';
@@ -235,6 +236,7 @@ export default function PdfReader({ book }: { book: Book }) {
   const { addCard } = useCoach();
   const { hasFeature, openUpgradeModal, refreshEntitlements } = useEntitlements();
   const { effectiveRole, activeKidProfile, sendPresenceHeartbeat } = useFamily();
+  const { t } = useLanguage();
   const { width } = useWindowDimensions();
   const isCompactHeader = width < 440;
 
@@ -445,7 +447,7 @@ export default function PdfReader({ book }: { book: Book }) {
     });
     if (!started) {
       setTtsPlaying(false);
-      showToast('Audio playback is unavailable on this device', 'info');
+      showToast(t('reader.toastAudioUnavailable'), 'info');
     }
     return () => {
       stopSpeaking();
@@ -498,18 +500,18 @@ export default function PdfReader({ book }: { book: Book }) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <Text style={[styles.errorText, { color: colors.foreground }]}>
-          {totalSegments > 0 && segmentIndex >= totalSegments ? "You've finished this book!" : "Unable to load this section."}
+          {totalSegments > 0 && segmentIndex >= totalSegments ? t('reader.finishedBook') : t('reader.unableToLoadSection')}
         </Text>
         <TouchableOpacity
           onPress={handleRestartBook}
           style={[styles.primaryBtn, { backgroundColor: colors.primary, marginBottom: 12 }]}
         >
-          <Text style={styles.primaryBtnText}>Read from Beginning</Text>
+          <Text style={styles.primaryBtnText}>{t('reader.readFromBeginning')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => router.replace('/(tabs)')}
         >
-          <Text style={[styles.primaryBtnText, { color: colors.mutedForeground }]}>Back to Home</Text>
+          <Text style={[styles.primaryBtnText, { color: colors.mutedForeground }]}>{t('summary.backToHome')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -524,7 +526,7 @@ export default function PdfReader({ book }: { book: Book }) {
     if (isBookmarked) {
       const next = bookmarks.filter(b => b.segmentIndex !== segmentIndex);
       await updateBook(book.id, { bookmarks: next });
-      showToast('Bookmark removed', 'info');
+      showToast(t('reader.toastBookmarkRemoved'), 'info');
     } else {
       const next: Bookmark[] = [
         ...bookmarks,
@@ -537,7 +539,7 @@ export default function PdfReader({ book }: { book: Book }) {
         },
       ];
       await updateBook(book.id, { bookmarks: next });
-      showToast('Section bookmarked', 'success');
+      showToast(t('reader.toastBookmarked'), 'success');
     }
   };
 
@@ -549,7 +551,7 @@ export default function PdfReader({ book }: { book: Book }) {
   const handleRemoveHighlight = async (highlightId: string) => {
     const next = highlights.filter(h => h.id !== highlightId);
     await updateBook(book.id, { highlights: next });
-    showToast('Highlight removed', 'info');
+    showToast(t('reader.toastHighlightRemoved'), 'info');
   };
 
   const handleToggleHighlight = async (block: BookBlock) => {
@@ -572,7 +574,7 @@ export default function PdfReader({ book }: { book: Book }) {
           },
         ];
     await updateBook(book.id, { highlights: next });
-    showToast(exists ? 'Highlight removed' : 'Passage highlighted', 'success');
+    showToast(exists ? t('reader.toastHighlightRemoved') : t('reader.toastHighlighted'), 'success');
   };
 
   const handleSendToFlashcard = async (block: BookBlock) => {
@@ -589,7 +591,7 @@ export default function PdfReader({ book }: { book: Book }) {
         chapter: segmentIndex + 1,
         cardType: 'quote',
       });
-      showToast('Saved to SM-2 Flashcards', 'success');
+      showToast(t('reader.toastFlashcardSaved'), 'success');
     } catch {
       // handled by CoachContext / UpgradeModal
     }
@@ -945,7 +947,7 @@ export default function PdfReader({ book }: { book: Book }) {
           >
             <OwlMascot size={16} />
             {!isCompactHeader && (
-              <Text style={[styles.coachHeaderBtnText, { color: colors.primary }]}>Coach</Text>
+              <Text style={[styles.coachHeaderBtnText, { color: colors.primary }]}>{t('tabs.coach')}</Text>
             )}
           </TouchableOpacity>
           {!isCompactHeader && (
@@ -1078,7 +1080,7 @@ export default function PdfReader({ book }: { book: Book }) {
                 ]}
               >
                 <Text style={[styles.fontPillText, { fontFamily: 'Newsreader_600SemiBold', color: useSerif ? colors.primary : activePalette.ink }]}>
-                  Book Serif
+                  {t('reader.bookSerif')}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1095,7 +1097,7 @@ export default function PdfReader({ book }: { book: Book }) {
                 ]}
               >
                 <Text style={[styles.fontPillText, { fontFamily: 'Inter_600SemiBold', color: !useSerif ? colors.primary : activePalette.ink }]}>
-                  Clean Sans
+                  {t('reader.cleanSans')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1147,7 +1149,7 @@ export default function PdfReader({ book }: { book: Book }) {
               >
                 <Feather name="book-open" size={12} color={layoutMode === 'classic' ? colors.primary : activePalette.ink} />
                 <Text style={[styles.layoutModeText, { color: layoutMode === 'classic' ? colors.primary : activePalette.ink }]}>
-                  Book Page
+                  {t('reader.bookPage')}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1166,7 +1168,7 @@ export default function PdfReader({ book }: { book: Book }) {
               >
                 <Feather name="align-left" size={12} color={layoutMode === 'separated' ? colors.primary : activePalette.ink} />
                 <Text style={[styles.layoutModeText, { color: layoutMode === 'separated' ? colors.primary : activePalette.ink }]}>
-                  Cards
+                  {t('reader.cards')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1247,7 +1249,7 @@ export default function PdfReader({ book }: { book: Book }) {
                     },
                   ]}
                 >
-                  Original PDF
+                  {t('reader.originalPdf')}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1272,7 +1274,7 @@ export default function PdfReader({ book }: { book: Book }) {
                     { color: activeViewMode === 'study' ? colors.primary : colors.mutedForeground },
                   ]}
                 >
-                  Study View
+                  {t('reader.studyView')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1283,7 +1285,7 @@ export default function PdfReader({ book }: { book: Book }) {
           <View style={styles.ocrBanner}>
             <Feather name="alert-triangle" size={13} color="#92400E" />
             <Text style={styles.ocrBannerText}>
-              Scanned document — text was extracted via OCR and may contain errors
+              {t('reader.ocrBanner')}
             </Text>
           </View>
         )}
@@ -1356,7 +1358,7 @@ export default function PdfReader({ book }: { book: Book }) {
                     { color: activeViewMode === 'study' ? activePalette.ink : colors.foreground },
                   ]}
                 >
-                  Previous Section
+                  {t('reader.previousSection')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -1377,7 +1379,7 @@ export default function PdfReader({ book }: { book: Book }) {
               >
                 <Feather name="zap" size={15} color={book.coverColor} />
                 <Text style={[styles.coachDiscussBtnText, { color: book.coverColor }]}>
-                  {isSimplifying ? 'Simplifying...' : 'Simplify Section'}
+                  {isSimplifying ? t('reader.simplifying') : t('reader.simplifySection')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -1393,7 +1395,7 @@ export default function PdfReader({ book }: { book: Book }) {
             >
               <OwlMascot size={20} variant="reading" />
               <Text style={[styles.coachDiscussBtnText, { color: book.coverColor }]}>
-                Discuss this section with Coach
+                {t('reader.discussSectionCoach')}
               </Text>
             </TouchableOpacity>
 
@@ -1404,7 +1406,7 @@ export default function PdfReader({ book }: { book: Book }) {
               activeOpacity={0.85}
             >
               <Feather name="check" size={18} color="#FFF" />
-              <Text style={styles.doneBtnText}>I've finished reading</Text>
+              <Text style={styles.doneBtnText}>{t('reader.finishedReadingShort')}</Text>
             </TouchableOpacity>
           </Reanimated.View>
         )}
@@ -1439,17 +1441,15 @@ export default function PdfReader({ book }: { book: Book }) {
           <View style={[styles.quizIconCircle, { backgroundColor: `${book.coverColor}20` }]}>
             <Feather name="help-circle" size={26} color={book.coverColor} />
           </View>
-          <Text style={[styles.quizCardTitle, { color: colors.foreground }]}>Quick check!</Text>
+          <Text style={[styles.quizCardTitle, { color: colors.foreground }]}>{t('reader.quickCheckTitle')}</Text>
           <Text style={[styles.quizCardSub, { color: colors.mutedForeground }]}>
-            5 short questions about what you just read. Earns you XP and builds your comprehension score.
+            {t('reader.quickCheckSub')}
           </Text>
           {sectionHasLowConfidencePages && (
             <View style={styles.quizQualityWarning}>
               <Feather name="alert-triangle" size={16} color="#92400E" />
               <Text style={styles.quizQualityWarningText}>
-                {sectionHasOnlyLowConfidencePages
-                  ? 'This section may have limited quiz questions due to scan quality.'
-                  : 'Some pages in this section may limit quiz questions due to scan quality.'}
+                {t('reader.blurryScan')}
               </Text>
             </View>
           )}
@@ -1461,7 +1461,7 @@ export default function PdfReader({ book }: { book: Book }) {
             >
               <Feather name="skip-forward" size={18} color="#92400E" />
               <Text style={styles.prominentSkipBtnText}>
-                {segmentIndex + 1 >= totalSegments ? 'Skip quiz & finish' : 'Skip quiz & continue'}
+                {segmentIndex + 1 >= totalSegments ? t('reader.skipAndFinish') : t('reader.skipAndContinue')}
               </Text>
             </TouchableOpacity>
           )}
@@ -1482,7 +1482,7 @@ export default function PdfReader({ book }: { book: Book }) {
                 sectionHasLowConfidencePages && { color: book.coverColor },
               ]}
             >
-              Take Quiz
+              {t('reader.takeQuiz')}
             </Text>
             <Feather
               name="arrow-right"
@@ -1493,7 +1493,7 @@ export default function PdfReader({ book }: { book: Book }) {
           {!sectionHasLowConfidencePages && (
             <TouchableOpacity testID="reader-skip-quiz-btn" onPress={handleSkipQuiz} style={styles.skipBtn}>
               <Text style={[styles.skipBtnText, { color: colors.mutedForeground }]}>
-                {segmentIndex + 1 >= totalSegments ? 'Skip & finish' : 'Skip & continue'}
+                {segmentIndex + 1 >= totalSegments ? t('reader.skipAndFinish') : t('reader.skipAndContinue')}
               </Text>
             </TouchableOpacity>
           )}

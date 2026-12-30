@@ -86,7 +86,7 @@ export function ReaderTocModal({
             >
               <Feather name="list" size={14} color={tab === 'toc' ? colors.primary : colors.mutedForeground} />
               <Text style={[styles.tabText, { color: tab === 'toc' ? colors.primary : colors.mutedForeground }]}>
-                Contents ({tocEntries.length})
+                {t('toc.contentsTab', { count: tocEntries.length })}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -98,7 +98,7 @@ export function ReaderTocModal({
             >
               <Feather name="bookmark" size={14} color={tab === 'bookmarks' ? colors.primary : colors.mutedForeground} />
               <Text style={[styles.tabText, { color: tab === 'bookmarks' ? colors.primary : colors.mutedForeground }]}>
-                Bookmarks ({bookmarks.length})
+                {t('toc.bookmarksTab', { count: bookmarks.length })}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -111,7 +111,7 @@ export function ReaderTocModal({
             >
               <Feather name="edit-3" size={14} color={tab === 'highlights' ? colors.primary : colors.mutedForeground} />
               <Text style={[styles.tabText, { color: tab === 'highlights' ? colors.primary : colors.mutedForeground }]}>
-                Highlights ({highlights.length})
+                {t('toc.highlightsTab', { count: highlights.length })}
               </Text>
             </TouchableOpacity>
           </View>
@@ -171,7 +171,7 @@ export function ReaderTocModal({
                   <Feather name="bookmark" size={28} color={colors.mutedForeground} />
                   <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t('toc.noBookmarks')}</Text>
                   <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-                    Tap the bookmark icon in the reader header to save your place.
+                    {t('toc.noBookmarksSub')}
                   </Text>
                 </View>
               ) : (
@@ -214,7 +214,7 @@ export function ReaderTocModal({
                 <Feather name="edit-3" size={28} color={colors.mutedForeground} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t('toc.noHighlights')}</Text>
                 <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-                  Tap any paragraph while reading and choose Highlight to collect key passages here.
+                  {t('toc.noHighlightsSub')}
                 </Text>
               </View>
             ) : (

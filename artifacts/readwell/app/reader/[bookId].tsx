@@ -383,7 +383,7 @@ export default function ReaderScreen() {
     });
     if (!started) {
       setTtsPlaying(false);
-      showToast('Audio playback is unavailable on this device', 'info');
+      showToast(t('reader.toastAudioUnavailable'), 'info');
     }
     return () => {
       stopSpeaking();
@@ -393,9 +393,9 @@ export default function ReaderScreen() {
   if (!book) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <Text style={[styles.errorText, { color: colors.foreground }]}>Book not found.</Text>
+        <Text style={[styles.errorText, { color: colors.foreground }]}>{t('quiz.bookNotFound')}</Text>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={[styles.backLink, { color: colors.primary }]}>Go back</Text>
+          <Text style={[styles.backLink, { color: colors.primary }]}>{t('quiz.goBack')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -413,16 +413,16 @@ export default function ReaderScreen() {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <Text style={[styles.errorText, { color: colors.foreground }]}>
-          {totalSegments > 0 && segmentIndex >= totalSegments ? "You've finished this book!" : "Unable to load this section."}
+          {totalSegments > 0 && segmentIndex >= totalSegments ? t('reader.finishedBook') : t('reader.unableToLoadSection')}
         </Text>
         <TouchableOpacity
           onPress={handleRestartBook}
           style={[styles.primaryBtn, { backgroundColor: colors.primary, marginBottom: 12 }]}
         >
-          <Text style={styles.primaryBtnText}>Read from Beginning</Text>
+          <Text style={styles.primaryBtnText}>{t('reader.readFromBeginning')}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => router.replace('/(tabs)')}>
-          <Text style={[styles.backLink, { color: colors.mutedForeground }]}>Back to Home</Text>
+          <Text style={[styles.backLink, { color: colors.mutedForeground }]}>{t('summary.backToHome')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -437,7 +437,7 @@ export default function ReaderScreen() {
     if (isBookmarked) {
       const next = bookmarks.filter(b => b.segmentIndex !== segmentIndex);
       await updateBook(book.id, { bookmarks: next });
-      showToast('Bookmark removed', 'info');
+      showToast(t('reader.toastBookmarkRemoved'), 'info');
     } else {
       const firstLine = (segment.paragraphs?.[0] || '').trim().slice(0, 48);
       const label = firstLine ? `Section ${segmentIndex + 1}: ${firstLine}…` : `Section ${segmentIndex + 1}`;
@@ -451,7 +451,7 @@ export default function ReaderScreen() {
         },
       ];
       await updateBook(book.id, { bookmarks: next });
-      showToast('Section bookmarked', 'success');
+      showToast(t('reader.toastBookmarked'), 'success');
     }
   };
 
@@ -463,7 +463,7 @@ export default function ReaderScreen() {
   const handleRemoveHighlight = async (highlightId: string) => {
     const next = highlights.filter(h => h.id !== highlightId);
     await updateBook(book.id, { highlights: next });
-    showToast('Highlight removed', 'info');
+    showToast(t('reader.toastHighlightRemoved'), 'info');
   };
 
   const handleToggleHighlight = async (block: BookBlock) => {
@@ -486,7 +486,7 @@ export default function ReaderScreen() {
           },
         ];
     await updateBook(book.id, { highlights: next });
-    showToast(exists ? 'Highlight removed' : 'Passage highlighted', 'success');
+    showToast(exists ? t('reader.toastHighlightRemoved') : t('reader.toastHighlighted'), 'success');
   };
 
   const handleSendToFlashcard = async (block: BookBlock) => {
@@ -503,7 +503,7 @@ export default function ReaderScreen() {
         chapter: segmentIndex + 1,
         cardType: 'quote',
       });
-      showToast('Saved to SM-2 Flashcards', 'success');
+      showToast(t('reader.toastFlashcardSaved'), 'success');
     } catch {
       // 402 handled by CoachContext / UpgradeModal
     }
@@ -834,7 +834,7 @@ export default function ReaderScreen() {
           >
             <OwlMascot size={16} />
             {!isCompactHeader && (
-              <Text style={[styles.coachHeaderBtnText, { color: colors.primary }]}>Coach</Text>
+              <Text style={[styles.coachHeaderBtnText, { color: colors.primary }]}>{t('tabs.coach')}</Text>
             )}
           </TouchableOpacity>
           {!isCompactHeader && (

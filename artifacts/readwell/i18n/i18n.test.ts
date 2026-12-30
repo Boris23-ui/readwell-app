@@ -48,7 +48,7 @@ describe('i18n module', () => {
 
   it('has complete non-empty translations and matching placeholders across all 10 locales', () => {
     const keys = Object.keys(EN_TRANSLATIONS) as TranslationKey[];
-    expect(keys.length).toBeGreaterThan(100);
+    expect(keys.length).toBeGreaterThan(700);
 
     for (const code of APP_LANGUAGE_CODES) {
       const table = TRANSLATIONS[code];
@@ -56,12 +56,21 @@ describe('i18n module', () => {
         const value = table[key];
         expect(typeof value, `Missing ${code}.${key}`).toBe('string');
         expect(value.trim().length, `Empty ${code}.${key}`).toBeGreaterThan(0);
+        expect(value, `Replacement char in ${code}.${key}`).not.toContain('\uFFFD');
 
         const expectedVars = extractPlaceholders(EN_TRANSLATIONS[key]);
         const actualVars = extractPlaceholders(value);
         expect(actualVars, `Placeholder mismatch in ${code}.${key}`).toEqual(expectedVars);
       }
     }
+
+    // Quality spot-checks across locales
+    expect(translate('ru', 'lang.applyLanguage', { language: 'Русский' })).toBe('Продолжить (Русский)');
+    expect(translate('ru', 'common.upgrade')).not.toBe('Pro');
+    expect(translate('it', 'onboarding.under18')).toBe('Meno di 18');
+    expect(translate('ar', 'theme.modalTitle')).toBe('السمات الثقافية والأبطال');
+    expect(translate('ja', 'coach.title')).toBe('Lire コーチ');
+    expect(translate('zh', 'tokens.title')).toBe('购买阅读代币');
   });
 
   it('interpolates variables and resolves aliases accurately', () => {

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import type { WordInsightResult } from '@/utils/dictionary';
 
 interface Props {
@@ -25,6 +26,7 @@ export function WordInsightPopover({
   onAskCoach,
 }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   if (!insight) return null;
 
   return (
@@ -63,7 +65,7 @@ export function WordInsightPopover({
               ]}
             >
               <Text style={[styles.contextLabel, { color: colors.mutedForeground }]}>
-                IN THIS PASSAGE
+                {t('word.inThisPassage')}
               </Text>
               <Text style={[styles.contextText, { color: colors.secondaryForeground }]}>
                 “{insight.contextSentence}”
@@ -80,7 +82,7 @@ export function WordInsightPopover({
             >
               <Feather name="layers" size={14} color={colors.honeyDeep} />
               <Text style={[styles.actionText, { color: colors.honeyDeep }]}>
-                Save Flashcard
+                {t('fc.save')}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -91,7 +93,7 @@ export function WordInsightPopover({
             >
               <Feather name="message-circle" size={14} color={colors.primary} />
               <Text style={[styles.actionText, { color: colors.primary }]}>
-                Ask Coach
+                {t('word.askCoach')}
               </Text>
             </TouchableOpacity>
           </View>

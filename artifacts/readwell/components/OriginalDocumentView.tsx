@@ -11,6 +11,7 @@ import {
 import { Image } from 'expo-image';
 import { Feather } from '@expo/vector-icons';
 import { PAPER_PALETTES, type PaperTheme } from './BookPageView';
+import { useLanguage } from '@/context/LanguageContext';
 import { resolveStorageUrl } from '@/utils/api';
 import { sanitizeHtmlForPreview } from '@/utils/content';
 import type { OriginalFileFormat } from '@/types';
@@ -920,6 +921,7 @@ export function OriginalDocumentView({
   coverColor,
 }: OriginalDocumentViewProps) {
   const palette = PAPER_PALETTES[paperTheme] ?? PAPER_PALETTES.paper;
+  const { t } = useLanguage();
   const [monoText, setMonoText] = useState(false);
   const [zoomImage, setZoomImage] = useState<ZoomImagePayload | null>(null);
   const [standaloneAspect, setStandaloneAspect] = useState<number>(1.33);
@@ -1166,7 +1168,7 @@ export function OriginalDocumentView({
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Feather name="maximize-2" size={11} color={palette.mutedInk} />
-                <Text style={[styles.monoPillText, { color: palette.mutedInk }]}>Zoom</Text>
+                <Text style={[styles.monoPillText, { color: palette.mutedInk }]}>{t('reader.zoom')}</Text>
               </View>
             </TouchableOpacity>
           </View>
@@ -1177,7 +1179,7 @@ export function OriginalDocumentView({
             }
             style={styles.standaloneImageBody}
             accessibilityRole="button"
-            accessibilityLabel="Tap to open fullscreen image zoom"
+            accessibilityLabel={t('reader.tapToZoom')}
           >
             <View
               style={{ width: '100%' }}
@@ -1209,7 +1211,7 @@ export function OriginalDocumentView({
               />
             </View>
             <Text style={[styles.imageCaption, { color: palette.mutedInk }]}>
-              Tap image to zoom & inspect
+              {t('reader.tapToZoom')}
             </Text>
           </TouchableOpacity>
         </View>

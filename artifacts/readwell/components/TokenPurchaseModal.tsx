@@ -17,6 +17,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useColors } from '@/hooks/useColors';
 import { useFamily } from '@/context/FamilyContext';
 import { useEntitlements } from '@/context/EntitlementContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { APP_ART } from '@/constants/appArt';
 import { getBaseUrl } from '@/utils/api';
 import {
@@ -61,6 +62,8 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
   const colors = useColors();
   const { family, tokenPacks, startTokenCheckout, purchaseTokens } = useFamily();
   const { plansCatalog } = useEntitlements();
+  const { isRTL, t } = useLanguage();
+  const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
 
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -131,14 +134,14 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
           bridge?.appRedirectUrl,
         );
         if (authRes.type !== 'success') {
-          setError('PayPal checkout was cancelled. No charge was made.');
+          setError(t('tokens.cancelledErr'));
           return;
         }
         let returnedOrderId = session.orderId;
         if (authRes.url) {
           const parsedParams = parseUrlParams(authRes.url);
           if (parsedParams.cancel === '1' || parsedParams.status === 'cancelled') {
-            setError('PayPal checkout was cancelled. No charge was made.');
+            setError(t('tokens.cancelledErr'));
             return;
           }
           returnedOrderId =
@@ -163,7 +166,7 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to add tokens right now. Please try again.');
+      setError(err?.message || t('tokens.unableErr'));
     } finally {
       setBuyingPackId(null);
     }
@@ -194,16 +197,16 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
               <Image source={APP_ART.tokenVault} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
             </View>
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={[styles.eyebrow, { color: colors.honeyDeep }]}>
-                FAMILY TOKEN VAULT
+              <Text style={[styles.eyebrow, { color: colors.honeyDeep }, dirStyle]}>
+                {t('tokens.eyebrow')}
               </Text>
-              <Text style={[styles.title, { color: colors.foreground }]}>
-                Buy Reading Tokens
+              <Text style={[styles.title, { color: colors.foreground }, dirStyle]}>
+                {t('tokens.title')}
               </Text>
             </View>
             <TouchableOpacity
               onPress={onClose}
-              accessibilityLabel="Close token store"
+              accessibilityLabel={t('common.close')}
               style={[styles.closeBtn, { backgroundColor: colors.muted }]}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
@@ -211,8 +214,8 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-            Buy reading tokens and share them with your kids to unlock books & AI quizzes.
+          <Text style={[styles.subtitle, { color: colors.mutedForeground }, dirStyle]}>
+            {t('tokens.subtitle')}
           </Text>
 
           {/* Current Balance Pill */}
@@ -226,11 +229,11 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
               <Feather name="disc" size={18} color={colors.honeyDeep} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.balanceLabel, { color: colors.mutedForeground }]}>
-                Current Vault Balance
+              <Text style={[styles.balanceLabel, { color: colors.mutedForeground }, dirStyle]}>
+                {t('tokens.currentBalance')}
               </Text>
               <Text style={[styles.balanceValue, { color: colors.foreground }]}>
-                {vaultBalance} {vaultBalance === 1 ? 'Token' : 'Tokens'}
+                {t('family.tokensCount', { count: vaultBalance })}
               </Text>
             </View>
           </View>
@@ -249,11 +252,10 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
               <Feather name="check-circle" size={18} color="#16A34A" />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={[styles.feedbackTitle, { color: colors.foreground }]}>
-                  +{successInfo.tokens} tokens added!
+                  {t('tokens.addedTitle', { count: successInfo.tokens })}
                 </Text>
                 <Text style={[styles.feedbackSub, { color: colors.mutedForeground }]}>
-                  {successInfo.packName} ready to share with your kids.
-                  {successInfo.isSandbox ? ' · Test credit added' : ''}
+                  {successInfo.packName}
                 </Text>
               </View>
             </View>
@@ -320,7 +322,7 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
                         )}
                       </View>
                       <Text style={[styles.packTokens, { color: colors.terracotta }]}>
-                        {pack.tokens} Reading Tokens
+                        {t('tokens.readingTokens', { count: pack.tokens })}
                       </Text>
                     </View>
 
@@ -356,8 +358,8 @@ export function TokenPurchaseModal({ visible, onClose }: TokenPurchaseModalProps
           </ScrollView>
 
           {isSandboxMode && (
-            <Text style={[styles.footnote, { color: colors.mutedForeground }]}>
-              PayPal is running in sandbox mode · tapping a pack adds test credit immediately.
+            <Text style={[styles.footnote, { color: colors.mutedForeground }, dirStyle]}>
+              {t('tokens.sandboxNote')}
             </Text>
           )}
         </Pressable>

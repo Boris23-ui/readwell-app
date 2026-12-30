@@ -317,7 +317,7 @@ export default function Onboarding() {
         <View style={{ width: '100%', maxWidth: 520, alignSelf: 'center', marginBottom: 14 }}>
           <EditorialRoleBar
             roleOverride={flowMode}
-            sectionLabel="WELCOME"
+            sectionLabel={t('onboarding.welcomeUpper')}
             themePickerTestID="onboarding-theme-picker-btn"
           />
         </View>
