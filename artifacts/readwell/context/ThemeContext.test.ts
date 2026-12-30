@@ -17,14 +17,23 @@ vi.mock('@/constants/appArt', () => ({
     arabianWarrior: 1,
     arabianPalace: 2,
     chineseScholar: 3,
+    chineseSalon: 13,
     italianInventor: 4,
+    italianSalon: 14,
     japaneseSamurai: 5,
+    japaneseSalon: 15,
     spanishExplorer: 6,
+    spanishSalon: 16,
     frenchMusketeer: 7,
+    frenchSalon: 17,
     germanKnight: 8,
+    germanSalon: 18,
     portugueseNavigator: 9,
+    portugueseSalon: 19,
     russianFirebird: 10,
+    russianSalon: 20,
     englishStorybook: 11,
+    englishSalon: 21,
     individualAtelier: 12,
   },
 }));
@@ -62,6 +71,8 @@ describe('ThemeContext helpers', () => {
       expect(theme.mottoAttribution.length).toBeGreaterThan(0);
       expect(theme.swatches).toHaveLength(3);
       expect(theme.heroArt).toBeTruthy();
+      expect(theme.parentBannerArt).toBeTruthy();
+      expect(theme.parentBannerArt).not.toBe(theme.heroArt);
       expect(theme.light.primary).toBeTruthy();
       expect(theme.dark.primary).toBeTruthy();
     }
