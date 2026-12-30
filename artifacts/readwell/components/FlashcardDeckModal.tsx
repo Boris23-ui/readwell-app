@@ -16,6 +16,11 @@ import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
+import {
+  containsRTLScript,
+  ensureReadableAccent,
+  readableTextOnFill,
+} from '@/utils/colorContrast';
 import { useCoach } from '@/context/CoachContext';
 import { useApp } from '@/context/CloudAppContext';
 import { useEntitlements } from '@/context/EntitlementContext';
@@ -30,8 +35,13 @@ interface Props {
 
 export function FlashcardDeckModal({ visible, onClose }: Props) {
   const colors = useColors();
-  const { t } = useLanguage();
+  const { t, isRTL } = useLanguage();
   const insets = useSafeAreaInsets();
+  const rateAgain = ensureReadableAccent(colors.destructive, colors.card, 4.5);
+  const rateHard = ensureReadableAccent(colors.terracotta, colors.card, 4.5);
+  const rateGood = ensureReadableAccent(colors.slateDeep, colors.card, 4.5);
+  const rateEasy = ensureReadableAccent(colors.sageDeep, colors.card, 4.5);
+  const onPrimaryText = readableTextOnFill(colors.primary);
   const { flashcards, dueFlashcards, reviewCard, addCard } = useCoach();
   const { books, profile } = useApp();
   const { hasFeature, openUpgradeModal } = useEntitlements();
@@ -184,7 +194,16 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
               <Animated.View entering={FadeInDown.springify()} style={styles.formWrap}>
                 <Text style={[styles.formLabel, { color: colors.foreground }]}>{t('fc.front')}</Text>
                 <TextInput
-                  style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.foreground,
+                      borderColor: colors.border,
+                      backgroundColor: colors.card,
+                      writingDirection: isRTL || containsRTLScript(newFront) ? 'rtl' : 'ltr',
+                      textAlign: isRTL || containsRTLScript(newFront) ? 'right' : 'left',
+                    },
+                  ]}
                   placeholder={t('fc.frontPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={newFront}
@@ -193,7 +212,17 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
 
                 <Text style={[styles.formLabel, { color: colors.foreground, marginTop: 14 }]}>{t('fc.back')}</Text>
                 <TextInput
-                  style={[styles.input, styles.multilineInput, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.card }]}
+                  style={[
+                    styles.input,
+                    styles.multilineInput,
+                    {
+                      color: colors.foreground,
+                      borderColor: colors.border,
+                      backgroundColor: colors.card,
+                      writingDirection: isRTL || containsRTLScript(newBack) ? 'rtl' : 'ltr',
+                      textAlign: isRTL || containsRTLScript(newBack) ? 'right' : 'left',
+                    },
+                  ]}
                   placeholder={t('fc.backPlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   value={newBack}
@@ -214,7 +243,7 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                         newType === cardType && { backgroundColor: colors.primary, borderColor: colors.primary },
                       ]}
                     >
-                      <Text style={[styles.typeChipText, { color: newType === cardType ? '#FFF' : colors.foreground }]}>
+                      <Text style={[styles.typeChipText, { color: newType === cardType ? onPrimaryText : colors.foreground }]}>
                         {cardType}
                       </Text>
                     </TouchableOpacity>
@@ -229,7 +258,14 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                     { backgroundColor: newFront.trim() && newBack.trim() ? colors.primary : colors.muted },
                   ]}
                 >
-                  <Text style={styles.primaryBtnText}>{t('fc.save')}</Text>
+                  <Text
+                    style={[
+                      styles.primaryBtnText,
+                      { color: newFront.trim() && newBack.trim() ? onPrimaryText : colors.mutedForeground },
+                    ]}
+                  >
+                    {t('fc.save')}
+                  </Text>
                 </TouchableOpacity>
               </Animated.View>
             ) : deck.length === 0 ? (
@@ -277,7 +313,22 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                   <Text style={[styles.cardSideHint, { color: colors.mutedForeground }]}>
                     {isFlipped ? 'ANSWER / INSIGHT' : 'QUESTION / CONCEPT (Tap to flip)'}
                   </Text>
-                  <Text style={[styles.cardText, { color: colors.foreground }]}>
+                  <Text
+                    style={[
+                      styles.cardText,
+                      {
+                        color: colors.foreground,
+                        writingDirection:
+                          isRTL || containsRTLScript(isFlipped ? currentCard.back : currentCard.front)
+                            ? 'rtl'
+                            : 'ltr',
+                        textAlign:
+                          isRTL || containsRTLScript(isFlipped ? currentCard.back : currentCard.front)
+                            ? 'right'
+                            : 'left',
+                      },
+                    ]}
+                  >
                     {isFlipped ? currentCard.back : currentCard.front}
                   </Text>
                   {currentCard.bookTitle ? (
@@ -293,37 +344,41 @@ export function FlashcardDeckModal({ visible, onClose }: Props) {
                     <Text style={[styles.ratePrompt, { color: colors.mutedForeground }]}>{t('fc.rate')}</Text>
                     <View style={styles.ratingButtonsRow}>
                       <TouchableOpacity
+                        testID="fc-rate-again"
                         onPress={() => handleRate(0)}
-                        style={[styles.rateBtn, { backgroundColor: `${colors.destructive}18`, borderColor: colors.destructive }]}
+                        style={[styles.rateBtn, { backgroundColor: `${rateAgain}1A`, borderColor: rateAgain }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.destructive }]}>{t('fc.again')}</Text>
-                        <Text style={[styles.rateBtnSub, { color: colors.destructive }]}>1 day</Text>
+                        <Text style={[styles.rateBtnNum, { color: rateAgain }]}>{t('fc.again')}</Text>
+                        <Text style={[styles.rateBtnSub, { color: rateAgain }]}>1 day</Text>
                       </TouchableOpacity>
 
                       <TouchableOpacity
+                        testID="fc-rate-hard"
                         onPress={() => handleRate(2)}
-                        style={[styles.rateBtn, { backgroundColor: `${colors.terracotta}18`, borderColor: colors.terracotta }]}
+                        style={[styles.rateBtn, { backgroundColor: `${rateHard}1A`, borderColor: rateHard }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.terracotta }]}>{t('fc.hard')}</Text>
-                        <Text style={[styles.rateBtnSub, { color: colors.terracotta }]}>2 days</Text>
+                        <Text style={[styles.rateBtnNum, { color: rateHard }]}>{t('fc.hard')}</Text>
+                        <Text style={[styles.rateBtnSub, { color: rateHard }]}>2 days</Text>
                       </TouchableOpacity>
 
                       <TouchableOpacity
+                        testID="fc-rate-good"
                         onPress={() => handleRate(4)}
-                        style={[styles.rateBtn, { backgroundColor: `${colors.slateDeep}18`, borderColor: colors.slateDeep }]}
+                        style={[styles.rateBtn, { backgroundColor: `${rateGood}1A`, borderColor: rateGood }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.slateDeep }]}>{t('fc.good')}</Text>
-                        <Text style={[styles.rateBtnSub, { color: colors.slateDeep }]}>
+                        <Text style={[styles.rateBtnNum, { color: rateGood }]}>{t('fc.good')}</Text>
+                        <Text style={[styles.rateBtnSub, { color: rateGood }]}>
                           {Math.max(3, currentCard.intervalDays * 2)}d
                         </Text>
                       </TouchableOpacity>
 
                       <TouchableOpacity
+                        testID="fc-rate-easy"
                         onPress={() => handleRate(5)}
-                        style={[styles.rateBtn, { backgroundColor: `${colors.sageDeep}18`, borderColor: colors.sageDeep }]}
+                        style={[styles.rateBtn, { backgroundColor: `${rateEasy}1A`, borderColor: rateEasy }]}
                       >
-                        <Text style={[styles.rateBtnNum, { color: colors.sageDeep }]}>{t('fc.easy')}</Text>
-                        <Text style={[styles.rateBtnSub, { color: colors.sageDeep }]}>
+                        <Text style={[styles.rateBtnNum, { color: rateEasy }]}>{t('fc.easy')}</Text>
+                        <Text style={[styles.rateBtnSub, { color: rateEasy }]}>
                           {Math.max(5, currentCard.intervalDays * 3)}d
                         </Text>
                       </TouchableOpacity>

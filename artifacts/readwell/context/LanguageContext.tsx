@@ -62,6 +62,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined' && document.documentElement) {
       document.documentElement.lang = language;
+      document.documentElement.dir = APP_LANGUAGES[language].isRTL ? 'rtl' : 'ltr';
     }
   }, [language]);
 

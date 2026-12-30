@@ -15,6 +15,11 @@ import {
   formatSegmentForBookReader,
 } from '@/utils/content';
 import { useLanguage } from '@/context/LanguageContext';
+import {
+  containsRTLScript,
+  ensureReadableAccent,
+  extractDefineableWords,
+} from '@/utils/colorContrast';
 import type { Highlight } from '@/types';
 
 export type PaperTheme = 'paper' | 'sepia' | 'night';
@@ -174,9 +179,20 @@ export function BookPageView({
   onAskCoachBlock,
 }: BookPageViewProps) {
   const palette = PAPER_PALETTES[paperTheme] ?? PAPER_PALETTES.paper;
-  const { t } = useLanguage();
+  const { t, isRTL } = useLanguage();
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [defineWordsBlockId, setDefineWordsBlockId] = useState<string | null>(null);
+
+  const safeCover = ensureReadableAccent(coverColor, palette.pageBg, 4.5);
+  const highlightInk = ensureReadableAccent('#B98F2F', palette.pageBg, 4.5);
+  const highlightBg =
+    paperTheme === 'night' ? 'rgba(232, 196, 107, 0.16)' : '#E8C46B24';
+  const highlightBgFocused =
+    paperTheme === 'night' ? 'rgba(232, 196, 107, 0.24)' : '#E8C46B2E';
+  const pageIsRTL =
+    isRTL ||
+    containsRTLScript(bookTitle) ||
+    paragraphs.some((p) => containsRTLScript(p));
 
   useEffect(() => {
     setFocusedBlockId(null);
@@ -226,18 +242,15 @@ export function BookPageView({
       h => (h.blockId && h.blockId === block.id) || h.text === block.text,
     );
 
-  const extractSelectableWords = (text: string): string[] => {
-    const tokens = text
-      .split(/\s+/)
-      .map(w => w.replace(/^[^a-zA-Z]+|[^a-zA-Z'-]+$/g, ''))
-      .filter(w => w.length >= 4);
-    return Array.from(new Set(tokens)).slice(0, 18);
-  };
+  const extractSelectableWords = (text: string): string[] =>
+    extractDefineableWords(text, 18);
 
   const renderFocusedActions = (block: BookBlock) => {
     const highlighted = isBlockHighlighted(block);
     const showingWords = defineWordsBlockId === block.id;
     const words = showingWords ? extractSelectableWords(block.text) : [];
+    const safeCoverOnCallout = ensureReadableAccent(coverColor, palette.calloutBg, 4.5);
+    const highlightOnCallout = ensureReadableAccent('#B98F2F', palette.calloutBg, 4.5);
 
     return (
       <View style={styles.blockActionsWrap}>
@@ -249,14 +262,14 @@ export function BookPageView({
               style={[
                 styles.blockActionChip,
                 {
-                  backgroundColor: highlighted ? '#E8C46B38' : palette.calloutBg,
-                  borderColor: highlighted ? '#B98F2F' : palette.border,
+                  backgroundColor: highlighted ? highlightBgFocused : palette.calloutBg,
+                  borderColor: highlighted ? highlightOnCallout : palette.border,
                 },
               ]}
               activeOpacity={0.8}
             >
-              <Feather name="edit-3" size={12} color={highlighted ? '#B98F2F' : palette.ink} />
-              <Text style={[styles.blockActionText, { color: highlighted ? '#B98F2F' : palette.ink }]}>
+              <Feather name="edit-3" size={12} color={highlighted ? highlightOnCallout : palette.ink} />
+              <Text style={[styles.blockActionText, { color: highlighted ? highlightOnCallout : palette.ink }]}>
                 {highlighted ? t('reader.highlighted') : t('reader.highlight')}
               </Text>
             </TouchableOpacity>
@@ -270,14 +283,14 @@ export function BookPageView({
               style={[
                 styles.blockActionChip,
                 {
-                  backgroundColor: showingWords ? `${coverColor}22` : palette.calloutBg,
-                  borderColor: showingWords ? coverColor : palette.border,
+                  backgroundColor: showingWords ? `${safeCoverOnCallout}22` : palette.calloutBg,
+                  borderColor: showingWords ? safeCoverOnCallout : palette.border,
                 },
               ]}
               activeOpacity={0.8}
             >
-              <Feather name="book-open" size={12} color={showingWords ? coverColor : palette.ink} />
-              <Text style={[styles.blockActionText, { color: showingWords ? coverColor : palette.ink }]}>
+              <Feather name="book-open" size={12} color={showingWords ? safeCoverOnCallout : palette.ink} />
+              <Text style={[styles.blockActionText, { color: showingWords ? safeCoverOnCallout : palette.ink }]}>
                 {t('reader.defineWord')}
               </Text>
             </TouchableOpacity>
@@ -304,19 +317,19 @@ export function BookPageView({
               onPress={() => onAskCoachBlock(block)}
               style={[
                 styles.blockActionChip,
-                { backgroundColor: `${coverColor}18`, borderColor: `${coverColor}55` },
+                { backgroundColor: `${safeCoverOnCallout}18`, borderColor: `${safeCoverOnCallout}55` },
               ]}
               activeOpacity={0.8}
             >
-              <Feather name="message-circle" size={12} color={coverColor} />
-              <Text style={[styles.blockActionText, { color: coverColor }]}>
+              <Feather name="message-circle" size={12} color={safeCoverOnCallout} />
+              <Text style={[styles.blockActionText, { color: safeCoverOnCallout }]}>
                 {t('word.askCoach')}
               </Text>
             </TouchableOpacity>
           )}
         </View>
         {showingWords && words.length > 0 && (
-          <View style={styles.wordChipsWrap}>
+          <View style={[styles.wordChipsWrap, pageIsRTL && { flexDirection: 'row-reverse' }]}>
             {words.map((word) => (
               <TouchableOpacity
                 key={word}
@@ -324,10 +337,17 @@ export function BookPageView({
                 onPress={() => onDefineWord?.(word, block.text)}
                 style={[
                   styles.wordChip,
-                  { backgroundColor: palette.pageBg, borderColor: `${coverColor}55` },
+                  { backgroundColor: palette.pageBg, borderColor: `${safeCover}55` },
                 ]}
               >
-                <Text style={[styles.wordChipText, { color: palette.ink }]}>{word}</Text>
+                <Text
+                  style={[
+                    styles.wordChipText,
+                    { color: palette.ink, writingDirection: containsRTLScript(word) ? 'rtl' : 'ltr' },
+                  ]}
+                >
+                  {word}
+                </Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -348,21 +368,42 @@ export function BookPageView({
           },
         ]}
       >
-        {/* Subtle book spine shadow strip along the left gutter */}
+        {/* Subtle book spine shadow strip along the gutter (right for RTL, left for LTR) */}
         <View
           pointerEvents="none"
           style={[
             styles.spineGutter,
+            pageIsRTL
+              ? {
+                  left: undefined,
+                  right: 0,
+                  borderRightWidth: 0,
+                  borderLeftWidth: StyleSheet.hairlineWidth,
+                  borderLeftColor: palette.border,
+                }
+              : {
+                  borderRightColor: palette.border,
+                },
             {
               backgroundColor: palette.spineTint,
-              borderRightColor: palette.border,
             },
           ]}
         />
 
-        <View style={styles.pageInner}>
+        <View
+          style={[
+            styles.pageInner,
+            pageIsRTL && { paddingLeft: 22, paddingRight: 26 },
+          ]}
+        >
           {/* Classic Book Running Header */}
-          <View style={[styles.runningHeader, { borderBottomColor: palette.rule }]}>
+          <View
+            style={[
+              styles.runningHeader,
+              pageIsRTL && { flexDirection: 'row-reverse' },
+              { borderBottomColor: palette.rule },
+            ]}
+          >
             <Text
               style={[styles.runningHeaderLeft, { color: palette.mutedInk }]}
               numberOfLines={1}
@@ -370,7 +411,11 @@ export function BookPageView({
               {pageRangeLabel ? `PAGES ${pageRangeLabel.toUpperCase()}` : `SECTION ${romanSection}`}
             </Text>
             <Text
-              style={[styles.runningHeaderRight, { color: palette.mutedInk }]}
+              style={[
+                styles.runningHeaderRight,
+                pageIsRTL && { textAlign: 'left', writingDirection: 'rtl' },
+                { color: palette.mutedInk },
+              ]}
               numberOfLines={1}
             >
               {bookAuthor ? `${bookAuthor}  •  ${bookTitle}` : bookTitle}
@@ -383,23 +428,23 @@ export function BookPageView({
               style={[
                 styles.simplifiedBanner,
                 {
-                  backgroundColor: `${coverColor}15`,
-                  borderColor: `${coverColor}45`,
+                  backgroundColor: `${safeCover}15`,
+                  borderColor: `${safeCover}45`,
                 },
               ]}
             >
               <View style={styles.simplifiedBannerLeft}>
-                <Feather name="zap" size={15} color={coverColor} />
-                <Text style={[styles.simplifiedBannerTitle, { color: coverColor }]}>
+                <Feather name="zap" size={15} color={safeCover} />
+                <Text style={[styles.simplifiedBannerTitle, { color: safeCover }]}>
                   {t('reader.simplifiedEdition')}
                 </Text>
               </View>
               {onExitSimplified && (
                 <TouchableOpacity
                   onPress={onExitSimplified}
-                  style={[styles.simplifiedRestoreBtn, { borderColor: coverColor }]}
+                  style={[styles.simplifiedRestoreBtn, { borderColor: safeCover }]}
                 >
-                  <Text style={[styles.simplifiedRestoreText, { color: coverColor }]}>
+                  <Text style={[styles.simplifiedRestoreText, { color: safeCover }]}>
                     {t('reader.originalText')}
                   </Text>
                 </TouchableOpacity>
@@ -409,16 +454,16 @@ export function BookPageView({
 
           {/* Subtle Spotlight Clear Pill (shown only when user actively tapped a paragraph) */}
           {focusedBlockId && (
-            <View style={styles.focusActiveRow}>
+            <View style={[styles.focusActiveRow, pageIsRTL && { alignItems: 'flex-start' }]}>
               <TouchableOpacity
                 onPress={() => setFocusedBlockId(null)}
                 style={[
                   styles.focusActivePill,
-                  { backgroundColor: `${coverColor}16`, borderColor: `${coverColor}40` },
+                  { backgroundColor: `${safeCover}16`, borderColor: `${safeCover}40` },
                 ]}
               >
-                <Feather name="eye" size={12} color={coverColor} />
-                <Text style={[styles.focusActiveText, { color: coverColor }]}>
+                <Feather name="eye" size={12} color={safeCover} />
+                <Text style={[styles.focusActiveText, { color: safeCover }]}>
                   {t('reader.paragraphSelected')}
                 </Text>
               </TouchableOpacity>
@@ -430,6 +475,11 @@ export function BookPageView({
             {blocks.map((block, idx) => {
               const isFocused = focusedBlockId === block.id;
               const isDimmed = focusedBlockId !== null && !isFocused;
+              const blockIsRTL = isRTL || containsRTLScript(block.text);
+              const dirStyle = {
+                writingDirection: blockIsRTL ? ('rtl' as const) : ('ltr' as const),
+                textAlign: blockIsRTL ? ('right' as const) : ('left' as const),
+              };
 
               if (block.type === 'divider') {
                 return (
@@ -458,6 +508,7 @@ export function BookPageView({
                       selectable
                       style={[
                         styles.headingText,
+                        dirStyle,
                         {
                           color: palette.ink,
                           fontFamily: headingFont,
@@ -486,6 +537,7 @@ export function BookPageView({
                       selectable
                       style={[
                         styles.subheadingText,
+                        dirStyle,
                         {
                           color: palette.ink,
                           fontFamily: headingFont,
@@ -501,7 +553,8 @@ export function BookPageView({
               }
 
               if (block.type === 'callout') {
-                const { accent, icon } = getCalloutAccent(block.calloutKind, coverColor);
+                const { accent: rawAccent, icon } = getCalloutAccent(block.calloutKind, safeCover);
+                const accent = ensureReadableAccent(rawAccent, palette.calloutBg, 4.5);
                 return (
                   <Pressable
                     key={block.id}
@@ -511,12 +564,15 @@ export function BookPageView({
                       {
                         backgroundColor: isFocused ? palette.spotlightBg : palette.calloutBg,
                         borderColor: isFocused ? accent : palette.border,
-                        borderLeftColor: accent,
+                        borderLeftWidth: blockIsRTL ? 1 : 4,
+                        borderRightWidth: blockIsRTL ? 4 : 1,
+                        borderLeftColor: blockIsRTL ? (isFocused ? accent : palette.border) : accent,
+                        borderRightColor: blockIsRTL ? accent : (isFocused ? accent : palette.border),
                       },
                       isDimmed && styles.dimmedBlock,
                     ]}
                   >
-                    <View style={styles.calloutHeader}>
+                    <View style={[styles.calloutHeader, blockIsRTL && { justifyContent: 'flex-end' }]}>
                       <View
                         style={[
                           styles.calloutBadge,
@@ -532,6 +588,7 @@ export function BookPageView({
                     <Text
                       style={[
                         styles.calloutBodyText,
+                        dirStyle,
                         {
                           color: palette.ink,
                           fontSize,
@@ -553,9 +610,23 @@ export function BookPageView({
                     onPress={() => handleToggleFocus(block.id)}
                     style={[
                       styles.quoteBox,
+                      blockIsRTL
+                        ? {
+                            borderLeftWidth: 0,
+                            borderRightWidth: 3,
+                            borderRightColor: safeCover,
+                            paddingLeft: 12,
+                            paddingRight: 16,
+                            borderTopRightRadius: 0,
+                            borderBottomRightRadius: 0,
+                            borderTopLeftRadius: 10,
+                            borderBottomLeftRadius: 10,
+                          }
+                        : {
+                            borderLeftColor: safeCover,
+                          },
                       {
-                        borderLeftColor: coverColor,
-                        backgroundColor: isFocused ? palette.spotlightBg : `${coverColor}08`,
+                        backgroundColor: isFocused ? palette.spotlightBg : `${safeCover}08`,
                       },
                       isDimmed && styles.dimmedBlock,
                     ]}
@@ -563,6 +634,7 @@ export function BookPageView({
                     <Text
                       style={[
                         styles.quoteBodyText,
+                        dirStyle,
                         {
                           color: palette.secondaryInk,
                           fontSize,
@@ -574,7 +646,7 @@ export function BookPageView({
                       “{block.text}”
                     </Text>
                     {block.attribution && (
-                      <Text style={[styles.quoteAttribution, { color: palette.mutedInk }]}>
+                      <Text style={[styles.quoteAttribution, dirStyle, { color: palette.mutedInk }]}>
                         — {block.attribution}
                       </Text>
                     )}
@@ -589,9 +661,10 @@ export function BookPageView({
                     onPress={() => handleToggleFocus(block.id)}
                     style={[
                       styles.listItemRow,
+                      blockIsRTL && { flexDirection: 'row-reverse' },
                       {
                         backgroundColor: isFocused ? palette.spotlightBg : 'transparent',
-                        borderColor: isFocused ? `${coverColor}50` : 'transparent',
+                        borderColor: isFocused ? `${safeCover}50` : 'transparent',
                       },
                       isDimmed && styles.dimmedBlock,
                     ]}
@@ -599,6 +672,7 @@ export function BookPageView({
                     <Text
                       style={[
                         styles.listMarkerPlain,
+                        blockIsRTL && { textAlign: 'right' },
                         {
                           color: palette.ink,
                           fontSize,
@@ -613,6 +687,7 @@ export function BookPageView({
                       selectable
                       style={[
                         styles.listItemText,
+                        dirStyle,
                         {
                           color: palette.ink,
                           fontSize,
@@ -633,6 +708,11 @@ export function BookPageView({
               // Separated Editorial Card Mode (optional user choice in Aa drawer)
               if (layoutMode === 'separated') {
                 const highlighted = isBlockHighlighted(block);
+                const sepAccent = highlighted
+                  ? highlightInk
+                  : isFocused
+                  ? safeCover
+                  : `${safeCover}75`;
                 return (
                   <Pressable
                     key={block.id}
@@ -643,27 +723,26 @@ export function BookPageView({
                       styles.separatedParaCard,
                       {
                         backgroundColor: highlighted
-                          ? '#E8C46B24'
+                          ? highlightBg
                           : isFocused
                           ? palette.spotlightBg
                           : palette.calloutBg,
                         borderColor: highlighted
-                          ? '#B98F2F'
+                          ? highlightInk
                           : isFocused
-                          ? coverColor
+                          ? safeCover
                           : palette.border,
-                        borderLeftColor: highlighted
-                          ? '#B98F2F'
-                          : isFocused
-                          ? coverColor
-                          : `${coverColor}75`,
+                        borderLeftWidth: blockIsRTL ? 1 : 3,
+                        borderRightWidth: blockIsRTL ? 3 : 1,
+                        borderLeftColor: blockIsRTL ? (highlighted ? highlightInk : isFocused ? safeCover : palette.border) : sepAccent,
+                        borderRightColor: blockIsRTL ? sepAccent : (highlighted ? highlightInk : isFocused ? safeCover : palette.border),
                       },
                       isDimmed && styles.dimmedBlock,
                     ]}
                   >
                     {isFocused && (
-                      <View style={styles.separatedParaHeader}>
-                        <Text style={[styles.focusedTag, { color: coverColor }]}>
+                      <View style={[styles.separatedParaHeader, blockIsRTL && { justifyContent: 'flex-end' }]}>
+                        <Text style={[styles.focusedTag, { color: safeCover }]}>
                           ● {activeTtsBlockId === block.id ? 'Reading Aloud' : 'Selected'}
                         </Text>
                       </View>
@@ -672,6 +751,7 @@ export function BookPageView({
                       selectable
                       style={[
                         styles.paragraphText,
+                        dirStyle,
                         {
                           color: palette.ink,
                           fontSize,
@@ -690,6 +770,7 @@ export function BookPageView({
               // Default Book Mode: clean paragraphs & titles as in original text (no ¶ markers,
               // no underline boxes, no artificial drop caps or dividers)
               const highlighted = isBlockHighlighted(block);
+              const paraAccent = highlighted ? highlightInk : safeCover;
 
               return (
                 <Pressable
@@ -699,25 +780,33 @@ export function BookPageView({
                   accessibilityLabel={`Paragraph ${paraNum}`}
                   style={[
                     styles.classicParaWrap,
-                    highlighted && {
-                      backgroundColor: '#E8C46B24',
-                      borderLeftWidth: 3,
-                      borderLeftColor: '#B98F2F',
-                      paddingLeft: 12,
-                    },
-                    isFocused && [
-                      styles.classicParaFocused,
-                      {
-                        backgroundColor: highlighted ? '#E8C46B2E' : palette.spotlightBg,
-                        borderLeftColor: highlighted ? '#B98F2F' : coverColor,
-                      },
-                    ],
+                    (highlighted || isFocused) && (
+                      blockIsRTL
+                        ? {
+                            borderRightWidth: 3,
+                            borderRightColor: paraAccent,
+                            paddingRight: 12,
+                            paddingVertical: isFocused ? 10 : 4,
+                            backgroundColor: highlighted
+                              ? isFocused ? highlightBgFocused : highlightBg
+                              : palette.spotlightBg,
+                          }
+                        : {
+                            borderLeftWidth: 3,
+                            borderLeftColor: paraAccent,
+                            paddingLeft: 12,
+                            paddingVertical: isFocused ? 10 : 4,
+                            backgroundColor: highlighted
+                              ? isFocused ? highlightBgFocused : highlightBg
+                              : palette.spotlightBg,
+                          }
+                    ),
                     isDimmed && styles.dimmedBlock,
                   ]}
                 >
                   {activeTtsBlockId === block.id && (
-                    <View style={styles.paraMarginRow}>
-                      <Text style={[styles.focusedTag, { color: coverColor }]}>
+                    <View style={[styles.paraMarginRow, blockIsRTL && { flexDirection: 'row-reverse' }]}>
+                      <Text style={[styles.focusedTag, { color: safeCover }]}>
                         {t('reader.readingAloud')}
                       </Text>
                     </View>
@@ -727,6 +816,7 @@ export function BookPageView({
                     selectable
                     style={[
                       styles.paragraphText,
+                      dirStyle,
                       {
                         color: palette.ink,
                         fontSize,

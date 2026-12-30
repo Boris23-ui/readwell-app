@@ -24,6 +24,11 @@ import { useCoach } from '@/context/CoachContext';
 import { useEntitlements } from '@/context/EntitlementContext';
 import { buildBookFromSnapshot, useFamily } from '@/context/FamilyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useThemeMode } from '@/context/ThemeContext';
+import {
+  ensureReadableAccent,
+  readableTextOnFill,
+} from '@/utils/colorContrast';
 import PdfReader from '@/components/PdfReader';
 import { CoachChatView } from '@/components/CoachChatView';
 import { OwlMascot } from '@/components/OwlMascot';
@@ -72,7 +77,8 @@ export default function ReaderScreen() {
   const { addCard } = useCoach();
   const { isPro, getQuota, hasFeature, openUpgradeModal, refreshEntitlements } = useEntitlements();
   const { effectiveRole, activeKidProfile, sharedBooks, sendPresenceHeartbeat } = useFamily();
-  const { t } = useLanguage();
+  const { t, isRTL } = useLanguage();
+  const { isDark } = useThemeMode();
   const rawBook = getBookById(bookId ?? '');
   const fallbackBook = useMemo(() => {
     if (rawBook || !bookId) return undefined;
@@ -97,7 +103,8 @@ export default function ReaderScreen() {
   const [wordInsight, setWordInsight] = useState<WordInsightResult | null>(null);
   const [fontSizeIdx, setFontSizeIdx] = useState(1); // default 17px
   const [useSerif, setUseSerif] = useState(true); // default Newsreader serif for deep reading
-  const [paperTheme, setPaperTheme] = useState<PaperTheme>('paper');
+  const [paperTheme, setPaperTheme] = useState<PaperTheme>(() => (isDark ? 'night' : 'paper'));
+  const hasExplicitPaperThemeRef = useRef(false);
   const [layoutMode, setLayoutMode] = useState<BookLayoutMode>('classic');
   const [readerViewMode, setReaderViewMode] = useState<'original' | 'study'>('original');
   const [isSimplifying, setIsSimplifying] = useState(false);
@@ -164,6 +171,7 @@ export default function ReaderScreen() {
           setUseSerif(parsed.useSerif);
         }
         if (parsed.paperTheme === 'paper' || parsed.paperTheme === 'sepia' || parsed.paperTheme === 'night') {
+          hasExplicitPaperThemeRef.current = true;
           setPaperTheme(parsed.paperTheme);
         }
         if (parsed.layoutMode === 'classic' || parsed.layoutMode === 'separated') {
@@ -172,6 +180,12 @@ export default function ReaderScreen() {
       })
       .catch(() => { });
   }, []);
+
+  useEffect(() => {
+    if (!hasExplicitPaperThemeRef.current) {
+      setPaperTheme(isDark ? 'night' : 'paper');
+    }
+  }, [isDark]);
 
   const persistReaderPrefs = (
     nextSizeIdx: number,
@@ -671,6 +685,11 @@ export default function ReaderScreen() {
   const fontSize = FONT_SIZES[fontSizeIdx];
   const lineHeight = Math.round(fontSize * 1.72);
   const activePalette = PAPER_PALETTES[paperTheme] ?? PAPER_PALETTES.paper;
+  const pagePrimary = ensureReadableAccent(colors.primary, activePalette.pageBg, 4.5);
+  const pageHoney = ensureReadableAccent(colors.honeyDeep, activePalette.pageBg, 4.5);
+  const pageCover = ensureReadableAccent(book.coverColor, activePalette.pageBg, 4.5);
+  const cardCover = ensureReadableAccent(book.coverColor, colors.card, 4.5);
+  const onCoverText = readableTextOnFill(book.coverColor);
 
   const mins = Math.floor(elapsed / 60);
   const secs = elapsed % 60;
@@ -734,7 +753,7 @@ export default function ReaderScreen() {
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           style={styles.headerBtn}
         >
-          <Feather name="arrow-left" size={20} color={activePalette.ink} />
+          <Feather name={isRTL ? 'arrow-right' : 'arrow-left'} size={20} color={activePalette.ink} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text
@@ -744,8 +763,8 @@ export default function ReaderScreen() {
           >
             {book.title}
           </Text>
-          <View style={[styles.segmentBadge, { backgroundColor: `${book.coverColor}18` }]}>
-            <Text style={[styles.segmentInfo, { color: book.coverColor }]}>
+          <View style={[styles.segmentBadge, { backgroundColor: `${pageCover}18` }]}>
+            <Text style={[styles.segmentInfo, { color: pageCover }]}>
               Page {segmentIndex + 1} of {totalSegments}
               {isCompactHeader ? ` · ${timeStr}` : ''}
             </Text>
@@ -771,14 +790,14 @@ export default function ReaderScreen() {
               styles.iconPillBtn,
               {
                 backgroundColor: isBookmarked ? `${colors.honey}33` : activePalette.calloutBg,
-                borderColor: isBookmarked ? colors.honeyDeep : activePalette.border,
+                borderColor: isBookmarked ? pageHoney : activePalette.border,
               },
             ]}
           >
             <Feather
               name="bookmark"
               size={14}
-              color={isBookmarked ? colors.honeyDeep : activePalette.ink}
+              color={isBookmarked ? pageHoney : activePalette.ink}
             />
           </TouchableOpacity>
           <TouchableOpacity
@@ -788,15 +807,15 @@ export default function ReaderScreen() {
             style={[
               styles.iconPillBtn,
               {
-                backgroundColor: showTtsBar ? `${colors.primary}20` : activePalette.calloutBg,
-                borderColor: showTtsBar ? colors.primary : activePalette.border,
+                backgroundColor: showTtsBar ? `${pagePrimary}20` : activePalette.calloutBg,
+                borderColor: showTtsBar ? pagePrimary : activePalette.border,
               },
             ]}
           >
             <Feather
               name="headphones"
               size={14}
-              color={showTtsBar ? colors.primary : activePalette.ink}
+              color={showTtsBar ? pagePrimary : activePalette.ink}
             />
           </TouchableOpacity>
           <TouchableOpacity
@@ -809,12 +828,12 @@ export default function ReaderScreen() {
             style={[
               styles.typeToggleBtn,
               {
-                backgroundColor: showTypographyBar ? `${colors.primary}20` : activePalette.calloutBg,
-                borderColor: showTypographyBar ? colors.primary : activePalette.border,
+                backgroundColor: showTypographyBar ? `${pagePrimary}20` : activePalette.calloutBg,
+                borderColor: showTypographyBar ? pagePrimary : activePalette.border,
               },
             ]}
           >
-            <Text style={[styles.typeToggleText, { color: showTypographyBar ? colors.primary : activePalette.ink }]}>
+            <Text style={[styles.typeToggleText, { color: showTypographyBar ? pagePrimary : activePalette.ink }]}>
               Aa
             </Text>
           </TouchableOpacity>
@@ -829,12 +848,12 @@ export default function ReaderScreen() {
             style={[
               styles.coachHeaderBtn,
               isCompactHeader && styles.coachHeaderBtnCompact,
-              { backgroundColor: `${colors.primary}18` },
+              { backgroundColor: `${pagePrimary}18` },
             ]}
           >
             <OwlMascot size={16} />
             {!isCompactHeader && (
-              <Text style={[styles.coachHeaderBtnText, { color: colors.primary }]}>{t('tabs.coach')}</Text>
+              <Text style={[styles.coachHeaderBtnText, { color: pagePrimary }]}>{t('tabs.coach')}</Text>
             )}
           </TouchableOpacity>
           {!isCompactHeader && (
@@ -976,6 +995,7 @@ export default function ReaderScreen() {
                     key={themeKey}
                     onPress={() => {
                       Haptics.selectionAsync();
+                      hasExplicitPaperThemeRef.current = true;
                       setPaperTheme(themeKey);
                       persistReaderPrefs(fontSizeIdx, useSerif, themeKey, layoutMode);
                     }}
@@ -1231,15 +1251,15 @@ export default function ReaderScreen() {
                     styles.simplifyBtn,
                     {
                       flex: 1,
-                      borderColor: book.coverColor,
+                      borderColor: pageCover,
                       backgroundColor: activePalette.pageBg,
                     },
                   ]}
                   activeOpacity={0.7}
                   disabled={isSimplifying}
                 >
-                  <Feather name="zap" size={15} color={book.coverColor} />
-                  <Text style={[styles.simplifyBtnText, { color: book.coverColor }]}>
+                  <Feather name="zap" size={15} color={pageCover} />
+                  <Text style={[styles.simplifyBtnText, { color: pageCover }]}>
                     {isSimplifying ? t('reader.simplifying') : t('reader.simplifySection')}
                   </Text>
                 </TouchableOpacity>
@@ -1255,14 +1275,14 @@ export default function ReaderScreen() {
               style={[
                 styles.coachDiscussBtn,
                 {
-                  borderColor: book.coverColor,
+                  borderColor: pageCover,
                   backgroundColor: activePalette.pageBg,
                 },
               ]}
               activeOpacity={0.8}
             >
               <OwlMascot size={20} variant="reading" />
-              <Text style={[styles.coachDiscussBtnText, { color: book.coverColor }]}>
+              <Text style={[styles.coachDiscussBtnText, { color: pageCover }]}>
                 {t('reader.discussWithCoach')}
               </Text>
             </TouchableOpacity>
@@ -1278,8 +1298,8 @@ export default function ReaderScreen() {
                 end={{ x: 1, y: 1 }}
                 style={styles.doneBtn}
               >
-                <Feather name="check-circle" size={20} color="#FFF" />
-                <Text style={styles.doneBtnText}>{t('reader.finishedReadingPage')}</Text>
+                <Feather name="check-circle" size={20} color={onCoverText} />
+                <Text style={[styles.doneBtnText, { color: onCoverText }]}>{t('reader.finishedReadingPage')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>
@@ -1317,8 +1337,8 @@ export default function ReaderScreen() {
           ]}
         >
           <View style={styles.quizCardHandle} />
-          <View style={[styles.quizIconCircle, { backgroundColor: `${book.coverColor}20` }]}>
-            <Feather name="help-circle" size={26} color={book.coverColor} />
+          <View style={[styles.quizIconCircle, { backgroundColor: `${cardCover}20` }]}>
+            <Feather name="help-circle" size={26} color={cardCover} />
           </View>
           <Text style={[styles.quizCardTitle, { color: colors.foreground }]}>
             {t('reader.quickCheckTitle')}
@@ -1346,8 +1366,8 @@ export default function ReaderScreen() {
             style={[styles.quizBtn, { backgroundColor: book.coverColor }]}
             activeOpacity={0.85}
           >
-            <Text style={styles.quizBtnText}>{t('reader.takeQuiz')}</Text>
-            <Feather name="arrow-right" size={18} color="#FFF" />
+            <Text style={[styles.quizBtnText, { color: onCoverText }]}>{t('reader.takeQuiz')}</Text>
+            <Feather name={isRTL ? 'arrow-left' : 'arrow-right'} size={18} color={onCoverText} />
           </TouchableOpacity>
           <TouchableOpacity testID="reader-skip-quiz-btn" onPress={handleSkipQuiz} style={styles.skipBtn}>
             <Text style={[styles.skipBtnText, { color: colors.mutedForeground }]}>

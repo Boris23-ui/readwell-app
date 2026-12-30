@@ -30,6 +30,10 @@ import {
   resolveRoleBackdropArt,
   resolveRoleBackdropOpacity,
 } from '@/constants/culturalThemes';
+import {
+  containsRTLScript,
+  ensureReadableAccent,
+} from '@/utils/colorContrast';
 import { generateQuiz, evaluateReflection } from '@/utils/api';
 import { Question, Quiz } from '@/types';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
@@ -99,7 +103,7 @@ export default function QuizScreen() {
   const { user } = useAuth();
   const { openUpgradeModal, refreshEntitlements } = useEntitlements();
   const { effectiveRole, activeKidProfile, sharedBooks, reportReadingProgress } = useFamily();
-  const { t } = useLanguage();
+  const { t, isRTL } = useLanguage();
   const { isDark, culturalTheme } = useThemeMode();
   const currentUserId = user?.uid || 'guest_user';
   const { getBookById, addBook, profile, cacheSegmentQuiz, updateBook, getTodayActivity } = useApp();
@@ -545,6 +549,13 @@ export default function QuizScreen() {
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top + 8;
   const botPad = Platform.OS === 'web' ? 34 : insets.bottom + 12;
+  const quizAccentOnBg = ensureReadableAccent(book.coverColor || colors.primary, colors.background, 4.5);
+  const quizAccentOnCard = ensureReadableAccent(book.coverColor || colors.primary, colors.card, 4.5);
+  const promptIsRTL = isRTL || containsRTLScript(question.prompt);
+  const promptDirStyle = {
+    writingDirection: promptIsRTL ? ('rtl' as const) : ('ltr' as const),
+    textAlign: promptIsRTL ? ('right' as const) : ('left' as const),
+  };
 
   return (
     <KeyboardAvoidingView
@@ -597,7 +608,7 @@ export default function QuizScreen() {
                   i < safeCurrentQ
                     ? colors.sageDeep
                     : i === safeCurrentQ
-                      ? book.coverColor
+                      ? quizAccentOnBg
                       : colors.muted,
               },
             ]}
@@ -619,8 +630,14 @@ export default function QuizScreen() {
         </View>
         <Animated.View style={{ transform: [{ translateX: slideAnim as any }] }}>
           {/* Question type tag */}
-          <View style={[styles.typeTag, { backgroundColor: `${book.coverColor}15` }]}>
-            <Text style={[styles.typeTagText, { color: book.coverColor }]}>
+          <View
+            style={[
+              styles.typeTag,
+              promptIsRTL && { alignSelf: 'flex-end' },
+              { backgroundColor: `${quizAccentOnBg}1C` },
+            ]}
+          >
+            <Text testID="quiz-type-tag-text" style={[styles.typeTagText, { color: quizAccentOnBg }]}>
               {question.type === 'recall'
                 ? t('quiz.recall')
                 : question.type === 'vocabulary'
@@ -632,7 +649,7 @@ export default function QuizScreen() {
           </View>
 
           {/* Question */}
-          <Text style={[styles.questionText, { color: colors.foreground }]}>
+          <Text style={[styles.questionText, promptDirStyle, { color: colors.foreground }]}>
             {question.prompt}
           </Text>
 
@@ -643,6 +660,7 @@ export default function QuizScreen() {
                 let bg = colors.card;
                 let border = colors.border;
                 let textColor = colors.foreground;
+                const optIsRTL = isRTL || containsRTLScript(option);
 
                 if (revealed) {
                   if (i === question.correctIndex) {
@@ -655,8 +673,8 @@ export default function QuizScreen() {
                     textColor = colors.destructive;
                   }
                 } else if (currentAnswer === i) {
-                  bg = `${book.coverColor}15`;
-                  border = book.coverColor;
+                  bg = `${quizAccentOnCard}1A`;
+                  border = quizAccentOnCard;
                 }
 
                 return (
@@ -664,7 +682,11 @@ export default function QuizScreen() {
                     key={i}
                     testID={`quiz-option-${i}`}
                     onPress={() => handleSelectOption(i)}
-                    style={[styles.option, { backgroundColor: bg, borderColor: border }]}
+                    style={[
+                      styles.option,
+                      optIsRTL && { flexDirection: 'row-reverse' },
+                      { backgroundColor: bg, borderColor: border },
+                    ]}
                     activeOpacity={revealed ? 1 : 0.75}
                   >
                     <View style={[styles.optionLetter, { backgroundColor: `${border}30` }]}>
@@ -672,7 +694,18 @@ export default function QuizScreen() {
                         {String.fromCharCode(65 + i)}
                       </Text>
                     </View>
-                    <Text style={[styles.optionText, { color: textColor }]}>{option}</Text>
+                    <Text
+                      style={[
+                        styles.optionText,
+                        {
+                          color: textColor,
+                          writingDirection: optIsRTL ? 'rtl' : 'ltr',
+                          textAlign: optIsRTL ? 'right' : 'left',
+                        },
+                      ]}
+                    >
+                      {option}
+                    </Text>
                     {revealed && i === question.correctIndex && (
                       <Feather name="check" size={16} color={colors.sageDeep} />
                     )}
@@ -690,7 +723,13 @@ export default function QuizScreen() {
             <TextInput
               style={[
                 styles.freeText,
-                { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground },
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  color: colors.foreground,
+                  writingDirection: isRTL || containsRTLScript(freeText) ? 'rtl' : 'ltr',
+                  textAlign: isRTL || containsRTLScript(freeText) ? 'right' : 'left',
+                },
               ]}
               placeholder={t('quiz.reflectionPlaceholder')}
               placeholderTextColor={colors.mutedForeground}
@@ -731,22 +770,76 @@ export default function QuizScreen() {
                 </Text>
               </View>
               {question.explanation && (
-                <View style={[styles.evidenceBox, { backgroundColor: `${colors.sage}15`, borderColor: `${colors.sageDeep}40` }]}>
+                <View
+                  style={[
+                    styles.evidenceBox,
+                    (isRTL || containsRTLScript(question.explanation)) && { flexDirection: 'row-reverse' },
+                    { backgroundColor: `${colors.sage}15`, borderColor: `${colors.sageDeep}40` },
+                  ]}
+                >
                   <Feather name="info" size={14} color={colors.sageDeep} />
                   <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.sageDeep, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('quiz.why')}</Text>
-                    <Text style={[styles.evidenceText, { color: colors.foreground, fontStyle: 'normal' }]}>
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontFamily: 'Inter_600SemiBold',
+                        color: colors.sageDeep,
+                        textTransform: 'uppercase',
+                        letterSpacing: 0.5,
+                        textAlign: isRTL || containsRTLScript(question.explanation) ? 'right' : 'left',
+                      }}
+                    >
+                      {t('quiz.why')}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.evidenceText,
+                        {
+                          color: colors.foreground,
+                          fontStyle: 'normal',
+                          writingDirection: isRTL || containsRTLScript(question.explanation) ? 'rtl' : 'ltr',
+                          textAlign: isRTL || containsRTLScript(question.explanation) ? 'right' : 'left',
+                        },
+                      ]}
+                    >
                       {question.explanation}
                     </Text>
                   </View>
                 </View>
               )}
               {question.evidenceQuote && (
-                <View style={[styles.evidenceBox, { backgroundColor: `${book.coverColor}10`, borderColor: `${book.coverColor}30` }]}>
-                  <Feather name="book-open" size={14} color={book.coverColor} />
+                <View
+                  style={[
+                    styles.evidenceBox,
+                    (isRTL || containsRTLScript(question.evidenceQuote)) && { flexDirection: 'row-reverse' },
+                    { backgroundColor: `${quizAccentOnBg}14`, borderColor: `${quizAccentOnBg}42` },
+                  ]}
+                >
+                  <Feather name="book-open" size={14} color={quizAccentOnBg} />
                   <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: book.coverColor, textTransform: 'uppercase', letterSpacing: 0.5 }}>{t('quiz.whereTextSaid')}</Text>
-                    <Text style={[styles.evidenceText, { color: colors.foreground }]}>
+                    <Text
+                      testID="quiz-evidence-label"
+                      style={{
+                        fontSize: 13,
+                        fontFamily: 'Inter_600SemiBold',
+                        color: quizAccentOnBg,
+                        textTransform: 'uppercase',
+                        letterSpacing: 0.5,
+                        textAlign: isRTL || containsRTLScript(question.evidenceQuote) ? 'right' : 'left',
+                      }}
+                    >
+                      {t('quiz.whereTextSaid')}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.evidenceText,
+                        {
+                          color: colors.foreground,
+                          writingDirection: isRTL || containsRTLScript(question.evidenceQuote) ? 'rtl' : 'ltr',
+                          textAlign: isRTL || containsRTLScript(question.evidenceQuote) ? 'right' : 'left',
+                        },
+                      ]}
+                    >
                       "{question.evidenceQuote}"
                     </Text>
                   </View>
@@ -804,7 +897,7 @@ export default function QuizScreen() {
             <Text style={[styles.footerBtnText, { color: '#1F1C18' }]}>
               {isLast ? t('quiz.seeResults') : t('quiz.nextQuestion')}
             </Text>
-            <Feather name="arrow-right" size={18} color="#1F1C18" />
+            <Feather name={isRTL ? 'arrow-left' : 'arrow-right'} size={18} color="#1F1C18" />
           </TouchableOpacity>
         )}
       </View>
