@@ -45,7 +45,35 @@ import type {
 
 export const PENDING_PARENT_SETUP_KEY = '@readwell/pending-parent-setup';
 export const PENDING_KID_INVITE_KEY = '@readwell/pending-kid-invite';
+export const PENDING_ROLE_SELECTION_KEY = '@readwell/pending-role-selection';
 const FAMILY_STATE_CACHE_BASE = '@readwell/family-state';
+
+export interface ResolveEffectiveRoleInput {
+  activeKidPreviewId: string | null;
+  pendingRole?: AccountRole | null;
+  accountRole?: AccountRole | null;
+  viewerRole?: FamilyStateSnapshot['viewerRole'] | null;
+  hasFamily: boolean;
+  userId: string;
+}
+
+export function resolveEffectiveRole(input: ResolveEffectiveRoleInput): AccountRole {
+  if (input.activeKidPreviewId) return 'kid';
+  if (
+    input.pendingRole === 'individual' ||
+    input.pendingRole === 'parent' ||
+    input.pendingRole === 'kid'
+  ) {
+    return input.pendingRole;
+  }
+  if (input.accountRole === 'individual') return 'individual';
+  if (input.accountRole === 'kid') return 'kid';
+  if (input.accountRole === 'parent') return 'parent';
+  if (input.userId !== 'guest_user' && input.hasFamily) {
+    return input.viewerRole === 'kid' ? 'kid' : 'parent';
+  }
+  return 'individual';
+}
 
 const KID_AVATAR_COLORS = [
   '#CF6D4D',
@@ -236,7 +264,11 @@ export interface FamilyContextValue {
   enterKidMode: (kidId: string) => void;
   exitKidMode: () => void;
   switchToParentMode: () => Promise<void>;
-  shareInvite: (kid?: KidProfile) => Promise<ShareInviteResult>;
+  switchToIndividualMode: () => Promise<void>;
+  shareInvite: (
+    kid?: KidProfile,
+    override?: { inviteCode?: string; parentName?: string; kidNames?: string[] },
+  ) => Promise<ShareInviteResult>;
 }
 
 const FamilyContext = createContext<FamilyContextValue | null>(null);
@@ -480,7 +512,7 @@ export function buildBookFromSnapshot(assignment: SharedBookAssignment): Book | 
 }
 
 export function FamilyProvider({ children }: { children: React.ReactNode }) {
-  const { user, loading: authLoading } = useAuth();
+  const { user, isGuest, loading: authLoading } = useAuth();
   const { profile, books, updateProfile, addBook, isLoading: appLoading } = useApp();
 
   const userId = user?.uid || 'guest_user';
@@ -488,6 +520,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
 
   const [state, setState] = useState<FamilyStateSnapshot>(EMPTY_FAMILY_STATE);
   const [activeKidPreviewId, setActiveKidPreviewId] = useState<string | null>(null);
+  const [pendingRole, setPendingRole] = useState<AccountRole | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -513,12 +546,18 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Derived role & active kid
-  const effectiveRole: AccountRole = useMemo(() => {
-    if (activeKidPreviewId) return 'kid';
-    if (profile.accountRole === 'kid') return 'kid';
-    if (profile.accountRole === 'parent' || Boolean(state.family)) return 'parent';
-    return 'individual';
-  }, [activeKidPreviewId, profile.accountRole, state.family]);
+  const effectiveRole: AccountRole = useMemo(
+    () =>
+      resolveEffectiveRole({
+        activeKidPreviewId,
+        pendingRole,
+        accountRole: profile.accountRole,
+        viewerRole: state.viewerRole,
+        hasFamily: Boolean(state.family),
+        userId,
+      }),
+    [activeKidPreviewId, pendingRole, profile.accountRole, state.viewerRole, state.family, userId],
+  );
 
   const activeKidId = useMemo(() => {
     if (activeKidPreviewId) return activeKidPreviewId;
@@ -589,18 +628,17 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
         });
         return normalized;
       } catch (err: any) {
-        if (isNetworkUnavailableError(err)) {
-          const offline = buildOfflineParentState(userId, payload, stateRef.current);
-          await persistSnapshot(offline);
-          await updateProfile({
-            accountRole: 'parent',
-            familyId: offline.family?.id,
-            parentName: offline.family?.parentName,
-          });
-          return offline;
+        if (!isNetworkUnavailableError(err)) {
+          setLastError(err?.message || 'Failed to set up family');
         }
-        setLastError(err?.message || 'Failed to set up family');
-        throw err;
+        const offline = buildOfflineParentState(userId, payload, stateRef.current);
+        await persistSnapshot(offline);
+        await updateProfile({
+          accountRole: 'parent',
+          familyId: offline.family?.id,
+          parentName: offline.family?.parentName,
+        });
+        return offline;
       }
     },
     [persistSnapshot, updateProfile, userId],
@@ -636,6 +674,12 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
   // Hydrate cache + apply pending parent/kid setups on mount or auth change
   useEffect(() => {
     if (authLoading || appLoading) return;
+    if (!user && !isGuest) {
+      setState(EMPTY_FAMILY_STATE);
+      setPendingRole(null);
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
 
     const hydrate = async () => {
@@ -653,34 +697,74 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // 2. Apply pending parent setup or kid invite saved during login
+        // 2. Apply pending role selection / parent setup / kid invite saved during login
         let appliedPendingRemote = false;
         if (!applyingPendingRef.current) {
           applyingPendingRef.current = true;
           try {
-            const pendingParent = await loadPendingParentSetup();
-            if (pendingParent && !cancelled) {
-              try {
-                await setupParentFamily({
-                  parentName: pendingParent.parentName || profile.name || user?.displayName || undefined,
-                  inviteCode: pendingParent.inviteCode,
-                  kids: pendingParent.kids,
-                });
-                await clearPendingParentSetup();
-                appliedPendingRemote = true;
-              } catch (err) {
-                console.warn('Auto-apply pending parent setup failed:', err);
-              }
+            const rawPendingRole = (await AsyncStorage.getItem(PENDING_ROLE_SELECTION_KEY))?.trim();
+            const normalizedPendingRole: AccountRole | null =
+              rawPendingRole === 'individual' ||
+              rawPendingRole === 'parent' ||
+              rawPendingRole === 'kid'
+                ? rawPendingRole
+                : null;
+            if (normalizedPendingRole && !cancelled) {
+              setPendingRole(normalizedPendingRole);
             }
 
-            const pendingKidCode = await AsyncStorage.getItem(PENDING_KID_INVITE_KEY);
-            if (pendingKidCode && pendingKidCode.trim() && !cancelled) {
+            const pendingParent = await loadPendingParentSetup();
+            const pendingKidCode = (await AsyncStorage.getItem(PENDING_KID_INVITE_KEY))?.trim();
+
+            if (rawPendingRole === 'individual' && !cancelled) {
+              await AsyncStorage.multiRemove([
+                PENDING_ROLE_SELECTION_KEY,
+                PENDING_KID_INVITE_KEY,
+              ]);
+              await clearPendingParentSetup();
+              setActiveKidPreviewId(null);
+              await updateProfile({ accountRole: 'individual' });
+              appliedPendingRemote = true;
+            } else if ((pendingParent || rawPendingRole === 'parent') && !cancelled) {
+              await AsyncStorage.multiRemove([
+                PENDING_KID_INVITE_KEY,
+                PENDING_ROLE_SELECTION_KEY,
+              ]);
+              if (pendingParent) {
+                try {
+                  await setupParentFamily({
+                    parentName:
+                      pendingParent.parentName || profile.name || user?.displayName || undefined,
+                    inviteCode: pendingParent.inviteCode,
+                    kids: pendingParent.kids,
+                  });
+                  await clearPendingParentSetup();
+                } catch (err) {
+                  console.warn('Auto-apply pending parent setup failed:', err);
+                }
+              } else {
+                const remote = await refreshFamily({ silent: true });
+                await updateProfile({
+                  accountRole: 'parent',
+                  ...(remote?.family?.id
+                    ? {
+                        familyId: remote.family.id,
+                        parentName: remote.family.parentName,
+                      }
+                    : {}),
+                });
+              }
+              appliedPendingRemote = true;
+            } else if (pendingKidCode && !cancelled) {
+              await clearPendingParentSetup();
+              await AsyncStorage.removeItem(PENDING_ROLE_SELECTION_KEY);
               try {
-                await joinAsKid(pendingKidCode.trim());
-                await AsyncStorage.removeItem(PENDING_KID_INVITE_KEY);
+                await joinAsKid(pendingKidCode);
                 appliedPendingRemote = true;
               } catch (err) {
                 console.warn('Auto-apply pending kid invite failed:', err);
+              } finally {
+                await AsyncStorage.removeItem(PENDING_KID_INVITE_KEY);
               }
             }
           } finally {
@@ -688,12 +772,15 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // 3. Fetch live state if relevant
-        if (!cancelled && !appliedPendingRemote) {
+        // 3. Fetch live state only when relevant (never leak shared guest_user family into Individual)
+        if (!cancelled && !appliedPendingRemote && profile.accountRole !== 'individual' && userId !== 'guest_user') {
           await refreshFamily({ silent: true });
         }
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) {
+          setPendingRole(null);
+          setIsLoading(false);
+        }
       }
     };
 
@@ -703,7 +790,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, authLoading, appLoading]);
+  }, [userId, user, isGuest, authLoading, appLoading]);
 
   // Sync newly shared books assigned to the active kid into CloudAppContext
   useEffect(() => {
@@ -1264,17 +1351,46 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
 
   const switchToParentMode = useCallback(async () => {
     setActiveKidPreviewId(null);
-    await updateProfile({ accountRole: 'parent' });
+    setPendingRole(null);
+    await AsyncStorage.multiRemove([PENDING_KID_INVITE_KEY, PENDING_ROLE_SELECTION_KEY]);
+    await updateProfile({
+      accountRole: 'parent',
+      ...(stateRef.current.family?.id
+        ? {
+            familyId: stateRef.current.family.id,
+            parentName: stateRef.current.family.parentName,
+          }
+        : {}),
+    });
+  }, [updateProfile]);
+
+  const switchToIndividualMode = useCallback(async () => {
+    setActiveKidPreviewId(null);
+    setPendingRole(null);
+    await clearPendingParentSetup();
+    await AsyncStorage.multiRemove([PENDING_KID_INVITE_KEY, PENDING_ROLE_SELECTION_KEY]);
+    await updateProfile({ accountRole: 'individual' });
   }, [updateProfile]);
 
   const shareInvite = useCallback(
-    async (kid?: KidProfile): Promise<ShareInviteResult> => {
-      const code = kid?.inviteCode || stateRef.current.family?.inviteCode || generateLocalInviteCode();
-      const parentName = stateRef.current.family?.parentName || profile.parentName || profile.name;
+    async (
+      kid?: KidProfile,
+      override?: { inviteCode?: string; parentName?: string; kidNames?: string[] },
+    ): Promise<ShareInviteResult> => {
+      const code =
+        override?.inviteCode ||
+        kid?.inviteCode ||
+        stateRef.current.family?.inviteCode ||
+        generateLocalInviteCode();
+      const parentName =
+        override?.parentName ||
+        stateRef.current.family?.parentName ||
+        profile.parentName ||
+        profile.name;
       const message = buildFamilyShareMessage(
         code,
         parentName,
-        kid ? [kid.name] : stateRef.current.kids.map((k) => k.name),
+        override?.kidNames || (kid ? [kid.name] : stateRef.current.kids.map((k) => k.name)),
       );
 
       if (Platform.OS === 'web') {
@@ -1348,6 +1464,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       enterKidMode,
       exitKidMode,
       switchToParentMode,
+      switchToIndividualMode,
       shareInvite,
     }),
     [
@@ -1377,6 +1494,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       enterKidMode,
       exitKidMode,
       switchToParentMode,
+      switchToIndividualMode,
       shareInvite,
     ],
   );

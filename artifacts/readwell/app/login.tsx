@@ -20,9 +20,12 @@ import { Feather } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import {
   PENDING_KID_INVITE_KEY,
+  PENDING_ROLE_SELECTION_KEY,
   buildFamilyShareMessage,
+  clearPendingParentSetup,
   generateLocalInviteCode,
   savePendingParentSetup,
+  useFamily,
 } from '@/context/FamilyContext';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -127,6 +130,7 @@ export default function LoginScreen() {
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
   const router = useRouter();
   const { user, signInWithGoogle, signInWithApple, signIn, signUp, continueAsGuest, devBypassLogin } = useAuth();
+  const { joinAsKid } = useFamily();
 
   useEffect(() => {
     if (params.mode === 'signup') {
@@ -162,7 +166,11 @@ export default function LoginScreen() {
 
   const handleSelectRole = (role: Extract<AccountRole, 'individual' | 'parent'>) => {
     setSelectedRole(role);
-    if (role === 'parent') {
+    setShowKidJoin(false);
+    AsyncStorage.removeItem(PENDING_KID_INVITE_KEY).catch(() => {});
+    if (role === 'individual') {
+      clearPendingParentSetup().catch(() => {});
+    } else if (role === 'parent') {
       setIsLogin(false);
       setShowEmailForm(true);
     }
@@ -188,21 +196,32 @@ export default function LoginScreen() {
     });
   };
 
-  const persistPendingParentIfNeeded = async () => {
-    if (selectedRole !== 'parent') return;
-    const normalizedKids = kidNames
-      .slice(0, kidCount)
-      .map((name, idx) => ({
-        name: name.trim() || `Kid ${idx + 1}`,
-        ageBand: '8-12',
-        readingLevel: 'beginner',
-      }));
-    await savePendingParentSetup({
-      role: 'parent',
-      inviteCode: familyInviteCode,
-      kids: normalizedKids,
-      createdAt: new Date().toISOString(),
-    });
+  const prepareRoleForAuth = async (opts?: { isSignInFlow?: boolean }) => {
+    await AsyncStorage.removeItem(PENDING_KID_INVITE_KEY);
+    if (selectedRole === 'individual') {
+      await clearPendingParentSetup();
+      await AsyncStorage.setItem(PENDING_ROLE_SELECTION_KEY, 'individual');
+      return;
+    }
+    await AsyncStorage.setItem(PENDING_ROLE_SELECTION_KEY, 'parent');
+    const hasEnteredKidNames = kidNames.slice(0, kidCount).some((n) => n.trim().length > 0);
+    if (!opts?.isSignInFlow || hasEnteredKidNames) {
+      const normalizedKids = kidNames
+        .slice(0, kidCount)
+        .map((name, idx) => ({
+          name: name.trim() || `Kid ${idx + 1}`,
+          ageBand: '8-12',
+          readingLevel: 'beginner',
+        }));
+      await savePendingParentSetup({
+        role: 'parent',
+        inviteCode: familyInviteCode,
+        kids: normalizedKids,
+        createdAt: new Date().toISOString(),
+      });
+    } else {
+      await clearPendingParentSetup();
+    }
   };
 
   const handleShareKidsInvite = async () => {
@@ -268,13 +287,20 @@ export default function LoginScreen() {
     }
     setIsKidJoinLoading(true);
     try {
-      await AsyncStorage.setItem(PENDING_KID_INVITE_KEY, code);
-      if (!user) {
+      await clearPendingParentSetup();
+      await AsyncStorage.removeItem(PENDING_ROLE_SELECTION_KEY);
+      if (!user || user.provider === 'guest') {
         await continueAsGuest({ distinctRole: 'kid' });
       }
+      await joinAsKid(code);
+      await AsyncStorage.removeItem(PENDING_KID_INVITE_KEY);
       router.replace(safeRedirect as any);
-    } catch {
-      await showAlert(t('auth.alertCouldNotJoinTitle'), t('auth.alertCouldNotJoinMsg'));
+    } catch (err: any) {
+      await AsyncStorage.removeItem(PENDING_KID_INVITE_KEY);
+      await showAlert(
+        t('auth.alertCouldNotJoinTitle'),
+        err?.message || t('auth.alertCouldNotJoinMsg'),
+      );
     } finally {
       setIsKidJoinLoading(false);
     }
@@ -283,7 +309,7 @@ export default function LoginScreen() {
   const handleAppleAuth = async () => {
     setIsAppleLoading(true);
     try {
-      await persistPendingParentIfNeeded();
+      await prepareRoleForAuth();
       await signInWithApple();
       router.replace(safeRedirect as any);
     } catch (error: any) {
@@ -301,7 +327,7 @@ export default function LoginScreen() {
   const handleGoogleAuth = async () => {
     setIsGoogleLoading(true);
     try {
-      await persistPendingParentIfNeeded();
+      await prepareRoleForAuth();
       await signInWithGoogle();
       router.replace(safeRedirect as any);
     } catch (error: any) {
@@ -350,12 +376,12 @@ export default function LoginScreen() {
 
     setIsEmailLoading(true);
     try {
-      await persistPendingParentIfNeeded();
+      await prepareRoleForAuth({ isSignInFlow: isLogin });
       if (isLogin) {
         setConfirmationMessage(null);
         await signIn(email.trim(), password);
       } else {
-        const res = await signUp(email.trim(), password, language);
+        const res = await signUp(email.trim(), password, language, selectedRole);
         if (res && res.confirmationRequired) {
           setConfirmationMessage(t('auth.accountCreatedConfirm', { email: email.trim() }));
           setIsLogin(true);
@@ -374,8 +400,8 @@ export default function LoginScreen() {
   const handleGuestMode = async () => {
     setIsGuestLoading(true);
     try {
-      await persistPendingParentIfNeeded();
-      await continueAsGuest(selectedRole === 'parent' ? { distinctRole: 'parent' } : undefined);
+      await prepareRoleForAuth();
+      await continueAsGuest({ distinctRole: selectedRole });
       router.replace(safeRedirect as any);
     } catch (error: any) {
       await showAlert(t('common.error'), t('auth.alertGuestErrorMsg'));
@@ -420,6 +446,17 @@ export default function LoginScreen() {
             </View>
             <Text style={[styles.title, { color: colors.foreground }]}>
               <Text style={{ color: colors.primary }}>Lire</Text>
+            </Text>
+            <Text
+              style={{
+                fontSize: 12,
+                fontFamily: 'Inter_600SemiBold',
+                letterSpacing: 1.1,
+                color: colors.mutedForeground,
+                marginTop: -2,
+              }}
+            >
+              by ReadWell
             </Text>
             <Text style={[styles.subtitle, { color: colors.mutedForeground }, dirStyle]}>
               {t('auth.subtitle')}
@@ -473,7 +510,20 @@ export default function LoginScreen() {
           </View>
 
           {/* Parent Setup Card */}
-          {selectedRole === 'parent' && (
+          {selectedRole === 'parent' && showEmailForm && isLogin ? (
+            <View
+              testID="login-parent-signin-note"
+              style={[
+                styles.parentSetupCard,
+                { backgroundColor: colors.cardFelt, borderColor: `${colors.honeyDeep}45`, flexDirection: 'row', alignItems: 'center', gap: 10 },
+              ]}
+            >
+              <Feather name="users" size={16} color={colors.honeyDeep} />
+              <Text style={[styles.parentSetupSub, { color: colors.foreground, flex: 1 }, dirStyle]}>
+                Signing in to your existing Parent Family Salon
+              </Text>
+            </View>
+          ) : selectedRole === 'parent' && (
             <View
               style={[
                 styles.parentSetupCard,

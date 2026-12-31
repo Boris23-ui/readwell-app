@@ -66,7 +66,7 @@ export default function ProfileScreen() {
   const { tabBar, maxContentWidth } = useResponsive();
   const { openLocalAi } = useLocalSearchParams<{ openLocalAi?: string }>();
   const { profile, books, updateProfile } = useApp();
-  const { user, isGuest, signOut } = useAuth();
+  const { user, isGuest, signOut, continueAsGuest } = useAuth();
   const { flashcards } = useCoach();
   const { isPro, entitlement, getQuota, hasFeature, openUpgradeModal } = useEntitlements();
   const {
@@ -80,6 +80,8 @@ export default function ProfileScreen() {
     enterKidMode,
     exitKidMode,
     setupParentFamily,
+    switchToParentMode,
+    switchToIndividualMode,
   } = useFamily();
   const [showTokenModal, setShowTokenModal] = useState(false);
   const [showThemeModal, setShowThemeModal] = useState(false);
@@ -259,6 +261,9 @@ export default function ProfileScreen() {
     if (isSettingUpParent) return;
     setIsSettingUpParent(true);
     try {
+      if (!user) {
+        await continueAsGuest({ distinctRole: 'parent' });
+      }
       const cleanParent = setupParentName.trim() || profile?.name || 'Parent';
       const cleanKid = setupKidName.trim();
       await setupParentFamily({
@@ -298,7 +303,11 @@ export default function ProfileScreen() {
   };
 
   const xpProgress = getXpProgressInLevel(profile?.xp ?? 0);
-  const profileName = (profile?.name || 'Reader').trim();
+  const profileName = (
+    effectiveRole === 'kid' && activeKidProfile?.name
+      ? activeKidProfile.name
+      : profile?.name || 'Reader'
+  ).trim();
   const initials = (profileName || 'R')
     .split(' ')
     .filter(Boolean)
@@ -431,7 +440,8 @@ export default function ProfileScreen() {
 
       </Animated.View>
 
-      {/* Subscription & Usage — felt card */}
+      {/* Subscription & Usage — felt card (hidden for kids) */}
+      {effectiveRole !== 'kid' && (
       <Animated.View
         testID="profile-billing-card"
         entering={FadeInDown.delay(240).springify()}
@@ -513,6 +523,7 @@ export default function ProfileScreen() {
           />
         </TouchableOpacity>
       </Animated.View>
+      )}
 
       {/* Family Hub — role-aware */}
       <Animated.View
@@ -702,6 +713,22 @@ export default function ProfileScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+
+            <TouchableOpacity
+              testID="profile-switch-individual-mode-btn"
+              onPress={async () => {
+                await switchToIndividualMode();
+                showToast('Switched to Individual Reading Atelier', 'success');
+                router.replace('/(tabs)');
+              }}
+              style={[styles.billingCtaBtn, { backgroundColor: colors.muted }]}
+              activeOpacity={0.85}
+            >
+              <Text style={[styles.billingCtaText, { color: colors.foreground }]}>
+                Switch to Individual Reading Atelier
+              </Text>
+              <Feather name="arrow-right" size={15} color={colors.foreground} />
+            </TouchableOpacity>
           </View>
         )}
 
@@ -738,61 +765,86 @@ export default function ProfileScreen() {
 
         {effectiveRole === 'individual' && (
           <View style={{ gap: 10 }}>
-            <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }, dirStyle]}>
-              {t('profile.haveKidsPrompt')}
-            </Text>
-            {showParentSetup ? (
-              <View style={{ gap: 8 }}>
-                <TextInput
-                  value={setupParentName}
-                  onChangeText={setSetupParentName}
-                  placeholder={t('profile.parentNameSetupPlaceholder')}
-                  placeholderTextColor={colors.mutedForeground}
-                  style={[
-                    styles.nameInput,
-                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
-                  ]}
-                />
-                <TextInput
-                  value={setupKidName}
-                  onChangeText={setSetupKidName}
-                  placeholder={t('profile.firstChildPlaceholder')}
-                  placeholderTextColor={colors.mutedForeground}
-                  style={[
-                    styles.nameInput,
-                    { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
-                  ]}
-                />
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TouchableOpacity
-                    onPress={() => setShowParentSetup(false)}
-                    style={[styles.familyFooterBtn, { backgroundColor: colors.muted, borderColor: colors.border }]}
-                  >
-                    <Text style={[styles.familyFooterBtnText, { color: colors.foreground }]}>{t('common.cancel')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={handleSwitchToParent}
-                    disabled={isSettingUpParent}
-                    style={[styles.familyFooterBtn, { backgroundColor: colors.honey, borderColor: colors.honeyDeep }]}
-                  >
-                    <Text style={[styles.familyFooterBtnText, { color: '#1F1C18' }]}>
-                      {isSettingUpParent ? t('profile.switching') : t('profile.startParentMode')}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : (
-              <TouchableOpacity
-                testID="profile-switch-parent-mode-btn"
-                onPress={() => setShowParentSetup(true)}
-                style={[styles.billingCtaBtn, { backgroundColor: colors.muted }]}
-                activeOpacity={0.85}
-              >
-                <Text style={[styles.billingCtaText, { color: colors.foreground }]}>
-                  {t('profile.switchToParentMode')}
+            {family && user?.uid && user.uid !== 'guest_user' ? (
+              <>
+                <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }, dirStyle]}>
+                  Your Parent Family Salon is ready whenever you want to check on your readers.
                 </Text>
-                <Feather name="arrow-right" size={15} color={colors.foreground} />
-              </TouchableOpacity>
+                <TouchableOpacity
+                  testID="profile-switch-parent-mode-btn"
+                  onPress={async () => {
+                    await switchToParentMode();
+                    showToast('Returned to Parent Family Salon', 'success');
+                    router.replace('/(tabs)');
+                  }}
+                  style={[styles.billingCtaBtn, { backgroundColor: colors.honey }]}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[styles.billingCtaText, { color: '#1F1C18' }]}>
+                    Return to Parent Family Salon
+                  </Text>
+                  <Feather name="arrow-right" size={15} color="#1F1C18" />
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text style={[styles.xpSub, { color: colors.mutedForeground, marginTop: 0 }, dirStyle]}>
+                  {t('profile.haveKidsPrompt')}
+                </Text>
+                {showParentSetup ? (
+                  <View style={{ gap: 8 }}>
+                    <TextInput
+                      value={setupParentName}
+                      onChangeText={setSetupParentName}
+                      placeholder={t('profile.parentNameSetupPlaceholder')}
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[
+                        styles.nameInput,
+                        { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                      ]}
+                    />
+                    <TextInput
+                      value={setupKidName}
+                      onChangeText={setSetupKidName}
+                      placeholder={t('profile.firstChildPlaceholder')}
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[
+                        styles.nameInput,
+                        { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                      ]}
+                    />
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity
+                        onPress={() => setShowParentSetup(false)}
+                        style={[styles.familyFooterBtn, { backgroundColor: colors.muted, borderColor: colors.border }]}
+                      >
+                        <Text style={[styles.familyFooterBtnText, { color: colors.foreground }]}>{t('common.cancel')}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={handleSwitchToParent}
+                        disabled={isSettingUpParent}
+                        style={[styles.familyFooterBtn, { backgroundColor: colors.honey, borderColor: colors.honeyDeep }]}
+                      >
+                        <Text style={[styles.familyFooterBtnText, { color: '#1F1C18' }]}>
+                          {isSettingUpParent ? t('profile.switching') : t('profile.startParentMode')}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    testID="profile-switch-parent-mode-btn"
+                    onPress={() => setShowParentSetup(true)}
+                    style={[styles.billingCtaBtn, { backgroundColor: colors.muted }]}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={[styles.billingCtaText, { color: colors.foreground }]}>
+                      {t('profile.switchToParentMode')}
+                    </Text>
+                    <Feather name="arrow-right" size={15} color={colors.foreground} />
+                  </TouchableOpacity>
+                )}
+              </>
             )}
           </View>
         )}

@@ -27,6 +27,7 @@ import {
 } from '@/constants/culturalThemes';
 import {
   PENDING_KID_INVITE_KEY,
+  PENDING_ROLE_SELECTION_KEY,
   clearPendingParentSetup,
   generateLocalInviteCode,
   loadPendingParentSetup,
@@ -59,7 +60,14 @@ export default function Onboarding() {
   const { user, loading: authLoading } = useAuth();
   const { language, isRTL, t } = useLanguage();
   const dirStyle = { writingDirection: isRTL ? ('rtl' as const) : ('ltr' as const) };
-  const { family, kids: familyKids, effectiveRole, setupParentFamily, shareInvite } = useFamily();
+  const {
+    family,
+    kids: familyKids,
+    effectiveRole,
+    activeKidProfile,
+    setupParentFamily,
+    shareInvite,
+  } = useFamily();
 
   const [flowMode, setFlowMode] = useState<'individual' | 'parent' | 'kid'>(() => {
     if (profile.accountRole === 'parent') return 'parent';
@@ -95,10 +103,27 @@ export default function Onboarding() {
   }, [authLoading, appLoading, profile.onboardingComplete]);
 
   useEffect(() => {
+    setStep(0);
+  }, [flowMode]);
+
+  useEffect(() => {
+    if (flowMode === 'kid' && activeKidProfile?.name && (!name || name === 'Reader')) {
+      setName(activeKidProfile.name);
+    }
+  }, [flowMode, activeKidProfile?.name, name]);
+
+  useEffect(() => {
     let mounted = true;
     const detectRoleFlow = async () => {
+      const pendingRole = (await AsyncStorage.getItem(PENDING_ROLE_SELECTION_KEY))?.trim();
+      if (pendingRole === 'individual' || profile.accountRole === 'individual') {
+        if (mounted) setFlowMode('individual');
+        return;
+      }
+
       const pendingKidCode = await AsyncStorage.getItem(PENDING_KID_INVITE_KEY);
       if (
+        pendingRole === 'kid' ||
         profile.accountRole === 'kid' ||
         effectiveRole === 'kid' ||
         (pendingKidCode && pendingKidCode.trim())
@@ -109,11 +134,26 @@ export default function Onboarding() {
         return;
       }
 
-      if (profile.accountRole === 'parent' || (family && effectiveRole === 'parent')) {
+      const pendingParent = await loadPendingParentSetup();
+      if (
+        pendingRole === 'parent' ||
+        profile.accountRole === 'parent' ||
+        pendingParent ||
+        (family && effectiveRole === 'parent')
+      ) {
         if (mounted) {
           setFlowMode('parent');
-          if (family?.inviteCode) setParentInviteCode(family.inviteCode);
-          if (familyKids.length > 0) {
+          if (pendingParent?.inviteCode) {
+            setParentInviteCode(pendingParent.inviteCode);
+          } else if (family?.inviteCode) {
+            setParentInviteCode(family.inviteCode);
+          }
+          if (pendingParent?.parentName && !name) {
+            setName(pendingParent.parentName);
+          }
+          if (pendingParent && pendingParent.kids.length > 0) {
+            setParentKids(pendingParent.kids);
+          } else if (familyKids.length > 0) {
             setParentKids(
               familyKids.map((k) => ({
                 name: k.name,
@@ -122,19 +162,6 @@ export default function Onboarding() {
               })),
             );
           }
-        }
-        return;
-      }
-
-      const pendingParent = await loadPendingParentSetup();
-      if (pendingParent && mounted) {
-        setFlowMode('parent');
-        setParentInviteCode(pendingParent.inviteCode);
-        if (pendingParent.parentName && !name) {
-          setName(pendingParent.parentName);
-        }
-        if (pendingParent.kids.length > 0) {
-          setParentKids(pendingParent.kids);
         }
       }
     };
@@ -171,7 +198,11 @@ export default function Onboarding() {
   };
 
   const handleShareParentInvite = async () => {
-    const res = await shareInvite();
+    const res = await shareInvite(undefined, {
+      inviteCode: parentInviteCode,
+      parentName: name.trim() || undefined,
+      kidNames: parentKids.map((k) => k.name),
+    });
     if (res.shared) {
       setInviteShared(true);
       setTimeout(() => setInviteShared(false), 3000);
@@ -211,6 +242,7 @@ export default function Onboarding() {
           console.warn('setupParentFamily during onboarding failed:', err);
         }
         await clearPendingParentSetup();
+        await AsyncStorage.multiRemove([PENDING_ROLE_SELECTION_KEY, PENDING_KID_INVITE_KEY]);
         const newProfile: UserProfile = {
           ...profile,
           name: parentName,
@@ -231,10 +263,18 @@ export default function Onboarding() {
       }
 
       if (flowMode === 'kid') {
+        await clearPendingParentSetup();
+        await AsyncStorage.multiRemove([PENDING_ROLE_SELECTION_KEY, PENDING_KID_INVITE_KEY]);
+        const resolvedFamilyId = profile.familyId || family?.id;
+        const resolvedKidId = profile.kidId || activeKidProfile?.id;
+        const resolvedParentName = profile.parentName || family?.parentName;
         const newProfile: UserProfile = {
           ...profile,
-          name: name.trim() || 'Reader',
+          name: name.trim() || activeKidProfile?.name || 'Reader',
           accountRole: 'kid',
+          ...(resolvedFamilyId ? { familyId: resolvedFamilyId } : {}),
+          ...(resolvedKidId ? { kidId: resolvedKidId } : {}),
+          ...(resolvedParentName ? { parentName: resolvedParentName } : {}),
           ageGroup: 'teen',
           readingLevel,
           dailyGoalMinutes: 15,
@@ -247,9 +287,15 @@ export default function Onboarding() {
         return;
       }
 
+      await clearPendingParentSetup();
+      await AsyncStorage.multiRemove([PENDING_ROLE_SELECTION_KEY, PENDING_KID_INVITE_KEY]);
       const newProfile: UserProfile = {
         ...profile,
         name: name.trim() || 'Reader',
+        accountRole: 'individual',
+        familyId: undefined,
+        kidId: undefined,
+        parentName: undefined,
         ageGroup,
         readingLevel,
         interests,

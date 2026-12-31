@@ -66,10 +66,10 @@ export default function LearnerMessagesScreen() {
         <EditorialRoleBar
           sectionLabel={
             effectiveRole === 'parent'
-              ? 'MESSAGES'
+              ? t('tabs.family').toUpperCase()
               : effectiveRole === 'kid'
-                ? 'ADVENTURE CHAT'
-                : 'SOCRATIC COACH'
+                ? t('tabs.chat').toUpperCase()
+                : t('home.readingCoach').toUpperCase()
           }
           themePickerTestID="messages-theme-picker-btn"
         />

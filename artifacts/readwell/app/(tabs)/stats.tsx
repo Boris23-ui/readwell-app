@@ -344,7 +344,7 @@ export default function StatsScreen() {
                 : t('stats.streakFreezeFreeSub')}
             </Text>
           </View>
-          {!hasFreezeFeature && (
+          {!hasFreezeFeature && effectiveRole !== 'kid' && (
             <TouchableOpacity
               onPress={() => openUpgradeModal({ feature: 'streakFreeze' })}
               style={[styles.freezeUpgradeBtn, { backgroundColor: `${colors.honey}33` }]}

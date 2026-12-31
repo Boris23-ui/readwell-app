@@ -6,13 +6,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ReadWell · Lire — Reading habits for families, kids &amp; solo readers</title>
     <meta name="description" content="ReadWell (Lire) is a minimalist AI reading companion for parents, kids, and individual readers. Share illustrated PDFs in their original format, watch live reading checkmarks, quiz comprehension, send real-time encouragements &amp; star rewards, and explore 10 historical cultural worlds." />
-    <meta name="keywords" content="reading app, AI reading companion, reading habits, evidence-quoted quizzes, Socratic reading coach, SM-2 flashcards, PDF OCR, reading streak" />
-    <meta property="og:title" content="ReadWell — Turn any book into a reading habit" />
-    <meta property="og:description" content="Your warm AI reading companion. Read more, understand deeply, and remember it all." />
+    <meta name="keywords" content="ReadWell, Lire, family reading app, parent kid reading companion, AI reading companion, reading habits, evidence-quoted quizzes, Socratic reading coach, SM-2 flashcards, original format PDF, cultural themes, reading streak" />
+    <meta property="og:title" content="ReadWell · Lire — Reading habits for families, kids &amp; solo readers" />
+    <meta property="og:description" content="Three tailored reading worlds: Parent Family Salon, Kid Adventure Quest (6-char invite code), and Individual Reading Atelier — with 10 historical cultural worlds." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ReadWell — Turn any book into a reading habit" />
-    <meta name="twitter:description" content="Your warm AI reading companion. Read more, understand deeply, and remember it all." />
+    <meta name="twitter:title" content="ReadWell · Lire — Reading habits for families, kids &amp; solo readers" />
+    <meta name="twitter:description" content="Parent Family Salon, Kid Adventure Quest, and Individual Reading Atelier. Original-format PDFs, live reading checkmarks, AI quizzes, and 10 cultural worlds." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&display=swap" rel="stylesheet" />
@@ -61,6 +61,12 @@
         <a href="#showcase" class="mobile-nav-link">App preview</a>
         <a href="#extension" class="mobile-nav-link">Browser Extension</a>
         <a href="#pricing" class="mobile-nav-link">Pricing</a>
+        <div class="mobile-nav-divider"></div>
+        <div class="mobile-nav-roles" aria-label="Choose your app version">
+          <a href="http://localhost:8081/login?mode=signup&amp;role=parent" class="mobile-role-link" data-app-path="/login?mode=signup&amp;role=parent">Parent · Family Salon &rarr;</a>
+          <a href="http://localhost:8081/login?role=kid" class="mobile-role-link" data-app-path="/login?role=kid">Kid · Adventure Quest &rarr;</a>
+          <a href="http://localhost:8081/login?mode=signup&amp;role=individual" class="mobile-role-link" data-app-path="/login?mode=signup&amp;role=individual">Individual · Reading Atelier &rarr;</a>
+        </div>
         <div class="mobile-nav-divider"></div>
         <a href="http://localhost:8081/login" class="btn btn-ghost btn-full" id="btn-login-mobile" data-app-path="/login">Log in</a>
         <a href="http://localhost:8081/login?mode=signup" class="btn btn-primary btn-full" id="btn-get-started-mobile" data-app-path="/login?mode=signup">Get started free</a>
@@ -314,6 +320,18 @@
                 <span>Safe parent-only chat &amp; live reward banners</span>
               </li>
             </ul>
+            <form class="kid-code-quickform" id="landing-kid-code-form" aria-label="Join with a 6-character Kid Invite Code">
+              <input
+                id="landing-kid-code-input"
+                type="text"
+                maxlength="8"
+                placeholder="6-char code (e.g. K7M4P9)"
+                aria-label="6-character Kid Invite Code"
+                autocomplete="off"
+                autocapitalize="characters"
+              />
+              <button id="landing-kid-code-btn" type="submit">Join &rarr;</button>
+            </form>
             <a href="http://localhost:8081/login?role=kid" class="role-cta role-cta-kid" data-app-path="/login?role=kid">
               Enter Kid Invite Code &rarr;
             </a>
@@ -653,22 +671,22 @@
     <section class="illustration-break">
       <div class="container">
         <div class="illustration-wrapper">
-          <img src="/reading-illustration.jpg" alt="Person reading with floating UI cards showing comprehension score, reading streak, XP points, and chapter progress" class="illustration-img" width="1440" height="1080" />
+          <img src="/themes/banner-individual-atelier.jpg" alt="Warm candlelit Reading Atelier desk with open illustrated book, fountain pen, and archival study cards" class="illustration-img" width="1200" height="675" />
 
           <!-- Dynamic Overlay Cards -->
           <div class="overlay-card card-comp">
             <div class="oc-header">
-              <span class="oc-title">COMPREHENSION</span>
+              <span class="oc-title">LIVE READING</span>
               <div class="oc-icon-box" aria-hidden="true">
-                <svg width="100%" height="100%" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <svg width="100%" height="100%" viewBox="0 0 24 24" fill="currentColor"><polyline points="20 6 9 17 4 12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </div>
             </div>
-            <div class="oc-value">96%</div>
+            <div class="oc-value">Zayd · p. 4</div>
             <div class="oc-bar-track">
               <div class="oc-bar-fill anim-bar-comp"></div>
             </div>
             <div class="oc-footer">
-              <span class="oc-star" aria-hidden="true">⭐</span> 96/100 <span class="oc-footer-text">Evidence Verified</span>
+              <span class="live-check-circle live-check-xs" aria-hidden="true">✓</span> Online now <span class="oc-footer-text">Parent Salon Synced</span>
             </div>
           </div>
 
@@ -683,28 +701,28 @@
               </div>
             </div>
             <div class="oc-footer">
-              <span class="oc-fire-small" aria-hidden="true">❄️</span> Freeze Ready <span class="oc-footer-text">10d to Level 13</span>
+              <span class="oc-fire-small" aria-hidden="true">❄️</span> Freeze Ready <span class="oc-footer-text">Individual Atelier</span>
             </div>
           </div>
 
           <div class="overlay-card card-xp">
             <div class="oc-badge anim-spin-slow">
-               <span class="oc-badge-lbl">LVL</span>
-               <span class="oc-badge-val">12</span>
+               <span class="oc-badge-lbl">VAULT</span>
+               <span class="oc-badge-val">140</span>
             </div>
             <div class="oc-header">
-              <span class="oc-title">XP &amp; SM-2</span>
+              <span class="oc-title">TOKEN VAULT &amp; SM-2</span>
             </div>
-            <div class="oc-value">2,450 XP</div>
+            <div class="oc-value">+10 ⭐ / 18 Cards</div>
             <div class="oc-footer">
-              <span class="oc-star" aria-hidden="true">🧠</span> 18 Cards <span class="oc-footer-text">NEXT: 2,500</span>
+              <span class="oc-star" aria-hidden="true">🧠</span> Family &amp; Solo <span class="oc-footer-text">All Synced</span>
             </div>
           </div>
 
           <div class="overlay-card card-prog">
             <div class="oc-header">
-              <span class="oc-title">PROGRESS</span>
-              <span class="oc-pct">78%</span>
+              <span class="oc-title">ORIGINAL PDF</span>
+              <span class="oc-pct">100%</span>
             </div>
             <div class="oc-bar-track">
               <div class="oc-bar-fill anim-bar-prog">
@@ -712,7 +730,7 @@
               </div>
             </div>
             <div class="oc-footer">
-              <span class="oc-footer-text">Chapter 7/10 • Audio &amp; Notes Synced</span>
+              <span class="oc-footer-text">Layout Intact • Embedded Art Preserved</span>
             </div>
           </div>
 
@@ -725,15 +743,15 @@
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">How it works</span>
-          <h2 class="section-title">From raw pages to lasting retention</h2>
-          <p class="section-subtitle">Import any PDF, scan, or article URL, read with AI tools built for focus, and lock insights into long-term memory.</p>
+          <h2 class="section-title">From original pages to lasting retention</h2>
+          <p class="section-subtitle">Choose Individual, Parent, or Kid mode—then import illustrated PDFs, read with AI tools, share books with tokens, and celebrate every quiz milestone.</p>
         </div>
         <div class="steps">
           <div class="step" id="step-1">
             <div class="step-number">1</div>
             <div class="step-content">
-              <h3 class="step-title">Import PDFs, Vision OCR, or Web URLs</h3>
-              <p class="step-desc">Drop in a PDF, run Gemini Vision OCR on scanned pages, or paste any web article URL. ReadWell extracts clean text and chunks it into daily reading sessions.</p>
+              <h3 class="step-title">Import &amp; share original-format PDFs, OCR, or URLs</h3>
+              <p class="step-desc">Drop in an illustrated PDF (images preserved exactly as printed), run Vision OCR on scans, or clip web essays. Parents can allocate tokens and assign books straight to each kid.</p>
             </div>
             <div class="step-visual">
               <div class="step-card-mock step-card-interactive" id="mock-upload-card" role="button" tabindex="0" title="Click to test document import">
@@ -770,8 +788,8 @@
           <div class="step" id="step-2">
             <div class="step-number">2</div>
             <div class="step-content">
-              <h3 class="step-title">Read with Simplify &amp; Audio Listen Mode</h3>
-              <p class="step-desc">Read in warm Paper, Sepia, or Night themes with TOC navigation and bookmarks. Tap Simplify to unpack dense passages or switch to TTS Audio Listen Mode on the go.</p>
+              <h3 class="step-title">Read live in Paper, Sepia, Night &amp; 10 cultural worlds</h3>
+              <p class="step-desc">Tap Simplify on dense paragraphs or switch to TTS Audio Listen Mode. While kids read, parents see the live emerald reading checkmark update page-by-page.</p>
             </div>
             <div class="step-visual">
               <div class="step-card-mock step-card-interactive" id="mock-reader-card">
@@ -798,8 +816,8 @@
           <div class="step" id="step-3">
             <div class="step-number">3</div>
             <div class="step-content">
-              <h3 class="step-title">Pass 5-question evidence-quoted quizzes</h3>
-              <p class="step-desc">After every segment, answer 5 Gemini-generated comprehension questions with direct evidence quotes from the text—plus instant Socratic Coach follow-ups.</p>
+              <h3 class="step-title">Pass 5-question evidence-quoted AI quizzes</h3>
+              <p class="step-desc">Every section ends with 5 Gemini comprehension questions backed by exact text quotes. In Family mode, scores appear automatically inside the Parent–Kid chat thread.</p>
             </div>
             <div class="step-visual">
               <div class="step-card-mock step-card-interactive" id="mock-quiz-card">
@@ -836,8 +854,8 @@
           <div class="step" id="step-4">
             <div class="step-number">4</div>
             <div class="step-content">
-              <h3 class="step-title">Socratic Coach, SM-2 Flashcards &amp; Streak Freeze</h3>
-              <p class="step-desc">Review auto-created SM-2 flashcards, chat with your Socratic Coach, protect your streak with Streak Freeze, and export notes to Markdown or CSV.</p>
+              <h3 class="step-title">Reward stars, SM-2 Flashcards &amp; Streak Freeze</h3>
+              <p class="step-desc">Parents send 1-tap +10 ⭐ star rewards straight to their kids. Solo readers deepen retention with Socratic Coach, SM-2 flashcards, Streak Freeze, and Markdown/CSV exports.</p>
             </div>
             <div class="step-visual">
               <div class="step-card-mock step-card-interactive" id="mock-streak-card">
@@ -866,179 +884,188 @@
       </div>
     </section>
 
-    <!-- Feature showcase with app screens -->
+    <!-- Feature showcase with 3 role-specific app screens -->
     <section class="showcase" id="showcase">
       <div class="container">
         <div class="section-header showcase-header">
-          <span class="section-eyebrow">Inside the app</span>
-          <h2 class="section-title">Designed like a warm notebook,<br />built for deep recall</h2>
+          <span class="section-eyebrow">Inside the 3 App Versions</span>
+          <h2 class="section-title">Three distinct interfaces,<br />one shared love of books</h2>
+          <p class="section-subtitle">Choosing <strong>Parent</strong>, <strong>Kid</strong>, or <strong>Individual</strong> routes you into its own tailored Lire workspace—with dedicated tabs, visual tone, and tools.</p>
         </div>
 
         <!-- Mobile screen switcher (<= 768px) -->
         <div class="showcase-mobile-tabs" id="showcase-mobile-tabs" role="tablist" aria-label="App screen previews">
-          <button class="showcase-tab-btn" type="button" role="tab" aria-selected="false" data-phone-target="left">Quiz</button>
-          <button class="showcase-tab-btn active" type="button" role="tab" aria-selected="true" data-phone-target="center">Streak &amp; Coach</button>
-          <button class="showcase-tab-btn" type="button" role="tab" aria-selected="false" data-phone-target="right">SM-2 &amp; Stats</button>
+          <button class="showcase-tab-btn" type="button" role="tab" aria-selected="false" data-phone-target="left">Parent · Salon</button>
+          <button class="showcase-tab-btn active" type="button" role="tab" aria-selected="true" data-phone-target="center">Kid · Quest</button>
+          <button class="showcase-tab-btn" type="button" role="tab" aria-selected="false" data-phone-target="right">Individual · Atelier</button>
         </div>
 
         <div class="showcase-interactive">
 
-          <!-- Phone 1: Evidence-Quoted Quiz (Left) -->
+          <!-- Phone 1: Parent · Family Salon (Left) -->
           <div class="showcase-phone phone-left phone-device" data-phone="left">
             <div class="phone-bezel">
               <div class="phone-island"><div class="island-camera"></div></div>
-              <div class="phone-screen" style="background: #1A1714;">
-                <div class="phone-status-bar">
+              <div class="phone-screen role-screen role-screen-parent">
+                <div class="phone-status-bar role-status-dark">
                   <span class="status-time">10:09</span>
                   <div class="status-icons">
                     <span class="status-dot"></span>
                     <svg width="14" height="10" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><path d="M0 2C0 .9.9 0 2 0h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2zm2 1v6h12V3H2z"/><rect x="14" y="4" width="2" height="4" rx="1"/></svg>
                   </div>
                 </div>
-                <div class="sc-quiz">
-                  <div class="sc-quiz-header">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#CF6D4D" stroke-width="2.5" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                    <div class="sc-quiz-title">5-Q Evidence Quiz:<br/>The Silent Wood</div>
-                    <svg class="anim-spin-slow" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E8C46B" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <div class="rs-body">
+                  <div class="rs-header">
+                    <span class="rs-eyebrow rs-eyebrow-parent">FAMILY SALON · HUB</span>
+                    <span class="rs-chip rs-chip-vault">140 tokens</span>
                   </div>
-                  <div class="sc-quiz-progress">
-                    <div class="sc-progress-track"><div class="sc-progress-fill anim-progress-bar"></div></div>
-                    <span class="sc-progress-pct">50%</span>
-                  </div>
-                  <div class="sc-question">1. What guides Lyra through the fog?</div>
-                  <div class="sc-options">
-                    <div class="sc-opt"><div class="sc-radio"></div>A brass compass</div>
-                    <div class="sc-opt sc-opt-selected">
-                      <div class="sc-radio-selected">
-                        <div class="sc-radio-dot anim-pulse-dot"></div>
-                      </div>
-                      The cedar bell chimes
+                  <div class="rs-live-card">
+                    <span class="live-check-circle live-check-xs" aria-hidden="true">✓</span>
+                    <div>
+                      <strong>Zayd · Online now</strong>
+                      <span>Reading The Lantern of Baghdad · p. 4</span>
                     </div>
-                    <div class="sc-opt"><div class="sc-radio"></div>Lantern markers</div>
                   </div>
-                  <div class="sc-evidence-quote">
-                    <span>Evidence:</span> "Lyra listened for the cedar bell's low hum."
+                  <div class="rs-panel rs-panel-parent">
+                    <div class="rs-panel-row">
+                      <span class="rs-kicker">AI QUIZ UPDATE</span>
+                      <span class="rs-score-pill">5/5 · 100%</span>
+                    </div>
+                    <p class="rs-panel-title">Chapter 1 Quest Completed</p>
+                    <p class="rs-panel-sub">Evidence verified across recall &amp; vocabulary.</p>
                   </div>
-                  <button class="sc-btn-next btn-shimmer" type="button">Next Question (1/5)</button>
+                  <div class="rs-reward-bar">
+                    <span class="rs-reward-tag">+10 ⭐ Reward Sent</span>
+                    <span class="rs-reward-meta">From Vault → Zayd</span>
+                  </div>
+                  <div class="rs-panel rs-panel-soft">
+                    <div class="rs-panel-row">
+                      <strong>Lina</strong>
+                      <span class="rs-muted">p. 2 · 64%</span>
+                    </div>
+                    <div class="rs-mini-track"><div class="rs-mini-fill" style="width:64%; background:#B98F2F;"></div></div>
+                  </div>
+                </div>
+                <div class="rs-tabbar">
+                  <span class="rs-tab active">Hub</span>
+                  <span class="rs-tab">Library</span>
+                  <span class="rs-tab">Stats</span>
+                  <span class="rs-tab">Family</span>
+                  <span class="rs-tab">Profile</span>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Phone 2: Socratic Coach & Streak + Freeze (Center) -->
+          <!-- Phone 2: Kid · Adventure Quest (Center) -->
           <div class="showcase-phone phone-center phone-device mobile-active" data-phone="center">
             <div class="phone-bezel">
               <div class="phone-island"><div class="island-camera"></div></div>
-              <div class="phone-screen" style="background: #1A1714;">
-                <div class="phone-status-bar">
+              <div class="phone-screen role-screen role-screen-kid">
+                <div class="phone-status-bar role-status-dark">
                   <span class="status-time">10:09</span>
                   <div class="status-icons">
                     <span class="status-dot"></span>
                     <svg width="14" height="10" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><path d="M0 2C0 .9.9 0 2 0h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2zm2 1v6h12V3H2z"/><rect x="14" y="4" width="2" height="4" rx="1"/></svg>
                   </div>
                 </div>
-                <div class="sc-streak">
-                  <div class="sc-streak-header">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#CF6D4D" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-                    Habit &amp; Socratic Coach
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#E8C46B" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <div class="rs-body">
+                  <div class="rs-header">
+                    <span class="rs-eyebrow rs-eyebrow-kid">ADVENTURE QUEST · ZAYD</span>
+                    <span class="rs-chip rs-chip-stars">35 ⭐</span>
                   </div>
-                  <div class="sc-fire-main">
-                    <div class="anim-float-fire">🔥</div>
-                    <div class="sc-fire-count">14</div>
-                  </div>
-                  <div class="sc-fire-label">Day Streak! • <span class="sc-freeze-pill">❄️ 1 Freeze Active</span></div>
-
-                  <div class="sc-coach-bubble">
-                    <span class="sc-coach-tag">🦉 Socratic Coach</span>
-                    <p>"Why do you think Lyra trusted the sound over her map? Compare it to Chapter 2."</p>
-                  </div>
-
-                  <div class="sc-calendar">
-                    <div class="sc-cal-header">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#A89D88" stroke-width="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                      THIS WEEK
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#A89D88" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-                    </div>
-                    <div class="sc-cal-grid">
-                      <div class="sc-cal-day">M</div><div class="sc-cal-day">T</div><div class="sc-cal-day">W</div><div class="sc-cal-day">T</div><div class="sc-cal-day">F</div><div class="sc-cal-day">S</div><div class="sc-cal-day">S</div>
-                      <div class="sc-cal-num sc-cal-fire anim-pop-1">🔥</div><div class="sc-cal-num sc-cal-fire anim-pop-2">🔥</div><div class="sc-cal-num sc-cal-fire anim-pop-3">🔥</div><div class="sc-cal-num sc-cal-fire anim-pop-4">🔥</div><div class="sc-cal-num sc-cal-fire anim-pop-5">🔥</div><div class="sc-cal-num sc-cal-fire anim-pop-6">❄️</div><div class="sc-cal-num sc-cal-fire anim-pop-7">🔥</div>
+                  <div class="rs-kid-hero">
+                    <img src="/themes/theme-arabian-warrior.jpg" alt="Young scholar illustration from Arabian Tales" class="rs-kid-art" width="88" height="88" />
+                    <div>
+                      <span class="rs-kicker rs-kicker-kid">ORIGINAL PDF · P. 4</span>
+                      <p class="rs-panel-title">The Lantern of Baghdad</p>
+                      <span class="rs-muted">Illustrated folio intact</span>
                     </div>
                   </div>
-
-                  <div class="sc-milestone">
-                    <span style="display:block;margin-bottom:8px;">4 days to 18-day Milestone</span>
-                    <div class="sc-milestone-bar"><div class="sc-milestone-fill anim-milestone-fill"></div></div>
+                  <div class="rs-panel rs-panel-kid">
+                    <span class="rs-kicker rs-kicker-kid">5-QUESTION QUEST</span>
+                    <p class="rs-panel-title">Why did Zayd open the brass gate?</p>
+                    <div class="rs-quiz-pass">
+                      <span>✓</span>
+                      <span>Evidence quoted · +50 XP</span>
+                    </div>
                   </div>
+                  <div class="rs-toast-gold">
+                    <strong>Parent Reward Unlocked!</strong>
+                    <span>“So proud of your focus!” · +10 ⭐</span>
+                  </div>
+                  <div class="rs-safe-note">
+                    Safe parent-only chat · Zero billing screens
+                  </div>
+                </div>
+                <div class="rs-tabbar rs-tabbar-kid">
+                  <span class="rs-tab active">Quests</span>
+                  <span class="rs-tab">Books</span>
+                  <span class="rs-tab">Stars</span>
+                  <span class="rs-tab">Chat</span>
+                  <span class="rs-tab">Me</span>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Phone 3: SM-2 Flashcards & Retention Stats (Right) -->
+          <!-- Phone 3: Individual · Reading Atelier (Right) -->
           <div class="showcase-phone phone-right phone-device" data-phone="right">
             <div class="phone-bezel">
               <div class="phone-island"><div class="island-camera"></div></div>
-              <div class="phone-screen" style="background: #1A1714;">
-                <div class="phone-status-bar">
+              <div class="phone-screen role-screen role-screen-individual">
+                <div class="phone-status-bar role-status-dark">
                   <span class="status-time">10:09</span>
                   <div class="status-icons">
                     <span class="status-dot"></span>
                     <svg width="14" height="10" viewBox="0 0 16 12" fill="currentColor" aria-hidden="true"><path d="M0 2C0 .9.9 0 2 0h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2zm2 1v6h12V3H2z"/><rect x="14" y="4" width="2" height="4" rx="1"/></svg>
                   </div>
                 </div>
-                <div class="sc-dash">
-                  <div class="sc-dash-header">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#CF6D4D" stroke-width="2.5" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                    SM-2 Deck &amp; Retention
+                <div class="rs-body">
+                  <div class="rs-header">
+                    <span class="rs-eyebrow rs-eyebrow-ind">READING ATELIER · SOLO</span>
+                    <span class="rs-chip rs-chip-ind">14d 🔥</span>
                   </div>
-
-                  <div class="sc-dash-card">
-                    <div class="sc-card-title">SM-2 Flashcard Due <span style="float:right; color:#E8C46B;">4 due</span></div>
-                    <div class="sc-sm2-front">What is "implementation intention"?</div>
-                    <div class="sc-sm2-actions">
-                      <span class="sm2-pill sm2-again">Again (1d)</span>
-                      <span class="sm2-pill sm2-good">Good (4d)</span>
-                      <span class="sm2-pill sm2-easy">Easy (9d)</span>
+                  <div class="rs-atelier-banner">
+                    <img src="/themes/banner-individual-atelier.jpg" alt="Candlelit Individual Reading Atelier desk" width="240" height="84" />
+                  </div>
+                  <div class="rs-panel rs-panel-ind">
+                    <div class="rs-panel-row">
+                      <span class="rs-kicker rs-kicker-ind">SM-2 FLASHCARDS</span>
+                      <span class="rs-muted">4 due</span>
+                    </div>
+                    <p class="rs-panel-title">“Implementation intention”</p>
+                    <div class="rs-sm2-pills">
+                      <span class="rs-sm2 rs-again">Again 1d</span>
+                      <span class="rs-sm2 rs-good">Good 4d</span>
+                      <span class="rs-sm2 rs-easy">Easy 9d</span>
                     </div>
                   </div>
-
-                  <div class="sc-dash-card">
-                    <div class="sc-card-title">Weekly Reading Time</div>
-                    <div class="sc-bar-chart">
-                      <div class="sc-bar-col"><div class="sc-bar anim-bar-1" style="height: 40%"></div><span>M</span></div>
-                      <div class="sc-bar-col"><div class="sc-bar anim-bar-2" style="height: 70%"></div><span>T</span></div>
-                      <div class="sc-bar-col"><div class="sc-bar anim-bar-3" style="height: 50%"></div><span>W</span></div>
-                      <div class="sc-bar-col"><div class="sc-bar anim-bar-4" style="height: 30%"></div><span>T</span></div>
-                      <div class="sc-bar-col"><div class="sc-bar anim-bar-5" style="height: 80%"></div><span>F</span></div>
-                      <div class="sc-bar-col"><div class="sc-bar anim-bar-6" style="height: 100%"></div><span>S</span></div>
-                      <div class="sc-bar-col"><div class="sc-bar anim-bar-7" style="height: 60%"></div><span>S</span></div>
-                    </div>
+                  <div class="rs-panel rs-panel-soft">
+                    <span class="rs-kicker rs-kicker-ind">SOCRATIC COACH</span>
+                    <p class="rs-panel-sub">“How does this chapter reshape your note from last week?”</p>
                   </div>
-
-                  <div class="sc-dash-card">
-                    <div class="sc-card-title">Retention Breakdown</div>
-                    <div class="sc-donut-container">
-                      <div class="sc-donut">
-                        <svg viewBox="0 0 36 36" class="anim-donut" aria-hidden="true">
-                          <path class="circle-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#322C25" stroke-width="4"/>
-                          <path class="circle" stroke-dasharray="52, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#CF6D4D" stroke-width="4"/>
-                          <path class="circle" stroke-dasharray="28, 100" stroke-dashoffset="-52" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#8FB0D4" stroke-width="4"/>
-                          <path class="circle" stroke-dasharray="20, 100" stroke-dashoffset="-80" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#9DBE93" stroke-width="4"/>
-                        </svg>
-                      </div>
-                      <div class="sc-donut-labels">
-                        <span style="color:#EF9E82;">Quizzes 92%</span>
-                        <span style="color:#8FB0D4;">SM-2 88%</span>
-                        <span style="color:#9DBE93;">Coach 95%</span>
-                      </div>
-                    </div>
+                  <div class="rs-freeze-line">
+                    ❄️ 1 Streak Freeze active · TTS &amp; Export ready
                   </div>
+                </div>
+                <div class="rs-tabbar rs-tabbar-ind">
+                  <span class="rs-tab active">Home</span>
+                  <span class="rs-tab">Library</span>
+                  <span class="rs-tab">Stats</span>
+                  <span class="rs-tab">Coach</span>
+                  <span class="rs-tab">Profile</span>
                 </div>
               </div>
             </div>
           </div>
 
+        </div>
+
+        <div class="showcase-role-ctas" aria-label="Launch each Lire app version">
+          <a href="http://localhost:8081/login?mode=signup&amp;role=parent" class="showcase-role-link srl-parent" data-app-path="/login?mode=signup&amp;role=parent">Launch Parent · Family Salon &rarr;</a>
+          <a href="http://localhost:8081/login?role=kid" class="showcase-role-link srl-kid" data-app-path="/login?role=kid">Launch Kid · Adventure Quest &rarr;</a>
+          <a href="http://localhost:8081/login?mode=signup&amp;role=individual" class="showcase-role-link srl-ind" data-app-path="/login?mode=signup&amp;role=individual">Launch Individual · Reading Atelier &rarr;</a>
         </div>
       </div>
     </section>
@@ -1316,34 +1343,34 @@
         <div class="testimonials-grid">
           <div class="testimonial-card" id="testimonial-1">
             <div class="testimonial-stars" aria-label="5 out of 5 stars">★★★★★</div>
-            <p class="testimonial-text">"I went from reading 2 books a year to finishing one every month. The evidence-quoted quizzes after each section keep me honest—I actually remember what I read now."</p>
+            <p class="testimonial-text">"I share illustrated PDFs from my Token Vault and love seeing the green reading checkmark light up when my kids open a book. Sending +10 ⭐ rewards right after their quiz changed bedtime reading."</p>
             <div class="testimonial-author">
               <div class="testimonial-avatar" style="background: linear-gradient(135deg, #CF6D4D, #B85839);" aria-hidden="true">A</div>
               <div>
                 <div class="testimonial-name">Amina K.</div>
-                <div class="testimonial-role">Student, University of Nairobi</div>
+                <div class="testimonial-role">Parent · Family Salon</div>
               </div>
             </div>
           </div>
           <div class="testimonial-card" id="testimonial-2">
             <div class="testimonial-stars" aria-label="5 out of 5 stars">★★★★★</div>
-            <p class="testimonial-text">"The Socratic Coach and SM-2 flashcards turned my weekend reading into real retention. I've kept a 47-day streak and only needed one Streak Freeze while traveling."</p>
+            <p class="testimonial-text">"Our children joined with a 6-character code—no email needed—and fell in love with the Arabian Tales and Jade Dynasty worlds. The original PDF illustrations stay crystal clear."</p>
             <div class="testimonial-author">
-              <div class="testimonial-avatar" style="background: linear-gradient(135deg, #52789F, #3E6082);" aria-hidden="true">D</div>
+              <div class="testimonial-avatar" style="background: linear-gradient(135deg, #0E7C7B, #0A5E5D);" aria-hidden="true">T</div>
               <div>
-                <div class="testimonial-name">Daniel M.</div>
-                <div class="testimonial-role">Software Engineer</div>
+                <div class="testimonial-name">Tariq &amp; Nadia H.</div>
+                <div class="testimonial-role">Bilingual Family · 10 Cultural Worlds</div>
               </div>
             </div>
           </div>
           <div class="testimonial-card" id="testimonial-3">
             <div class="testimonial-stars" aria-label="5 out of 5 stars">★★★★★</div>
-            <p class="testimonial-text">"I clip research articles with the Chrome extension, run Simplify on dense sections, and listen via TTS Audio mode during my commute. This is how studying should work."</p>
+            <p class="testimonial-text">"In Individual Reading Atelier I clip research articles with the Browser Extension, simplify dense sections, listen via TTS Audio mode, and lock insights in with SM-2 flashcards."</p>
             <div class="testimonial-author">
-              <div class="testimonial-avatar" style="background: linear-gradient(135deg, #6A9862, #4E7A47);" aria-hidden="true">S</div>
+              <div class="testimonial-avatar" style="background: linear-gradient(135deg, #52789F, #3E6082);" aria-hidden="true">S</div>
               <div>
                 <div class="testimonial-name">Sarah O.</div>
-                <div class="testimonial-role">Lifelong Learner</div>
+                <div class="testimonial-role">Individual · Reading Atelier</div>
               </div>
             </div>
           </div>
@@ -1397,6 +1424,10 @@
               </li>
               <li>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                Kids join free via 6-character Family Invite Code (no email required)
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
                 Chrome Extension: 5 saves/mo + 5 quizzes/day
               </li>
             </ul>
@@ -1439,6 +1470,52 @@
             <p class="pricing-paypal-note">Secure checkout powered by PayPal Business</p>
           </div>
         </div>
+
+        <!-- Parent Family Token Vault Packs -->
+        <div class="pricing-token-band" id="pricing-token-packs">
+          <div class="token-band-head">
+            <div>
+              <span class="token-band-eyebrow">Parent Family Vault · One-Time Packs</span>
+              <h3 class="token-band-title">Buy book tokens once, share them across every kid</h3>
+              <p class="token-band-sub">Only parents purchase tokens. Kids read assigned books, take AI quests, and earn star rewards completely free—zero billing prompts on kid accounts.</p>
+            </div>
+            <a href="http://localhost:8081/login?mode=signup&amp;role=parent" class="btn btn-primary" data-app-path="/login?mode=signup&amp;role=parent">
+              Open Parent Family Salon &rarr;
+            </a>
+          </div>
+          <div class="token-pack-cards">
+            <div class="token-pack-card">
+              <div class="token-pack-top">
+                <span class="token-pack-name">Starter Pack</span>
+                <span class="token-pack-price">$2.99</span>
+              </div>
+              <div class="token-pack-count">15 tokens</div>
+              <p class="token-pack-desc">Great for 3–5 picture or chapter books.</p>
+            </div>
+            <div class="token-pack-card token-pack-popular">
+              <div class="token-pack-top">
+                <span class="token-pack-name">Family Pack</span>
+                <span class="token-pack-badge">Popular</span>
+              </div>
+              <div class="token-pack-price-row">
+                <span class="token-pack-count">40 tokens</span>
+                <span class="token-pack-price">$6.99</span>
+              </div>
+              <p class="token-pack-desc">Share across siblings with bonus reading rewards.</p>
+            </div>
+            <div class="token-pack-card">
+              <div class="token-pack-top">
+                <span class="token-pack-name">Scholar Vault</span>
+                <span class="token-pack-badge token-pack-badge-alt">Best Value</span>
+              </div>
+              <div class="token-pack-price-row">
+                <span class="token-pack-count">100 tokens</span>
+                <span class="token-pack-price">$14.99</span>
+              </div>
+              <p class="token-pack-desc">A full season of books, quizzes &amp; star rewards.</p>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1458,7 +1535,14 @@
               Upgrade to Pro
             </a>
           </div>
-          <p class="cta-note">Free forever plan included • No credit card required to start</p>
+          <div class="cta-role-links">
+            <a href="http://localhost:8081/login?mode=signup&amp;role=parent" data-app-path="/login?mode=signup&amp;role=parent">Parent · Family Salon</a>
+            <span aria-hidden="true">·</span>
+            <a href="http://localhost:8081/login?role=kid" data-app-path="/login?role=kid">Kid · Invite Code</a>
+            <span aria-hidden="true">·</span>
+            <a href="http://localhost:8081/login?mode=signup&amp;role=individual" data-app-path="/login?mode=signup&amp;role=individual">Individual · Reading Atelier</a>
+          </div>
+          <p class="cta-note">Free forever plan included • Kids join free • No credit card required to start</p>
         </div>
       </div>
     </section>
@@ -1470,9 +1554,9 @@
           <div class="footer-brand">
             <a href="#hero" class="footer-logo">
               <img src="/logo.jpg" alt="ReadWell" class="footer-logo-img" width="28" height="28" />
-              <span>ReadWell</span>
+              <span>ReadWell · Lire</span>
             </a>
-            <p class="footer-tagline">Turn any book, PDF, or web article into a lasting reading habit.</p>
+            <p class="footer-tagline">Turn any book, PDF, or web article into a lasting reading habit for families, kids, and solo readers.</p>
           </div>
           <div class="footer-col">
             <h4>Product</h4>
@@ -1484,8 +1568,9 @@
           </div>
           <div class="footer-col">
             <h4>App &amp; Tools</h4>
-            <a href="http://localhost:8081/login" data-app-path="/login">Log in</a>
-            <a href="http://localhost:8081/login?mode=signup" data-app-path="/login?mode=signup">Create free account</a>
+            <a href="http://localhost:8081/login?mode=signup&amp;role=parent" data-app-path="/login?mode=signup&amp;role=parent">Parent · Family Salon</a>
+            <a href="http://localhost:8081/login?role=kid" data-app-path="/login?role=kid">Kid · Invite Code Join</a>
+            <a href="http://localhost:8081/login?mode=signup&amp;role=individual" data-app-path="/login?mode=signup&amp;role=individual">Individual · Reading Atelier</a>
             <a href="http://localhost:8081/billing?plan=pro&amp;cycle=monthly" data-app-billing="pro">ReadWell Pro</a>
             <a href="#extension">Download Browser Extension</a>
           </div>

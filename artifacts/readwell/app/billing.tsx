@@ -593,6 +593,50 @@ export default function BillingScreen() {
           </View>
         )}
 
+        {effectiveRole === 'kid' ? (
+          <View
+            testID="billing-kid-managed-card"
+            style={[
+              styles.card,
+              {
+                backgroundColor: `${colors.card}F0`,
+                borderColor: `${colors.sageDeep}66`,
+                borderRadius: colors.radius,
+                shadowColor: colors.shadow,
+                alignItems: 'center',
+                paddingVertical: 28,
+              },
+            ]}
+          >
+            <View
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                backgroundColor: `${colors.sage}28`,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Feather name="shield" size={22} color={colors.sageDeep} />
+            </View>
+            <Text style={[styles.familyTokensTitle, { color: colors.foreground, textAlign: 'center' }, dirStyle]}>
+              Managed by Your Parent
+            </Text>
+            <Text style={[styles.noticeBody, { color: colors.mutedForeground, textAlign: 'center' }, dirStyle]}>
+              Your books, tokens, and reading quests are shared directly from your parent&apos;s Family Salon. No purchase is needed on your account.
+            </Text>
+            <TouchableOpacity
+              testID="billing-kid-back-btn"
+              onPress={() => router.replace('/(tabs)')}
+              style={[styles.paypalBtn, { backgroundColor: colors.sageDeep, marginTop: 6, width: '100%' }]}
+              activeOpacity={0.85}
+            >
+              <Text style={[styles.paypalBtnText, { color: '#FFFFFF' }]}>Back to Quests</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+        <>
         {/* Family Book Tokens (Parent Mode) */}
         {effectiveRole === 'parent' && (
           <View
@@ -980,6 +1024,8 @@ export default function BillingScreen() {
             </View>
           </View>
         </View>
+        </>
+        )}
       </ScrollView>
     </View>
   );

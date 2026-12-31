@@ -101,7 +101,7 @@ document.querySelectorAll('a[href^="#"]:not([data-info-modal])').forEach((anchor
 
 // ─── Scroll reveal with IntersectionObserver ───
 const revealElements = document.querySelectorAll(
-  '.feature-card, .role-card, .family-sim-shell, .world-stage, .step, .testimonial-card, .pricing-card, .section-header, .illustration-img, .showcase-interactive, .cta-card, .ext-download-card, .ext-browser-window, .ext-install-card'
+  '.feature-card, .role-card, .family-sim-shell, .world-stage, .step, .testimonial-card, .pricing-card, .pricing-token-band, .section-header, .illustration-img, .showcase-interactive, .cta-card, .ext-download-card, .ext-browser-window, .ext-install-card'
 );
 
 revealElements.forEach((el) => el.classList.add('reveal'));
@@ -879,6 +879,7 @@ const infoContent = {
     html: `
       <p>ReadWell keeps your reading library, highlights, quiz answers, and Socratic Coach memory strictly scoped to your account.</p>
       <ul>
+        <li><strong>Kid Safety (No Child Email Required):</strong> Kids join a parent's Family Salon using a 6-character invite code—no personal email, payment card, or public social feed is required.</li>
         <li><strong>AI Processing:</strong> Gemini API calls are executed strictly server-side; your API keys and reading tokens are never exposed in client bundles.</li>
         <li><strong>Billing Security:</strong> Payments and subscriptions are processed directly through PayPal Business checkout and verified via signed server-side webhooks.</li>
         <li><strong>Export &amp; Control:</strong> Export your highlights and SM-2 flashcards anytime or manage your subscription from Profile &amp; Billing.</li>
@@ -891,13 +892,14 @@ const infoContent = {
       <p>By using ReadWell, you retain full ownership of your uploaded PDFs, saved web articles, highlights, and study notes.</p>
       <ul>
         <li><strong>Subscriptions:</strong> ReadWell Pro renews monthly or annually via PayPal Business until cancelled. You can cancel anytime and keep access through the end of your billing period.</li>
+        <li><strong>Family Token Vault:</strong> One-time token packs are purchased exclusively by parent accounts and allocated to linked children inside the Family Salon.</li>
         <li><strong>Fair Use:</strong> Free-tier daily quotas reset daily; Pro accounts receive priority AI processing and expanded PDF page limits (150 pages/book).</li>
       </ul>
     `,
   },
   contact: {
     title: 'Contact ReadWell',
-    html: `
+    html: () => `
       <p>Need help with PDF imports, PayPal Business billing, or the Chrome Extension?</p>
       <ul>
         <li><strong>In-App Support:</strong> Open <em>Profile &rarr; Billing &amp; Support</em> inside the ReadWell web or mobile app.</li>
@@ -913,7 +915,7 @@ function openInfoModal(key, triggerEl) {
   if (!entry) return;
   lastFocusedElement = triggerEl || document.activeElement;
   infoModalTitle.textContent = entry.title;
-  infoModalBody.innerHTML = entry.html;
+  infoModalBody.innerHTML = typeof entry.html === 'function' ? entry.html() : entry.html;
   infoModal.hidden = false;
   document.body.style.overflow = 'hidden';
   if (infoModalClose) infoModalClose.focus();
@@ -1446,5 +1448,25 @@ if (infoModal) {
       const id = pill.getAttribute('data-world');
       if (id) selectWorld(id);
     });
+  });
+})();
+
+// ─── 12. Inline 6-Char Kid Invite Code Jump ───
+(function initLandingKidCodeForm() {
+  const form = document.getElementById('landing-kid-code-form');
+  const input = document.getElementById('landing-kid-code-input');
+  if (!form || !input) return;
+
+  input.addEventListener('input', () => {
+    input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  });
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const cleanCode = input.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const targetUrl = cleanCode
+      ? `${APP_URL}/login?role=kid&invite=${encodeURIComponent(cleanCode)}`
+      : `${APP_URL}/login?role=kid`;
+    window.location.href = targetUrl;
   });
 })();

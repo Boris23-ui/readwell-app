@@ -61,7 +61,7 @@ export function ParentHomeDashboard() {
   const isTwoCol = width >= 760;
 
   const { profile } = useApp();
-  const { culturalTheme } = useThemeMode();
+  const { culturalTheme, isDark } = useThemeMode();
   const { t } = useLanguage();
   const {
     family,
@@ -314,7 +314,10 @@ export function ParentHomeDashboard() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <AmbientArtBackdrop source={culturalTheme.parentBannerArt} />
+      <AmbientArtBackdrop
+        source={culturalTheme.parentBannerArt}
+        opacity={isDark ? 0.20 : 0.16}
+      />
       <ScrollView
         style={[styles.container, { backgroundColor: 'transparent' }]}
         contentContainerStyle={[
@@ -328,7 +331,20 @@ export function ParentHomeDashboard() {
         showsVerticalScrollIndicator={false}
       >
         {/* ── Minimal Parent Salon Header over Ambient Backdrop ── */}
-        <Animated.View entering={FadeInDown.duration(280)} style={[styles.header, { gap: 16 }]}>
+        <Animated.View
+          entering={FadeInDown.duration(280)}
+          style={[
+            styles.header,
+            {
+              gap: 16,
+              backgroundColor: `${colors.card}D9`,
+              borderColor: `${colors.honeyDeep}38`,
+              borderWidth: 1,
+              borderRadius: 20,
+              padding: 16,
+            },
+          ]}
+        >
           <View testID="parent-salon-banner" style={{ gap: 8 }}>
             <View
               style={{
@@ -341,7 +357,7 @@ export function ParentHomeDashboard() {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
                 <View
                   style={{
-                    backgroundColor: `${colors.honey}26`,
+                    backgroundColor: `${colors.card}EB`,
                     borderColor: `${colors.honeyDeep}55`,
                     borderWidth: 1,
                     borderRadius: 999,

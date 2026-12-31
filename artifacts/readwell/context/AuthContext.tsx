@@ -28,7 +28,7 @@ interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   isGuest: boolean;
-  continueAsGuest: (opts?: { distinctRole?: 'parent' | 'kid' }) => Promise<void>;
+  continueAsGuest: (opts?: { distinctRole?: 'parent' | 'kid' | 'individual' }) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signInWithApple: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
@@ -36,6 +36,7 @@ interface AuthContextType {
     email: string,
     password: string,
     preferredLanguage?: string,
+    accountRole?: 'individual' | 'parent',
   ) => Promise<{ confirmationRequired?: boolean } | void>;
   signOut: () => Promise<void>;
   devBypassLogin: () => Promise<void>;
@@ -60,7 +61,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isGuest, setIsGuest] = useState(false);
   const segments = useSegments();
   const pathname = usePathname();
-  const globalParams = useGlobalSearchParams<{ redirect?: string | string[] }>();
+  const globalParams = useGlobalSearchParams<{
+    redirect?: string | string[];
+    role?: string | string[];
+    invite?: string | string[];
+  }>();
   const router = useRouter();
 
   const extractAuthUser = useCallback((supabaseUser: any): AuthUser => {
@@ -266,11 +271,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         router.replace('/login');
       }
     } else if (isAuthenticated && inAuthGroup) {
+      const roleParam = Array.isArray(globalParams.role) ? globalParams.role[0] : globalParams.role;
+      const inviteParam = Array.isArray(globalParams.invite) ? globalParams.invite[0] : globalParams.invite;
+      const hasRoleSwitchIntent = Boolean(roleParam || inviteParam);
+      if ((isGuest || user?.provider === 'guest') && hasRoleSwitchIntent) {
+        return;
+      }
       router.replace(safeRedirect as any);
     }
-  }, [user, loading, segments, isGuest, pathname, globalParams.redirect, router]);
+  }, [user, loading, segments, isGuest, pathname, globalParams.redirect, globalParams.role, globalParams.invite, router]);
 
-  const continueAsGuest = async (opts?: { distinctRole?: 'parent' | 'kid' }) => {
+  const continueAsGuest = async (opts?: { distinctRole?: 'parent' | 'kid' | 'individual' }) => {
     await AsyncStorage.setItem(GUEST_MODE_KEY, 'true');
     if (opts?.distinctRole) {
       const guestUid = `${opts.distinctRole}_guest_${Math.random().toString(36).slice(2, 10)}`;
@@ -285,6 +296,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setApiGuestId(guestUid);
       await AsyncStorage.setItem(LOCAL_USER_KEY, JSON.stringify(localGuestUser));
       setUser(localGuestUser);
+    } else {
+      await AsyncStorage.removeItem(LOCAL_USER_KEY);
+      setApiGuestId('guest_user');
+      setUser(null);
     }
     setIsGuest(true);
   };
@@ -420,11 +435,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string,
     password: string,
     preferredLanguage?: string,
+    accountRole?: 'individual' | 'parent',
   ): Promise<{ confirmationRequired?: boolean } | void> => {
     const cleanLanguage =
       typeof preferredLanguage === 'string' && preferredLanguage.trim()
         ? preferredLanguage.trim()
         : undefined;
+    const resolvedRole: 'individual' | 'parent' = accountRole === 'parent' ? 'parent' : 'individual';
     if (isSupabaseConfigured()) {
       const emailRedirectTo =
         Platform.OS === 'web' && typeof window !== 'undefined'
@@ -437,6 +454,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           emailRedirectTo,
           data: {
             display_name: email.split('@')[0],
+            account_role: resolvedRole,
             ...(cleanLanguage ? { preferred_language: cleanLanguage } : {}),
           },
         },
@@ -473,8 +491,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured()) {
       await supabase.auth.signOut();
     }
-    await AsyncStorage.removeItem(LOCAL_USER_KEY);
-    await AsyncStorage.removeItem(GUEST_MODE_KEY);
+    await AsyncStorage.multiRemove([
+      LOCAL_USER_KEY,
+      GUEST_MODE_KEY,
+      '@readwell/pending-parent-setup',
+      '@readwell/pending-kid-invite',
+      '@readwell/pending-role-selection',
+    ]);
+    setApiGuestId('guest_user');
     setUser(null);
     setIsGuest(false);
   };
