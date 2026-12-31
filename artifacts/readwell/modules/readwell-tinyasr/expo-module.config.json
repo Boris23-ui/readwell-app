@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["ReadWellTinyAsrModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.readwelltinyasr.ReadWellTinyAsrModule"]
+  }
+}

@@ -105,8 +105,22 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Install Android NDK for TinyASR JNI
+        run: sdkmanager --install "ndk;27.1.12297006"
+
+      - name: Setup Rust toolchain (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
+
+      - name: Build native TinyASR static libraries (Android)
+        env:
+          TINYASR_REQUIRE_NATIVE: '1'
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
+        run: node scripts/mobile/build-tinyasr-native.mjs --platform android
 
       - name: Run clean Expo prebuild
         run: node scripts/mobile/prebuild-mobile.mjs --clean
@@ -145,8 +159,18 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
 
+      - name: Setup Rust toolchain (iOS targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+
       - name: Install dependencies (frozen lockfile)
         run: pnpm install --frozen-lockfile
+
+      - name: Build native TinyASR static libraries (iOS)
+        env:
+          TINYASR_REQUIRE_NATIVE: '1'
+        run: node scripts/mobile/build-tinyasr-native.mjs --platform ios
 
       - name: Run clean Expo prebuild
         run: node scripts/mobile/prebuild-mobile.mjs --clean

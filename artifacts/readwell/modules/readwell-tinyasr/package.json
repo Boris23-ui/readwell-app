@@ -1,0 +1,7 @@
+{
+  "name": "readwell-tinyasr",
+  "version": "1.0.0",
+  "description": "Zero-dependency local Expo native module providing on-device TinyASR speech recognition on iOS and Android.",
+  "main": "index.ts",
+  "private": true
+}

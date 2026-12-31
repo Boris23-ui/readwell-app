@@ -47,6 +47,7 @@ import { showAlert, showToast } from '@/utils/alert';
 import { calculateReadingMinutes, calculateSessionXp } from '@/utils/xp';
 import { CoachChatView } from './CoachChatView';
 import { OwlMascot } from './OwlMascot';
+import { ReadAloudSheet } from './ReadAloudSheet';
 import { ReaderTocModal } from './ReaderTocModal';
 import { WordInsightPopover } from './WordInsightPopover';
 import {
@@ -253,6 +254,7 @@ export default function PdfReader({ book }: { book: Book }) {
   const [isSimplifying, setIsSimplifying] = useState(false);
   const [simplifiedText, setSimplifiedText] = useState<string | null>(null);
   const [showTtsBar, setShowTtsBar] = useState(false);
+  const [showReadAloud, setShowReadAloud] = useState(false);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [ttsBlockIdx, setTtsBlockIdx] = useState(0);
   const [ttsRateIdx, setTtsRateIdx] = useState(1);
@@ -905,6 +907,43 @@ export default function PdfReader({ book }: { book: Book }) {
               />
             </TouchableOpacity>
           )}
+          {hasReadableSectionText && (
+            <TouchableOpacity
+              testID="reader-read-aloud-btn"
+              onPress={() => {
+                if (!hasFeature('readAloud')) {
+                  openUpgradeModal({ feature: 'readAloud' });
+                  return;
+                }
+                if (Platform.OS !== 'web') Haptics.selectionAsync();
+                stopSpeaking();
+                setTtsPlaying(false);
+                setShowReadAloud(true);
+              }}
+              accessibilityLabel={t('readAloud.title')}
+              style={[
+                styles.iconPillBtn,
+                {
+                  backgroundColor: showReadAloud
+                    ? `${colors.primary}20`
+                    : activeViewMode === 'study'
+                    ? activePalette.calloutBg
+                    : colors.card,
+                  borderColor: showReadAloud
+                    ? colors.primary
+                    : activeViewMode === 'study'
+                    ? activePalette.border
+                    : colors.border,
+                },
+              ]}
+            >
+              <Feather
+                name="mic"
+                size={14}
+                color={showReadAloud ? colors.primary : activeViewMode === 'study' ? activePalette.ink : colors.foreground}
+              />
+            </TouchableOpacity>
+          )}
           {activeViewMode === 'study' && (
             <TouchableOpacity
               testID="reader-typography-btn"
@@ -1518,6 +1557,18 @@ export default function PdfReader({ book }: { book: Book }) {
           handleSendToFlashcard({ id: hl.blockId || hl.id, type: 'paragraph', text: hl.text })
         }
         onClose={() => setShowTocModal(false)}
+      />
+
+      {/* Read Aloud Practice Sheet (Lire Pro) */}
+      <ReadAloudSheet
+        visible={showReadAloud}
+        onClose={() => setShowReadAloud(false)}
+        bookId={book.id}
+        bookTitle={book.title}
+        bookAuthor={book.author}
+        segmentIndex={segmentIndex}
+        paragraphs={displayedParagraphs}
+        palette={activePalette}
       />
 
       {/* Tap-to-Define Word Insight Popover */}

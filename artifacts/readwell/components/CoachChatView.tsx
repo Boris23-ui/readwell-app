@@ -24,6 +24,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { CoachMessage, Book } from '@/types';
 import { FlashcardDeckModal } from './FlashcardDeckModal';
 import { OwlMascot } from './OwlMascot';
+import { VoiceDictationButton } from './VoiceDictationButton';
 
 interface Props {
   initialBookContext?: CoachMessage['bookContext'];
@@ -337,6 +338,15 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
             onChangeText={setInputText}
             multiline
             maxLength={600}
+          />
+          <VoiceDictationButton
+            testID="coach-mic-btn"
+            variant="compact"
+            value={inputText}
+            onChangeText={setInputText}
+            maxLength={600}
+            disabled={isSending}
+            context={{ title: initialBookContext?.title || selectedBook?.title }}
           />
           <TouchableOpacity
             testID="coach-send-btn"

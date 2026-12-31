@@ -68,7 +68,29 @@ describe('entitlementHelpers', () => {
 
   it('formats clear upgrade reasons for gated features', () => {
     expect(formatUpgradeReason({ feature: 'ttsListen' })).toContain('Audio Listen Mode');
+    expect(formatUpgradeReason({ feature: 'readAloud' })).toContain('Read Aloud');
     expect(formatUpgradeReason({ feature: 'maxPdfPages', limit: 25 })).toContain('25 pages');
     expect(formatUpgradeReason({ message: 'Server custom message' })).toBe('Server custom message');
+  });
+
+  it('gates readAloud behind Lire Pro with backward-compatible tier fallback', () => {
+    const free = buildDefaultEntitlement('u1');
+    expect(hasEntitlementFeature(free, 'readAloud')).toBe(false);
+
+    const proExplicit = {
+      ...free,
+      tier: 'pro' as const,
+      status: 'active',
+      features: { ...free.features, readAloud: true },
+    };
+    expect(hasEntitlementFeature(proExplicit, 'readAloud')).toBe(true);
+
+    const legacyProWithoutFlag = {
+      ...free,
+      tier: 'pro' as const,
+      status: 'active',
+      features: { ...free.features, readAloud: undefined as unknown as boolean },
+    };
+    expect(hasEntitlementFeature(legacyProWithoutFlag, 'readAloud')).toBe(true);
   });
 });

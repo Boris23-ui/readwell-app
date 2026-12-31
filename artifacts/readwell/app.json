@@ -24,6 +24,7 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Allow Lire to access your camera to scan book pages.",
         "NSPhotoLibraryUsageDescription": "Allow Lire to select book page photos from your library for text extraction.",
+        "NSMicrophoneUsageDescription": "Allow Lire to access your microphone for on-device voice dictation and read-aloud fluency practice. Audio stays on your device and is never uploaded.",
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
@@ -42,9 +43,7 @@
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.INTERNET"
-      ],
-      "blockedPermissions": [
+        "android.permission.INTERNET",
         "android.permission.RECORD_AUDIO"
       ],
       "intentFilters": [
@@ -106,7 +105,7 @@
         {
           "cameraPermission": "Allow Lire to access your camera to scan book pages.",
           "photosPermission": "Allow Lire to select book page photos from your library for text extraction.",
-          "microphonePermission": false
+          "microphonePermission": "Allow Lire to access your microphone for on-device voice dictation and read-aloud fluency practice. Audio stays on your device and is never uploaded."
         }
       ]
     ],

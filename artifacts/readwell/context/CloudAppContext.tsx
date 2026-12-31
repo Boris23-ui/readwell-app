@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
 import { useEntitlements } from './EntitlementContext';
@@ -77,6 +77,12 @@ interface AppContextType {
     session: Omit<ReadingSession, 'id'>,
     opts?: { bookFinished?: boolean; isPerfectQuiz?: boolean }
   ) => Promise<{ newBadges: BadgeKey[] }>;
+  recordReadAloudPractice: (params: {
+    bookId: string;
+    paragraphKey: string;
+    secondsPracticed: number;
+    xpEarned: number;
+  }) => Promise<number>;
   getTodayActivity: () => DailyActivity | null;
   getBookById: (id: string) => Book | undefined;
   registerPendingPdfImport: (serverBookId: string) => Promise<void>;
@@ -88,6 +94,7 @@ const AppContext = createContext<AppContextType | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
   const { isPro } = useEntitlements();
+  const rewardedPracticeKeysRef = useRef<Set<string>>(new Set());
   const { language, hasExplicitChoice, setLanguage } = useLanguage();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [books, setBooks] = useState<Book[]>([]);
@@ -463,6 +470,83 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { newBadges };
   }, [profile, sessions, user, isPro]);
 
+  const recordReadAloudPractice = useCallback(
+    async (params: {
+      bookId: string;
+      paragraphKey: string;
+      secondsPracticed: number;
+      xpEarned: number;
+    }): Promise<number> => {
+      const currentUserId = user?.uid || 'guest_user';
+      const safeSeconds = Math.max(0, Math.round(params.secondsPracticed || 0));
+      const safeXp = Math.max(0, Math.min(25, Math.round(params.xpEarned || 0)));
+      const dedupeKey = `${params.bookId}:${params.paragraphKey}`;
+
+      const alreadyRewarded = rewardedPracticeKeysRef.current.has(dedupeKey);
+      const awardedXp = alreadyRewarded ? 0 : safeXp;
+      if (awardedXp > 0) {
+        rewardedPracticeKeysRef.current.add(dedupeKey);
+      }
+
+      const minutesAdded = calculateReadingMinutes(safeSeconds);
+      if (awardedXp === 0 && minutesAdded === 0) {
+        return 0;
+      }
+
+      const today = todayDate();
+      setDailyActivities((prev) => {
+        const existing = prev.find((a) => a.date === today);
+        const newMinutes = (existing?.minutesRead ?? 0) + minutesAdded;
+        const newXp = (existing?.xpEarned ?? 0) + awardedXp;
+        const act: DailyActivity = {
+          date: today,
+          minutesRead: newMinutes,
+          xpEarned: newXp,
+          goalMet: newMinutes >= profile.dailyGoalMinutes,
+        };
+        saveDailyActivityToDb(currentUserId, act).catch(console.error);
+        if (existing) {
+          return prev.map((a) => (a.date === today ? act : a));
+        }
+        return [act, ...prev];
+      });
+
+      const newTotalXp = profile.xp + awardedXp;
+      const newXpDomains = {
+        ...profile.xpDomains,
+        general: (profile.xpDomains?.general || 0) + awardedXp,
+      };
+      const streakTransition = evaluateStreakTransition({
+        lastReadDate: profile.lastReadDate,
+        today,
+        streakCurrent: profile.streakCurrent,
+        streakFreezeCount: profile.streakFreezeCount ?? 0,
+        isPro,
+        lastStreakFreezeEarnedAt: profile.lastStreakFreezeEarnedAt ?? null,
+        lastStreakFreezeUsedDate: profile.lastStreakFreezeUsedDate ?? null,
+      });
+
+      const updatedProfile: UserProfile = {
+        ...profile,
+        xp: newTotalXp,
+        xpDomains: newXpDomains,
+        level: getLevelFromXp(newTotalXp),
+        streakCurrent: streakTransition.nextStreak,
+        streakBest: Math.max(profile.streakBest, streakTransition.nextStreak),
+        lastReadDate: today,
+        streakFreezeCount: streakTransition.nextFreezeCount,
+        lastStreakFreezeEarnedAt: streakTransition.nextLastFreezeEarnedAt,
+        lastStreakFreezeUsedDate: streakTransition.nextLastFreezeUsedDate,
+        totalMinutesRead: profile.totalMinutesRead + minutesAdded,
+      };
+      setProfile(updatedProfile);
+      saveProfileToDb(currentUserId, updatedProfile).catch(console.error);
+
+      return awardedXp;
+    },
+    [profile, user, isPro],
+  );
+
   const getTodayActivity = useCallback((): DailyActivity | null => {
     const today = todayDate();
     return dailyActivities.find(a => a.date === today) ?? null;
@@ -511,6 +595,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteBook,
         cacheSegmentQuiz,
         completeSession,
+        recordReadAloudPractice,
         getTodayActivity,
         getBookById,
         registerPendingPdfImport,

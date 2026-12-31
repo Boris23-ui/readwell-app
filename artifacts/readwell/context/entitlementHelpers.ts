@@ -31,6 +31,7 @@ export const DEFAULT_PRO_LIMITS: PlanLimits = {
 
 export const DEFAULT_FREE_FEATURES: EntitlementFeatures = {
   ttsListen: false,
+  readAloud: false,
   sm2Flashcards: false,
   notesExport: false,
   streakFreeze: false,
@@ -90,7 +91,10 @@ export function hasEntitlementFeature(
   feature: EntitlementFeatureKey,
 ): boolean {
   if (!entitlement) return false;
-  return Boolean(entitlement.features?.[feature]);
+  const explicit = entitlement.features?.[feature];
+  if (typeof explicit === 'boolean') return explicit;
+  if (feature === 'readAloud') return entitlement.tier === 'pro';
+  return false;
 }
 
 export function shouldFetchCoachFlashcards(
@@ -156,6 +160,8 @@ export function formatUpgradeReason(prompt: Partial<UpgradePromptContext>): stri
   switch (prompt.feature) {
     case 'ttsListen':
       return 'Audio Listen Mode (Text-to-Speech) is included with Lire Pro.';
+    case 'readAloud':
+      return 'Read Aloud Fluency Practice (on-device speech feedback, WPM & accuracy) is included with Lire Pro.';
     case 'sm2Flashcards':
       return 'SM-2 Concept Flashcards and auto-flashcards from highlights are included with Lire Pro.';
     case 'notesExport':

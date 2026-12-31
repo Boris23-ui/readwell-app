@@ -197,14 +197,46 @@ describe('app.json universal mobile & tablet readiness', () => {
     expect(actions2.filter((a: string) => a === 'android.intent.action.TTS_SERVICE')).toHaveLength(1);
   });
 
-  it('blocks unused microphone permissions on Android and expo-image-picker', () => {
-    expect(expo.android?.blockedPermissions).toContain('android.permission.RECORD_AUDIO');
+  it('enables on-device TinyASR microphone permissions consistently on Android, iOS, and expo-image-picker', () => {
+    expect(expo.android?.permissions).toContain('android.permission.RECORD_AUDIO');
+    expect(expo.android?.blockedPermissions ?? []).not.toContain('android.permission.RECORD_AUDIO');
+    const plist = expo.ios?.infoPlist ?? {};
+    expect(typeof plist.NSMicrophoneUsageDescription).toBe('string');
+    expect(plist.NSMicrophoneUsageDescription.length).toBeGreaterThan(10);
     const imagePickerPlugin = (expo.plugins ?? []).find(
       (entry: unknown) => Array.isArray(entry) && entry[0] === 'expo-image-picker',
     );
     expect(imagePickerPlugin).toBeDefined();
-    expect(imagePickerPlugin[1]?.microphonePermission).toBe(false);
+    // Must not be `false`, which makes expo-image-picker add tools:node="remove" on RECORD_AUDIO.
+    expect(imagePickerPlugin[1]?.microphonePermission).not.toBe(false);
     expect(typeof imagePickerPlugin[1]?.photosPermission).toBe('string');
+  });
+
+  it('registers the local Expo module for on-device TinyASR speech recognition and WebAssembly assets', () => {
+    const modConfigPath = path.resolve(__dirname, 'modules/readwell-tinyasr/expo-module.config.json');
+    expect(fs.existsSync(modConfigPath)).toBe(true);
+    const modConfig = JSON.parse(fs.readFileSync(modConfigPath, 'utf8'));
+    expect(modConfig.platforms).toEqual(expect.arrayContaining(['apple', 'android']));
+    expect(modConfig.apple?.modules).toContain('ReadWellTinyAsrModule');
+    expect(modConfig.android?.modules).toContain('expo.modules.readwelltinyasr.ReadWellTinyAsrModule');
+
+    const requiredFiles = [
+      'modules/readwell-tinyasr/ios/ReadWellTinyAsr.podspec',
+      'modules/readwell-tinyasr/ios/TinyAsrBridge.h',
+      'modules/readwell-tinyasr/ios/TinyAsrBridge.c',
+      'modules/readwell-tinyasr/ios/ReadWellTinyAsrModule.swift',
+      'modules/readwell-tinyasr/android/build.gradle',
+      'modules/readwell-tinyasr/android/CMakeLists.txt',
+      'modules/readwell-tinyasr/android/src/main/cpp/tinyasr_jni.c',
+      'modules/readwell-tinyasr/android/src/main/java/expo/modules/readwelltinyasr/ReadWellTinyAsrModule.kt',
+      'modules/readwell-tinyasr/rust/tinyasr/Cargo.toml',
+      'modules/readwell-tinyasr/rust/tinyasr/include/tinyasr.h',
+      'public/tinyasr/tinyasr.wasm',
+      'public/tinyasr/tinyasr-relaxed.wasm',
+    ];
+    for (const rel of requiredFiles) {
+      expect(fs.existsSync(path.resolve(__dirname, rel)), `Missing ${rel}`).toBe(true);
+    }
   });
 
   it('configures verified deep links for iOS Associated Domains and Android App Links', () => {

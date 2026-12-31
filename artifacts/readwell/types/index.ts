@@ -335,6 +335,7 @@ export type BillingCycle = 'monthly' | 'annual';
 
 export type EntitlementFeatureKey =
   | 'ttsListen'
+  | 'readAloud'
   | 'sm2Flashcards'
   | 'notesExport'
   | 'streakFreeze'
@@ -389,6 +390,7 @@ export interface EntitlementUsage {
 
 export interface EntitlementFeatures {
   ttsListen: boolean;
+  readAloud: boolean;
   sm2Flashcards: boolean;
   notesExport: boolean;
   streakFreeze: boolean;

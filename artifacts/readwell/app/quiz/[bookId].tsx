@@ -25,6 +25,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useThemeMode } from '@/context/ThemeContext';
 import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
 import { EditorialRoleBar } from '@/components/EditorialRoleBar';
+import { VoiceDictationButton } from '@/components/VoiceDictationButton';
 import { APP_ART } from '@/constants/appArt';
 import {
   resolveRoleBackdropArt,
@@ -720,25 +721,40 @@ export default function QuizScreen() {
 
           {/* Free text input */}
           {question.isOpenEnded && (
-            <TextInput
-              style={[
-                styles.freeText,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  color: colors.foreground,
-                  writingDirection: isRTL || containsRTLScript(freeText) ? 'rtl' : 'ltr',
-                  textAlign: isRTL || containsRTLScript(freeText) ? 'right' : 'left',
-                },
-              ]}
-              placeholder={t('quiz.reflectionPlaceholder')}
-              placeholderTextColor={colors.mutedForeground}
-              value={freeText}
-              onChangeText={setFreeText}
-              multiline
-              textAlignVertical="top"
-              editable={!revealed}
-            />
+            <View style={{ gap: 10 }}>
+              <TextInput
+                style={[
+                  styles.freeText,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    color: colors.foreground,
+                    writingDirection: isRTL || containsRTLScript(freeText) ? 'rtl' : 'ltr',
+                    textAlign: isRTL || containsRTLScript(freeText) ? 'right' : 'left',
+                  },
+                ]}
+                placeholder={t('quiz.reflectionPlaceholder')}
+                placeholderTextColor={colors.mutedForeground}
+                value={freeText}
+                onChangeText={setFreeText}
+                multiline
+                textAlignVertical="top"
+                editable={!revealed}
+              />
+              {!revealed && (
+                <VoiceDictationButton
+                  testID="quiz-reflection-mic-btn"
+                  variant="pill"
+                  value={freeText}
+                  onChangeText={setFreeText}
+                  context={{
+                    title: book.title,
+                    description: book.author,
+                    caption: question.prompt,
+                  }}
+                />
+              )}
+            </View>
           )}
 
           {/* Explanation and Evidence */}

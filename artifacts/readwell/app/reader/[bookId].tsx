@@ -32,6 +32,7 @@ import {
 import PdfReader from '@/components/PdfReader';
 import { CoachChatView } from '@/components/CoachChatView';
 import { OwlMascot } from '@/components/OwlMascot';
+import { ReadAloudSheet } from '@/components/ReadAloudSheet';
 import { ReaderTocModal } from '@/components/ReaderTocModal';
 import { WordInsightPopover } from '@/components/WordInsightPopover';
 import {
@@ -111,6 +112,7 @@ export default function ReaderScreen() {
   const [simplifiedText, setSimplifiedText] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [showTtsBar, setShowTtsBar] = useState(false);
+  const [showReadAloud, setShowReadAloud] = useState(false);
   const [ttsPlaying, setTtsPlaying] = useState(false);
   const [ttsBlockIdx, setTtsBlockIdx] = useState(0);
   const [ttsRateIdx, setTtsRateIdx] = useState(1);
@@ -559,6 +561,17 @@ export default function ReaderScreen() {
     }
   };
 
+  const handleOpenReadAloud = () => {
+    if (!hasFeature('readAloud')) {
+      openUpgradeModal({ feature: 'readAloud' });
+      return;
+    }
+    Haptics.selectionAsync();
+    stopSpeaking();
+    setTtsPlaying(false);
+    setShowReadAloud(true);
+  };
+
   const showFinish = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setShowFinishCard(true);
@@ -816,6 +829,24 @@ export default function ReaderScreen() {
               name="headphones"
               size={14}
               color={showTtsBar ? pagePrimary : activePalette.ink}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="reader-read-aloud-btn"
+            onPress={handleOpenReadAloud}
+            accessibilityLabel={t('readAloud.title')}
+            style={[
+              styles.iconPillBtn,
+              {
+                backgroundColor: showReadAloud ? `${pagePrimary}20` : activePalette.calloutBg,
+                borderColor: showReadAloud ? pagePrimary : activePalette.border,
+              },
+            ]}
+          >
+            <Feather
+              name="mic"
+              size={14}
+              color={showReadAloud ? pagePrimary : activePalette.ink}
             />
           </TouchableOpacity>
           <TouchableOpacity
@@ -1403,6 +1434,18 @@ export default function ReaderScreen() {
           setCoachExcerpt(`Word: "${insight.word}" — ${insight.contextSentence || insight.definition}`);
           setShowCoachModal(true);
         }}
+      />
+
+      {/* Read Aloud Practice Sheet (Lire Pro) */}
+      <ReadAloudSheet
+        visible={showReadAloud}
+        onClose={() => setShowReadAloud(false)}
+        bookId={book.id}
+        bookTitle={book.title}
+        bookAuthor={book.author}
+        segmentIndex={segmentIndex}
+        paragraphs={displayedParagraphs}
+        palette={activePalette}
       />
 
       {/* Coach Chat Sheet Modal */}

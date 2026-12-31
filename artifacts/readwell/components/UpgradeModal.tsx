@@ -46,6 +46,8 @@ export function UpgradeModal() {
     switch (prompt.feature) {
       case 'ttsListen':
         return t('billing.reasonTts');
+      case 'readAloud':
+        return t('billing.reasonReadAloud');
       case 'sm2Flashcards':
         return t('billing.reasonFlashcards');
       case 'notesExport':

@@ -17,8 +17,12 @@ expo-env.d.ts
 /android/
 modules/**/android/.gradle/
 modules/**/android/build/
+modules/**/android/.cxx/
 modules/**/ios/build/
 modules/**/ios/Pods/
+modules/readwell-tinyasr/rust/tinyasr/target/
+modules/readwell-tinyasr/android/prebuilt/
+modules/readwell-tinyasr/ios/prebuilt/
 *.orig.*
 *.jks
 *.p8

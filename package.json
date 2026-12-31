@@ -15,6 +15,7 @@
     "mobile:ios": "pnpm --filter @workspace/readwell run ios",
     "mobile:prebuild": "node ./scripts/mobile/prebuild-mobile.mjs",
     "mobile:verify": "node ./scripts/mobile/verify-native.mjs",
+    "mobile:tinyasr:build": "node ./scripts/mobile/build-tinyasr-native.mjs",
     "mobile:doctor": "node ./scripts/mobile/doctor-env.mjs",
     "mobile:setup:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/mobile/setup-windows-host.ps1",
     "mobile:setup:macos": "bash ./scripts/mobile/setup-macos-host.sh",

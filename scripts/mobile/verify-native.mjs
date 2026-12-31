@@ -141,11 +141,11 @@ function checkAutolinking() {
 
   const modulesDir = path.join(appDir, 'modules');
   const expectedLocalModules = [];
-  for (const name of ['readwell-local-ai', 'readwell-speech']) {
+  for (const name of ['readwell-local-ai', 'readwell-speech', 'readwell-tinyasr']) {
     const configPath = path.join(modulesDir, name, 'expo-module.config.json');
     if (fs.existsSync(configPath)) {
       expectedLocalModules.push(name);
-    } else if (name === 'readwell-local-ai') {
+    } else if (name === 'readwell-local-ai' || name === 'readwell-tinyasr') {
       fail('Local Expo module present', `${name} missing expo-module.config.json`);
     } else {
       warn('Optional/in-progress local Expo module not yet present', name);
@@ -238,10 +238,10 @@ function checkGeneratedAndroid() {
 
     const permissionTags = manifest.match(/<uses-permission[^>]*android\.permission\.RECORD_AUDIO[^>]*>/g) ?? [];
     const activeRecordAudio = permissionTags.filter((tag) => !/tools:node\s*=\s*"remove"/.test(tag));
-    if (activeRecordAudio.length === 0) {
-      pass('Android manifest does not grant RECORD_AUDIO');
+    if (activeRecordAudio.length > 0) {
+      pass('Android manifest grants RECORD_AUDIO for on-device TinyASR');
     } else {
-      fail('Android manifest does not grant RECORD_AUDIO', activeRecordAudio.join(', '));
+      fail('Android manifest grants RECORD_AUDIO for on-device TinyASR', 'permission missing or removed');
     }
 
     if (/android\.intent\.action\.TTS_SERVICE/.test(manifest)) {
@@ -360,10 +360,10 @@ function checkIosPrebuildConfigFallback() {
     } else {
       fail('iOS prebuild config includes applinks:readwell.app');
     }
-    if ('NSMicrophoneUsageDescription' in plist) {
-      fail('iOS prebuild config omits NSMicrophoneUsageDescription', 'unexpected key found');
+    if (typeof plist.NSMicrophoneUsageDescription === 'string' && plist.NSMicrophoneUsageDescription.length > 10) {
+      pass('iOS prebuild config defines NSMicrophoneUsageDescription');
     } else {
-      pass('iOS prebuild config omits NSMicrophoneUsageDescription');
+      fail('iOS prebuild config defines NSMicrophoneUsageDescription', 'missing or too short');
     }
   } catch (err) {
     fail('iOS prebuild config evaluation', err.stderr?.toString().trim() || err.message);
@@ -424,9 +424,9 @@ function checkGeneratedIos() {
   }
 
   if (/<key>NSMicrophoneUsageDescription<\/key>/.test(plist)) {
-    fail('iOS Info.plist omits NSMicrophoneUsageDescription', 'unexpected key found');
+    pass('iOS Info.plist defines NSMicrophoneUsageDescription');
   } else {
-    pass('iOS Info.plist omits NSMicrophoneUsageDescription');
+    fail('iOS Info.plist defines NSMicrophoneUsageDescription', 'missing key');
   }
 }
 

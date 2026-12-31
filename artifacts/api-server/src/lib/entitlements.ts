@@ -23,6 +23,7 @@ export type QuotaFeature =
 
 export type BooleanFeature =
   | 'ttsListen'
+  | 'readAloud'
   | 'sm2Flashcards'
   | 'notesExport'
   | 'streakFreeze'
@@ -41,6 +42,7 @@ export interface PlanLimits {
 
 export interface PlanFeatures {
   ttsListen: boolean;
+  readAloud: boolean;
   sm2Flashcards: boolean;
   notesExport: boolean;
   streakFreeze: boolean;
@@ -118,6 +120,7 @@ export const PRO_PLAN_LIMITS: PlanLimits = {
 
 export const FREE_PLAN_FEATURES: PlanFeatures = {
   ttsListen: false,
+  readAloud: false,
   sm2Flashcards: false,
   notesExport: false,
   streakFreeze: false,
@@ -127,6 +130,7 @@ export const FREE_PLAN_FEATURES: PlanFeatures = {
 
 export const PRO_PLAN_FEATURES: PlanFeatures = {
   ttsListen: true,
+  readAloud: true,
   sm2Flashcards: true,
   notesExport: true,
   streakFreeze: true,
@@ -993,6 +997,8 @@ const DEFAULT_UPGRADE_MESSAGES: Record<QuotaFeature | BooleanFeature, string> = 
     'This PDF exceeds the Free plan page limit (25 pages). Upgrade to Lire Pro for up to 150 pages.',
   ttsListen:
     'Audio Listen Mode is a Lire Pro feature. Upgrade to unlock TTS listening.',
+  readAloud:
+    'Read Aloud Fluency Practice is a Lire Pro feature. Upgrade to unlock live pronunciation & fluency feedback.',
   sm2Flashcards:
     'SM-2 Spaced Repetition Flashcards require Lire Pro. Upgrade to unlock your personal deck.',
   notesExport:

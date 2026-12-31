@@ -21,7 +21,8 @@
     "prebuild:clean": "expo prebuild --platform all --clean --no-install",
     "export:android": "expo export --platform android --output-dir dist-android",
     "export:ios": "expo export --platform ios --output-dir dist-ios",
-    "verify:native": "node ../../scripts/mobile/verify-native.mjs"
+    "verify:native": "node ../../scripts/mobile/verify-native.mjs",
+    "eas-build-pre-install": "node ../../scripts/mobile/eas-install-rust.mjs"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

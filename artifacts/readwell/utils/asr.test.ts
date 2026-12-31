@@ -1,0 +1,275 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_LANGUAGE_CODES } from '@/i18n';
+import {
+  setNativeTinyAsrBridgeForTest,
+  type ReadWellTinyAsrNativeModule,
+  type TinyAsrEventName,
+} from '@/modules/readwell-tinyasr';
+import {
+  setNativeSpeechBridgeForTest,
+  type ReadWellSpeechNativeModule,
+} from '@/modules/readwell-speech';
+import {
+  AsrTranscriptAccumulator,
+  combineBaseAndDictation,
+  getAsrModelStatus,
+  isAsrSupported,
+  joinAsrWords,
+  prepareAsrModel,
+  startAsrSession,
+} from './asr';
+import {
+  SILERO_VAD_ARCHIVE,
+  TINYASR_MODEL_ARCHIVES,
+  detectPassageLanguage,
+  formatMegabytes,
+  resolveAsrModelForLanguage,
+} from './asrModels';
+
+// Minimal mock for react-native Platform.OS in Node/Vitest environment.
+vi.mock('react-native', () => ({
+  Platform: { OS: 'ios' },
+}));
+
+function createFakeNativeTinyAsr() {
+  const listeners: Record<TinyAsrEventName, Set<(ev: any) => void>> = {
+    onModelDownloadProgress: new Set(),
+    onAsrEvents: new Set(),
+    onAsrLevel: new Set(),
+    onAsrError: new Set(),
+  };
+
+  let lastStartOpts: any = null;
+  let lastPreparedOpts: any = null;
+
+  const module: ReadWellTinyAsrNativeModule = {
+    getCapabilities: vi.fn(async () => ({ available: true, linkedNativeEngine: true })),
+    getMicrophonePermission: vi.fn(async () => 'granted' as const),
+    requestMicrophonePermission: vi.fn(async () => 'granted' as const),
+    getModelStatus: vi.fn(async () => ({ ready: true, modelCached: true, vadCached: true })),
+    prepareModel: vi.fn(async (opts) => {
+      lastPreparedOpts = opts;
+      for (const l of listeners.onModelDownloadProgress) {
+        l({
+          modelId: opts.model.id,
+          phase: 'downloading',
+          bytesDownloaded: 100,
+          totalBytes: 200,
+          progress: 0.5,
+        });
+      }
+      return { ready: true, modelCached: true, vadCached: true };
+    }),
+    cancelModelDownload: vi.fn(async () => {}),
+    deleteCachedModels: vi.fn(async () => {}),
+    startSession: vi.fn(async (opts) => {
+      lastStartOpts = opts;
+    }),
+    stopSession: vi.fn(async () =>
+      JSON.stringify([
+        {
+          type: 'commit',
+          words: [
+            { text: 'Hello', start: 0.1, end: 0.4, join: false },
+            { text: 'world', start: 0.45, end: 0.8, join: false },
+            { text: '.', start: 0.8, end: 0.85, join: true },
+          ],
+        },
+      ]),
+    ),
+    cancelSession: vi.fn(async () => {}),
+    addListener: vi.fn((name: TinyAsrEventName, listener: (ev: any) => void) => {
+      listeners[name].add(listener);
+      return {
+        remove: () => listeners[name].delete(listener),
+      };
+    }),
+  };
+
+  return {
+    module,
+    listeners,
+    emit(name: TinyAsrEventName, event: any) {
+      for (const l of Array.from(listeners[name])) {
+        l(event);
+      }
+    },
+    getLastStartOpts: () => lastStartOpts,
+    getLastPreparedOpts: () => lastPreparedOpts,
+  };
+}
+
+describe('asrModels catalog & detection', () => {
+  it('maps all 10 app languages to pinned archives with 64-hex SHA-256 digests', () => {
+    expect(SILERO_VAD_ARCHIVE.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(SILERO_VAD_ARCHIVE.compressedBytes).toBeGreaterThan(0);
+
+    for (const [id, archive] of Object.entries(TINYASR_MODEL_ARCHIVES)) {
+      expect(archive.sha256, id).toMatch(/^[a-f0-9]{64}$/);
+      expect(archive.compressedBytes, id).toBeGreaterThan(10_000_000);
+      expect(archive.url, id).toContain('0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239');
+    }
+
+    for (const code of APP_LANGUAGE_CODES) {
+      const resolved = resolveAsrModelForLanguage(code);
+      expect(resolved.appLanguage).toBe(code);
+      expect(resolved.tinyasrLang.length).toBeGreaterThan(0);
+      expect(resolved.totalDownloadBytes).toBe(
+        resolved.model.compressedBytes + SILERO_VAD_ARCHIVE.compressedBytes,
+      );
+    }
+  });
+
+  it('shares multilingual packs across related languages', () => {
+    expect(resolveAsrModelForLanguage('en').model.id).toBe(resolveAsrModelForLanguage('ru').model.id);
+    expect(resolveAsrModelForLanguage('es').model.id).toBe(resolveAsrModelForLanguage('it').model.id);
+    expect(resolveAsrModelForLanguage('es').model.id).toBe(resolveAsrModelForLanguage('pt').model.id);
+    expect(resolveAsrModelForLanguage('fr').model.id).toBe(resolveAsrModelForLanguage('de').model.id);
+  });
+
+  it('detects passage script language accurately', () => {
+    expect(detectPassageLanguage('今日は良い天気ですね。', 'en')).toBe('ja');
+    expect(detectPassageLanguage('阅读是了解世界的一扇窗口。', 'en')).toBe('zh');
+    expect(detectPassageLanguage('القراءة مفتاح المعرفة والحكمة.', 'en')).toBe('ar');
+    expect(detectPassageLanguage('Чтение помогает лучше понимать мир.', 'en')).toBe('ru');
+    expect(detectPassageLanguage('Reading builds empathy and clarity.', 'es')).toBe('es');
+  });
+
+  it('formats download sizes cleanly in megabytes', () => {
+    expect(formatMegabytes(35_337_796)).toBe('35.3');
+    expect(formatMegabytes(0)).toBe('0.0');
+  });
+});
+
+describe('AsrTranscriptAccumulator & word joining', () => {
+  it('respects join flags for punctuation and CJK characters', () => {
+    expect(
+      joinAsrWords([
+        { text: 'Hello', start: 0, end: 0.3 },
+        { text: ',', start: 0.3, end: 0.31, join: true },
+        { text: 'reader', start: 0.4, end: 0.8 },
+        { text: '!', start: 0.8, end: 0.82, join: true },
+      ]),
+    ).toBe('Hello, reader!');
+
+    expect(
+      joinAsrWords([
+        { text: '你', start: 0, end: 0.2 },
+        { text: '好', start: 0.2, end: 0.4 },
+        { text: '世', start: 0.4, end: 0.6 },
+        { text: '界', start: 0.6, end: 0.8 },
+      ]),
+    ).toBe('你好世界');
+  });
+
+  it('handles partial, commit, replace, eou, and malformed JSON safely', () => {
+    const acc = new AsrTranscriptAccumulator();
+    acc.applyEventsJson('not valid json {{{');
+    expect(acc.snapshot().fullText).toBe('');
+
+    const s1 = acc.applyEvents([
+      {
+        type: 'partial',
+        open: [{ text: 'The', start: 0.1, end: 0.2 }],
+        tail: [{ text: 'book', start: 0.2, end: 0.4 }],
+      },
+    ]);
+    expect(s1.committedText).toBe('');
+    expect(s1.partialText).toBe('The book');
+    expect(s1.fullText).toBe('The book');
+
+    const s2 = acc.applyEvents([
+      { type: 'commit', words: [{ text: 'The', start: 0.1, end: 0.2 }, { text: 'book', start: 0.2, end: 0.4 }] },
+      { type: 'eou', at: 1.2, p: 0.94 },
+    ]);
+    expect(s2.committedText).toBe('The book');
+    expect(s2.partialText).toBe('');
+    expect(s2.eouCount).toBe(1);
+
+    const s3 = acc.applyEvents([
+      {
+        type: 'replace',
+        words: [
+          { text: 'The', start: 0.1, end: 0.2 },
+          { text: 'book', start: 0.2, end: 0.4 },
+          { text: '.', start: 0.4, end: 0.45, join: true },
+        ],
+      },
+    ]);
+    expect(s3.fullText).toBe('The book.');
+  });
+});
+
+describe('combineBaseAndDictation', () => {
+  it('appends dictated text without erasing existing draft text and enforces maxLength', () => {
+    expect(combineBaseAndDictation('', 'Hello world')).toBe('Hello world');
+    expect(combineBaseAndDictation('My thought:', 'it feels hopeful.')).toBe('My thought: it feels hopeful.');
+    expect(combineBaseAndDictation('Line 1\n', 'Line 2')).toBe('Line 1\nLine 2');
+    expect(combineBaseAndDictation('12345', '67890', 8)).toBe('12345 67');
+  });
+});
+
+describe('native TinyASR bridge integration', () => {
+  beforeEach(() => {
+    setNativeTinyAsrBridgeForTest(undefined);
+    setNativeSpeechBridgeForTest(undefined);
+  });
+
+  afterEach(() => {
+    setNativeTinyAsrBridgeForTest(undefined);
+    setNativeSpeechBridgeForTest(undefined);
+  });
+
+  it('reports unsupported when native module is absent', () => {
+    setNativeTinyAsrBridgeForTest(null);
+    expect(isAsrSupported()).toBe(false);
+  });
+
+  it('stops active TTS, forwards context bias, streams events, and cleans up listeners', async () => {
+    const fakeAsr = createFakeNativeTinyAsr();
+    const stopSpy = vi.fn(async () => {});
+    const fakeTts: ReadWellSpeechNativeModule = {
+      isAvailable: () => true,
+      speak: vi.fn(async () => 'u1'),
+      stop: stopSpy,
+    };
+    setNativeTinyAsrBridgeForTest(fakeAsr.module);
+    setNativeSpeechBridgeForTest(fakeTts);
+
+    expect(isAsrSupported()).toBe(true);
+    expect((await getAsrModelStatus('fr')).ready).toBe(true);
+
+    const progressEvents: number[] = [];
+    await prepareAsrModel('fr', (ev) => progressEvents.push(ev.progress));
+    expect(progressEvents).toEqual([0.5]);
+    expect(fakeAsr.getLastPreparedOpts().model.fileName).toBe('fr-de.tzf');
+
+    const updates: string[] = [];
+    const levels: number[] = [];
+    const session = await startAsrSession({
+      language: 'en',
+      context: { title: 'Moby-Dick', description: 'Herman Melville' },
+      onUpdate: (snap) => updates.push(snap.fullText),
+      onLevel: (lvl) => levels.push(lvl),
+    });
+
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+    expect(fakeAsr.getLastStartOpts().language).toBe('en');
+    expect(fakeAsr.getLastStartOpts().contextTitle).toBe('Moby-Dick');
+
+    fakeAsr.emit('onAsrLevel', { sessionId: session.sessionId, level: 0.72 });
+    fakeAsr.emit('onAsrEvents', {
+      sessionId: session.sessionId,
+      eventsJson: JSON.stringify([{ type: 'partial', open: [{ text: 'Hello', start: 0.1, end: 0.3 }] }]),
+    });
+
+    expect(levels).toEqual([0.72]);
+    expect(updates).toEqual(['Hello']);
+
+    const finalSnap = await session.stop();
+    expect(finalSnap.committedText).toBe('Hello world.');
+    expect(fakeAsr.listeners.onAsrEvents.size).toBe(0);
+    expect(fakeAsr.listeners.onAsrLevel.size).toBe(0);
+    expect(fakeAsr.listeners.onAsrError.size).toBe(0);
+  });
+});
