@@ -33,7 +33,7 @@ import { KidQuestCard } from '@/components/KidQuestCard';
 import { KidHeroAdventureBanner } from '@/components/KidHeroAdventureBanner';
 import { CulturalThemeModal } from '@/components/CulturalThemeModal';
 import { AmbientArtBackdrop } from '@/components/AmbientArtBackdrop';
-import { APP_ART, THEME_ART } from '@/constants/appArt';
+import { APP_ART, THEME_ART, resolveStarterBookArt } from '@/constants/appArt';
 import { getXpProgressInLevel } from '@/utils/xp';
 import {
   createStarterBook,
@@ -146,8 +146,23 @@ export default function HomeScreen() {
               },
             ]}
           >
-            <View style={[styles.heroIconWrap, { backgroundColor: `${colors.terracotta}16` }]}>
-              <Feather name="book-open" size={26} color={colors.terracotta} />
+            <View
+              style={{
+                width: 96,
+                height: 72,
+                borderRadius: 14,
+                overflow: 'hidden',
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: '#FAF5E8',
+                marginBottom: 4,
+              }}
+            >
+              <Image
+                source={effectiveRole === 'kid' ? culturalTheme.heroArt : APP_ART.readingArmchair}
+                style={{ width: '100%', height: '100%' }}
+                resizeMode="cover"
+              />
             </View>
             <Text style={[styles.heroTitle, { color: colors.foreground }, dirStyle]}>
               {t('home.startHabitTitle')}
@@ -242,11 +257,33 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.heroBookRow}>
-            <View style={[styles.heroBookCover, { backgroundColor: accent }]}>
-              <Text style={styles.heroBookCoverLetter}>
-                {primaryBook.title[0]?.toUpperCase() ?? 'R'}
-              </Text>
-            </View>
+            {(() => {
+              const primaryArt = resolveStarterBookArt(primaryBook.id);
+              if (primaryArt) {
+                return (
+                  <View
+                    style={[
+                      styles.heroBookCover,
+                      {
+                        backgroundColor: '#FAF5E8',
+                        overflow: 'hidden',
+                        borderWidth: 1,
+                        borderColor: `${accent}55`,
+                      },
+                    ]}
+                  >
+                    <Image source={primaryArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  </View>
+                );
+              }
+              return (
+                <View style={[styles.heroBookCover, { backgroundColor: accent }]}>
+                  <Text style={styles.heroBookCoverLetter}>
+                    {primaryBook.title[0]?.toUpperCase() ?? 'R'}
+                  </Text>
+                </View>
+              );
+            })()}
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={[styles.heroBookTitle, { color: colors.foreground }]} numberOfLines={2}>
                 {primaryBook.title}
@@ -500,9 +537,31 @@ export default function HomeScreen() {
                 { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.shadow },
               ]}
             >
-              <View style={[styles.starterCoverDot, { backgroundColor: item.coverColor }]}>
-                <Text style={styles.starterCoverLetter}>{item.title[0]}</Text>
-              </View>
+              {(() => {
+                const starterArt = resolveStarterBookArt(item.id);
+                if (starterArt) {
+                  return (
+                    <View
+                      style={[
+                        styles.starterCoverDot,
+                        {
+                          backgroundColor: '#FAF5E8',
+                          overflow: 'hidden',
+                          borderWidth: 1,
+                          borderColor: `${item.coverColor}55`,
+                        },
+                      ]}
+                    >
+                      <Image source={starterArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                    </View>
+                  );
+                }
+                return (
+                  <View style={[styles.starterCoverDot, { backgroundColor: item.coverColor }]}>
+                    <Text style={styles.starterCoverLetter}>{item.title[0]}</Text>
+                  </View>
+                );
+              })()}
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={[styles.starterPickTitle, { color: colors.foreground }]} numberOfLines={1}>
                   {item.title}
@@ -587,11 +646,33 @@ export default function HomeScreen() {
                   },
                 ]}
               >
-                <View style={[styles.starterCoverDot, { backgroundColor: accent }]}>
-                  <Text style={styles.starterCoverLetter}>
-                    {(item.bookSnapshot?.title || 'B')[0]?.toUpperCase()}
-                  </Text>
-                </View>
+                {(() => {
+                  const sharedArt = resolveStarterBookArt(bookId);
+                  if (sharedArt) {
+                    return (
+                      <View
+                        style={[
+                          styles.starterCoverDot,
+                          {
+                            backgroundColor: '#FAF5E8',
+                            overflow: 'hidden',
+                            borderWidth: 1,
+                            borderColor: `${accent}55`,
+                          },
+                        ]}
+                      >
+                        <Image source={sharedArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                      </View>
+                    );
+                  }
+                  return (
+                    <View style={[styles.starterCoverDot, { backgroundColor: accent }]}>
+                      <Text style={styles.starterCoverLetter}>
+                        {(item.bookSnapshot?.title || 'B')[0]?.toUpperCase()}
+                      </Text>
+                    </View>
+                  );
+                })()}
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={[styles.starterPickTitle, { color: colors.foreground }]} numberOfLines={1}>
                     {item.bookSnapshot?.title || 'Shared Book'}

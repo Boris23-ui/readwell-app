@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
+import { resolveStarterBookArt } from '@/constants/appArt';
 import { Book } from '@/types';
 import { estimateReadMinutes } from '@/utils/content';
 
@@ -141,9 +142,31 @@ export function BookCard({ book, onPress, onDelete }: Props) {
         style={styles.bodyPressable}
       >
         <View style={styles.bodyRow}>
-          <View style={[styles.feltCover, { backgroundColor: accentColor }]}>
-            <Text style={styles.coverLetter}>{book.title[0]?.toUpperCase() ?? 'R'}</Text>
-          </View>
+          {(() => {
+            const starterArt = resolveStarterBookArt(book.id);
+            if (starterArt) {
+              return (
+                <View
+                  style={[
+                    styles.feltCover,
+                    {
+                      backgroundColor: '#FAF5E8',
+                      overflow: 'hidden',
+                      borderWidth: 1,
+                      borderColor: `${accentColor}55`,
+                    },
+                  ]}
+                >
+                  <Image source={starterArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                </View>
+              );
+            }
+            return (
+              <View style={[styles.feltCover, { backgroundColor: accentColor }]}>
+                <Text style={styles.coverLetter}>{book.title[0]?.toUpperCase() ?? 'R'}</Text>
+              </View>
+            );
+          })()}
 
           <View style={styles.textCol}>
             <Text style={[styles.displayTitle, { color: colors.foreground }]} numberOfLines={2}>

@@ -657,7 +657,7 @@
           </div>
           <div class="feature-card" id="feature-extension">
             <div class="feature-icon feature-icon-slate">
-              <img src="/icon-dashboard.jpg" alt="Chrome Browser Extension" class="feature-icon-img" width="60" height="60" />
+              <img src="/icon-extension.jpg" alt="Browser Extension archival bookplate" class="feature-icon-img" width="60" height="60" />
             </div>
             <h3 class="feature-title">Browser Extension</h3>
             <p class="feature-desc">Send any web article, PDF, or right-clicked link into ReadWell in one click — or open the inline Quiz Me drawer right inside your browser.</p>
@@ -670,8 +670,20 @@
     <!-- Illustration break -->
     <section class="illustration-break">
       <div class="container">
+        <div class="diorama-switcher" role="tablist" aria-label="Reading sanctuary scenes">
+          <button type="button" class="diorama-pill active" role="tab" aria-selected="true" data-diorama="solo">
+            Quiet Armchair Reader
+          </button>
+          <button type="button" class="diorama-pill" role="tab" aria-selected="false" data-diorama="family">
+            Parent &amp; Child Storytime
+          </button>
+          <button type="button" class="diorama-pill" role="tab" aria-selected="false" data-diorama="atelier">
+            Atelier Study Desk
+          </button>
+        </div>
+
         <div class="illustration-wrapper">
-          <img src="/themes/banner-individual-atelier.jpg" alt="Warm candlelit Reading Atelier desk with open illustrated book, fountain pen, and archival study cards" class="illustration-img" width="1200" height="675" />
+          <img id="diorama-main-img" src="/reading-illustration.jpg" alt="Woman sitting in a warm armchair under a brass floor lamp reading a hardcover book with floating reading habit cards" class="illustration-img" width="1200" height="900" />
 
           <!-- Dynamic Overlay Cards -->
           <div class="overlay-card card-comp">
@@ -735,6 +747,7 @@
           </div>
 
         </div>
+        <p class="diorama-caption" id="diorama-caption">Quiet Armchair Sanctuary · Drag any card or switch scenes above</p>
       </div>
     </section>
 

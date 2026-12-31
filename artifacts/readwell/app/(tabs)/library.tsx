@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   TextInput,
   Platform,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -26,6 +27,7 @@ import {
   resolveRoleBackdropArt,
   resolveRoleBackdropOpacity,
 } from '@/constants/culturalThemes';
+import { resolveStarterBookArt } from '@/constants/appArt';
 import { Book } from '@/types';
 import {
   createStarterBook,
@@ -322,7 +324,27 @@ export default function LibraryScreen() {
                         ]}
                         activeOpacity={0.85}
                       >
-                        <View style={[styles.starterDot, { backgroundColor: item.coverColor }]} />
+                        {(() => {
+                          const starterArt = resolveStarterBookArt(item.id);
+                          if (starterArt) {
+                            return (
+                              <View
+                                style={{
+                                  width: 28,
+                                  height: 28,
+                                  borderRadius: 7,
+                                  overflow: 'hidden',
+                                  borderWidth: 1,
+                                  borderColor: `${item.coverColor}55`,
+                                  backgroundColor: '#FAF5E8',
+                                }}
+                              >
+                                <Image source={starterArt} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                              </View>
+                            );
+                          }
+                          return <View style={[styles.starterDot, { backgroundColor: item.coverColor }]} />;
+                        })()}
                         <Text style={[styles.starterPickText, { color: colors.foreground }]} numberOfLines={1}>
                           {item.title}
                         </Text>

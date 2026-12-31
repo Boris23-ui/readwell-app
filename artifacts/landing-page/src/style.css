@@ -680,22 +680,66 @@ a {
   padding: var(--space-8) 0 var(--space-16);
 }
 
+.diorama-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: var(--space-5);
+}
+
+.diorama-pill {
+  appearance: none;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.diorama-pill:hover {
+  border-color: var(--color-text-secondary);
+  color: var(--color-text-primary);
+}
+
+.diorama-pill.active {
+  background: var(--color-espresso);
+  color: #FFFDF8;
+  border-color: var(--color-espresso);
+  box-shadow: var(--shadow-sm);
+}
+
+.diorama-caption {
+  text-align: center;
+  margin-top: var(--space-4);
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
 .illustration-wrapper {
   position: relative;
   width: 100%;
-  max-width: 900px;
+  max-width: 960px;
   margin: 0 auto;
   container-type: inline-size;
 }
 
 .illustration-img {
   width: 100%;
-  max-width: 900px;
+  max-width: 960px;
   margin: 0 auto;
   display: block;
   border-radius: var(--radius-xl);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-md);
+  background: #FAF5E8;
+  transition: opacity 0.25s ease;
 }
 
 /* ---------- How it works ---------- */
@@ -2729,32 +2773,34 @@ a {
   z-index: 30 !important;
 }
 
-/* Card positions on Desktop/Tablet */
+/* Card positions on Desktop/Tablet — frame the 4 airy corners so the reader is unobstructed */
 .card-comp {
-  top: 10%;
-  left: 28%;
-  width: 26%;
+  top: 6%;
+  left: 3%;
+  width: 24%;
   animation-delay: 0s;
 }
 
 .card-streak {
-  top: 19%;
-  left: 58%;
-  width: 27%;
+  top: 8%;
+  right: 3%;
+  left: auto;
+  width: 25%;
   animation-delay: 1s;
 }
 
 .card-xp {
-  top: 39%;
-  left: 14%;
-  width: 27%;
+  top: 58%;
+  left: 3%;
+  width: 24%;
   animation-delay: 2s;
 }
 
 .card-prog {
-  top: 63%;
-  left: 46%;
-  width: 35%;
+  top: 72%;
+  right: 3%;
+  left: auto;
+  width: 28%;
   animation-delay: 3s;
 }
 

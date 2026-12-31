@@ -1,4 +1,5 @@
 import type { ImageSourcePropType } from 'react-native';
+import type { BadgeKey } from '@/types';
 
 /**
  * Archival bookplate line-and-ink utility icons on warm cream rag paper,
@@ -8,6 +9,9 @@ export const APP_ART = {
   logo: require('../assets/images/art/logo.jpg') as ImageSourcePropType,
   owlCoach: require('../assets/images/art/owl-coach.jpg') as ImageSourcePropType,
   emptyBookshelf: require('../assets/images/art/empty-bookshelf.jpg') as ImageSourcePropType,
+  readingArmchair: require('../assets/images/art/reading-armchair.jpg') as ImageSourcePropType,
+  familyReading: require('../assets/images/art/family-reading-illustration.jpg') as ImageSourcePropType,
+  extension: require('../assets/images/art/icon-extension.jpg') as ImageSourcePropType,
   quiz: require('../assets/images/art/icon-quiz.jpg') as ImageSourcePropType,
   flashcards: require('../assets/images/art/icon-flashcards.jpg') as ImageSourcePropType,
   importDoc: require('../assets/images/art/icon-import.jpg') as ImageSourcePropType,
@@ -23,6 +27,40 @@ export const APP_ART = {
 } as const;
 
 export type AppArtKey = keyof typeof APP_ART;
+
+/**
+ * Bespoke archival bookplate covers for the starter reading shelf.
+ */
+export const STARTER_BOOK_ART: Record<string, ImageSourcePropType> = {
+  'starter-attentive-reading': APP_ART.readingArmchair,
+  'starter-science-curiosity': require('../assets/images/art/covers/cover-science-curiosity.jpg') as ImageSourcePropType,
+  'starter-fiction-lantern': require('../assets/images/art/covers/cover-fiction-lantern.jpg') as ImageSourcePropType,
+  'starter-history-printing': require('../assets/images/art/covers/cover-history-printing.jpg') as ImageSourcePropType,
+  'starter-selfhelp-cadence': require('../assets/images/art/covers/cover-selfhelp-cadence.jpg') as ImageSourcePropType,
+  'starter-nonfiction-maps': require('../assets/images/art/covers/cover-nonfiction-maps.jpg') as ImageSourcePropType,
+  'starter-biography-notebook': require('../assets/images/art/covers/cover-biography-notebook.jpg') as ImageSourcePropType,
+  'starter-fantasy-clockwork': require('../assets/images/art/covers/cover-fantasy-clockwork.jpg') as ImageSourcePropType,
+  'starter-mystery-timetable': require('../assets/images/art/covers/cover-mystery-timetable.jpg') as ImageSourcePropType,
+};
+
+export function resolveStarterBookArt(bookId?: string | null): ImageSourcePropType | null {
+  if (!bookId) return null;
+  return STARTER_BOOK_ART[bookId] ?? null;
+}
+
+/**
+ * Hand-engraved ex-libris medallions for all 8 achievement badges.
+ */
+export const BADGE_ART: Record<BadgeKey, ImageSourcePropType> = {
+  'first-book': require('../assets/images/art/badges/badge-first-book.jpg') as ImageSourcePropType,
+  'streak-7': require('../assets/images/art/badges/badge-streak-7.jpg') as ImageSourcePropType,
+  'streak-30': require('../assets/images/art/badges/badge-streak-30.jpg') as ImageSourcePropType,
+  'perfect-quiz': require('../assets/images/art/badges/badge-perfect-quiz.jpg') as ImageSourcePropType,
+  'night-owl': require('../assets/images/art/badges/badge-night-owl.jpg') as ImageSourcePropType,
+  'early-bird': require('../assets/images/art/badges/badge-early-bird.jpg') as ImageSourcePropType,
+  comeback: require('../assets/images/art/badges/badge-comeback.jpg') as ImageSourcePropType,
+  bookworm: require('../assets/images/art/badges/badge-bookworm.jpg') as ImageSourcePropType,
+};
 
 /**
  * Historical museum CC0/public-domain plates and traditional manuscript

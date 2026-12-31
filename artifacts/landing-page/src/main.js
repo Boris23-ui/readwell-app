@@ -1470,3 +1470,45 @@ if (infoModal) {
     window.location.href = targetUrl;
   });
 })();
+
+// ─── 13. Sanctuary Diorama Scene Switcher (Restored Armchair Reader) ───
+(function initDioramaSwitcher() {
+  const img = document.getElementById('diorama-main-img');
+  const caption = document.getElementById('diorama-caption');
+  const pills = document.querySelectorAll('.diorama-pill');
+  if (!img || pills.length === 0) return;
+
+  const SCENES = {
+    solo: {
+      src: '/reading-illustration.jpg',
+      alt: 'Woman sitting in a warm armchair under a brass floor lamp reading a hardcover book with floating reading habit cards',
+      caption: 'Quiet Armchair Sanctuary · Drag any card or switch scenes above',
+    },
+    family: {
+      src: '/family-reading-illustration.jpg',
+      alt: 'Parent and young child sitting together on a cream linen loveseat under a brass floor lamp reading an illustrated storybook',
+      caption: 'Parent & Child Storytime · Live reading checks, rewards & family chat synced',
+    },
+    atelier: {
+      src: '/themes/banner-individual-atelier.jpg',
+      alt: 'Warm sunlit Individual Reading Atelier study desk with open illustrated book, fountain pen, and wooden shelves',
+      caption: 'Atelier Study Desk · Calm solo focus for PDFs, highlights & SM-2 flashcards',
+    },
+  };
+
+  pills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const key = pill.getAttribute('data-diorama');
+      const scene = key ? SCENES[key] : null;
+      if (!scene) return;
+      pills.forEach((p) => {
+        const active = p === pill;
+        p.classList.toggle('active', active);
+        p.setAttribute('aria-selected', String(active));
+      });
+      img.setAttribute('src', scene.src);
+      img.setAttribute('alt', scene.alt);
+      if (caption) caption.textContent = scene.caption;
+    });
+  });
+})();
