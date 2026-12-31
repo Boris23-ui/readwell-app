@@ -17,7 +17,7 @@ API usage, see [`AGENTS.md`](AGENTS.md).
 ## Tech stack
 
 - **Mobile app:** Expo 54, React Native 0.81.5 (New Architecture + Hermes), Expo Router, TypeScript
-- **Local native modules:** `readwell-local-ai` (Apple Foundation Models / Android AICore Gemini Nano) and `readwell-speech` (iOS `AVSpeechSynthesizer` / Android `TextToSpeech`)
+- **Local native modules:** `readwell-local-ai` (Apple Foundation Models / Android AICore Gemini Nano), `readwell-speech` (iOS `AVSpeechSynthesizer` / Android `TextToSpeech`), and `readwell-tinyasr` (on-device TinyASR speech recognition via Rust/C-API + WebAssembly)
 - **API:** Express 5, TypeScript, OpenAPI-generated client and Zod schemas
 - **AI:** Google Gemini API (server-side) + optional on-device/LAN local AI
 - **Storage:** Replit Object Storage for uploaded PDFs and rendered page images
@@ -34,7 +34,9 @@ artifacts/
 └── readwell/           React Native (Expo 54) Android, iOS & web app
     ├── modules/
     │   ├── readwell-local-ai/  On-device AI native module (Swift/Kotlin)
-    │   └── readwell-speech/    Zero-dependency native TTS module (Swift/Kotlin)
+    │   ├── readwell-speech/    Zero-dependency native TTS module (Swift/Kotlin)
+    │   └── readwell-tinyasr/   On-device TinyASR speech recognition (Rust/C/Swift/Kotlin)
+    ├── public/tinyasr/         Prebuilt SIMD & Relaxed-SIMD WebAssembly binaries (Web only)
     └── plugins/                Expo config plugins (cleartext LAN, minSdk 26, Gradle JVM/AndroidX)
 ```
 
@@ -115,7 +117,7 @@ pnpm run mobile:ios
 pnpm run mobile:dev
 ```
 
-Verify monorepo lockfile sync, native autolinking (`readwell-local-ai`, `readwell-speech`), generated Android/iOS config, and native Metro production bundles:
+Verify monorepo lockfile sync, native autolinking (`readwell-local-ai`, `readwell-speech`, `readwell-tinyasr`), generated Android/iOS config, and native Metro production bundles:
 
 ```bash
 pnpm run mobile:verify

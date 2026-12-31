@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_LANGUAGE_CODES } from '@/i18n';
 import {
@@ -271,5 +273,78 @@ describe('native TinyASR bridge integration', () => {
     expect(fakeAsr.listeners.onAsrEvents.size).toBe(0);
     expect(fakeAsr.listeners.onAsrLevel.size).toBe(0);
     expect(fakeAsr.listeners.onAsrError.size).toBe(0);
+  });
+});
+
+describe('prebuilt TinyASR WebAssembly ABI', () => {
+  const RELAXED_SIMD_PROBE = new Uint8Array([
+    0, 97, 115, 109, 1, 0, 0, 0,
+    1, 5, 1, 96, 0, 1, 123,
+    3, 2, 1, 0,
+    10, 15, 1, 13, 0, 65, 0, 253, 15, 65, 0, 253, 15, 253, 129, 2, 11,
+  ]);
+
+  const REQUIRED_FN_EXPORTS = [
+    'tinyasr_version',
+    'tinyasr_alloc',
+    'tinyasr_dealloc',
+    'tinyasr_clock',
+    'tinyasr_load',
+    'tinyasr_free',
+    'tinyasr_session_new',
+    'tinyasr_session_set_context',
+    'tinyasr_session_push',
+    'tinyasr_session_finish',
+    'tinyasr_session_free',
+  ] as const;
+
+  function verifyWasmBinary(fileName: string) {
+    const wasmPath = path.resolve(__dirname, '../public/tinyasr', fileName);
+    const bytes = fs.readFileSync(wasmPath);
+    const mod = new WebAssembly.Module(bytes);
+    const inst = new WebAssembly.Instance(mod, { env: { now: () => 0 } });
+    const ex = inst.exports as Record<string, any>;
+
+    expect(ex.memory).toBeInstanceOf(WebAssembly.Memory);
+    for (const name of REQUIRED_FN_EXPORTS) {
+      expect(typeof ex[name], `${fileName} missing export ${name}`).toBe('function');
+    }
+
+    expect(ex.tinyasr_version()).toBe(10);
+
+    const asrPtr = ex.tinyasr_alloc(16);
+    const vadPtr = ex.tinyasr_alloc(16);
+    const errPtr = ex.tinyasr_alloc(512);
+    expect(asrPtr).toBeGreaterThan(0);
+    expect(vadPtr).toBeGreaterThan(0);
+    expect(errPtr).toBeGreaterThan(0);
+    expect(asrPtr % 16).toBe(0);
+    expect(errPtr + 512).toBeLessThanOrEqual(ex.memory.buffer.byteLength);
+
+    const mem = new Uint8Array(ex.memory.buffer);
+    mem.fill(0, errPtr, errPtr + 512);
+    const loaded = ex.tinyasr_load(asrPtr, 16, vadPtr, 16, errPtr, 512);
+    expect(loaded).toBe(0);
+
+    const afterMem = new Uint8Array(ex.memory.buffer);
+    let end = errPtr;
+    while (end < errPtr + 512 && afterMem[end] !== 0) end += 1;
+    const errText = new TextDecoder().decode(afterMem.subarray(errPtr, end));
+    expect(errText.length).toBeGreaterThan(0);
+
+    ex.tinyasr_dealloc(asrPtr, 16);
+    ex.tinyasr_dealloc(vadPtr, 16);
+    ex.tinyasr_dealloc(errPtr, 512);
+  }
+
+  it('instantiates tinyasr.wasm and validates C ABI exports and error handling', () => {
+    verifyWasmBinary('tinyasr.wasm');
+  });
+
+  it('instantiates tinyasr-relaxed.wasm when runtime supports Relaxed SIMD', () => {
+    if (!WebAssembly.validate(RELAXED_SIMD_PROBE)) {
+      return;
+    }
+    verifyWasmBinary('tinyasr-relaxed.wasm');
   });
 });
