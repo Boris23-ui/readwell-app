@@ -30,6 +30,7 @@ import {
 } from '@/utils/colorContrast';
 import { speakText, stopSpeaking } from '@/utils/tts';
 import type { PaperPalette } from './BookPageView';
+import { VoiceRecordingStatusBanner } from './VoiceRecordingStatusBanner';
 
 export interface ReadAloudSheetProps {
   visible: boolean;
@@ -109,7 +110,6 @@ export function ReadAloudSheet({
 
   const asr = useVoiceRecognition({
     language: selectedLang,
-    beam: 4,
     maxDurationMs: 300_000,
     context: {
       title: bookTitle,
@@ -401,6 +401,35 @@ export function ReadAloudSheet({
                 })}
               </Text>
             </View>
+
+            {/* Live Recording Status & Transcript Monitor */}
+            <VoiceRecordingStatusBanner
+              testID="read-aloud-recording-banner"
+              state={asr.state}
+              elapsedSeconds={asr.elapsedSeconds}
+              audioLevel={asr.audioLevel}
+              downloadProgress={asr.downloadProgress}
+              committedText={asr.committedText}
+              partialText={asr.partialText}
+              isMicSilent={asr.isMicSilent}
+              errorMessage={asr.errorMessage}
+              onStop={() => {
+                asr.stop().catch(() => {});
+              }}
+              onCancel={() => {
+                asr.cancel().catch(() => {});
+              }}
+              onDismissError={() => {
+                asr.reset();
+              }}
+              showLiveTranscript
+              palette={{
+                bg: palette.calloutBg,
+                border: palette.border,
+                ink: palette.ink,
+                mutedInk: palette.mutedInk,
+              }}
+            />
 
             {/* Summary Card */}
             {summary && (

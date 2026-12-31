@@ -15,6 +15,10 @@ import { useVoiceRecognition } from '@/hooks/useVoiceRecognition';
 import { ensureReadableAccent, readableTextOnFill } from '@/utils/colorContrast';
 import { combineBaseAndDictation, type AsrContextBias, type AsrTranscriptSnapshot } from '@/utils/asr';
 import type { AppLanguageCode } from '@/i18n';
+import {
+  VoiceRecordingStatusBanner,
+  type VoiceRecordingStatusBannerProps,
+} from './VoiceRecordingStatusBanner';
 
 export interface VoiceDictationButtonProps {
   value: string;
@@ -24,6 +28,7 @@ export interface VoiceDictationButtonProps {
   disabled?: boolean;
   variant?: 'compact' | 'pill';
   context?: AsrContextBias;
+  onActiveBannerStateChange?: (bannerProps: VoiceRecordingStatusBannerProps | null) => void;
   testID?: string;
 }
 
@@ -37,6 +42,7 @@ export function VoiceDictationButton({
   disabled = false,
   variant = 'compact',
   context,
+  onActiveBannerStateChange,
   testID = 'voice-dictation-btn',
 }: VoiceDictationButtonProps) {
   const colors = useColors();
@@ -50,16 +56,23 @@ export function VoiceDictationButton({
   maxLengthRef.current = maxLength;
 
   const applySnapshot = useCallback((snap: AsrTranscriptSnapshot, isFinal: boolean) => {
-    const dictated = isFinal ? snap.committedText || snap.fullText : snap.fullText;
-    if (!dictated) return;
-    onChangeRef.current(
-      combineBaseAndDictation(baseTextRef.current, dictated, maxLengthRef.current),
-    );
+    if (isFinal) {
+      const committed = snap.committedText || snap.fullText;
+      if (committed) {
+        onChangeRef.current(
+          combineBaseAndDictation(baseTextRef.current, committed, maxLengthRef.current),
+        );
+      }
+      return;
+    }
+    const next = snap.fullText
+      ? combineBaseAndDictation(baseTextRef.current, snap.fullText, maxLengthRef.current)
+      : baseTextRef.current;
+    onChangeRef.current(next);
   }, []);
 
   const asr = useVoiceRecognition({
     language: targetLang,
-    beam: 4,
     maxDurationMs: 120_000,
     context,
     onTranscriptUpdate: (snap) => applySnapshot(snap, false),
@@ -70,7 +83,54 @@ export function VoiceDictationButton({
     if (disabled && (asr.state === 'listening' || asr.state === 'downloading')) {
       asr.cancel().catch(() => {});
     }
-  }, [disabled, asr]);
+  }, [disabled, asr.state, asr.cancel]);
+
+  useEffect(() => {
+    if (!onActiveBannerStateChange) return;
+    if (asr.state === 'idle') {
+      onActiveBannerStateChange(null);
+      return;
+    }
+    onActiveBannerStateChange({
+      state: asr.state,
+      elapsedSeconds: asr.elapsedSeconds,
+      audioLevel: asr.audioLevel,
+      downloadProgress: asr.downloadProgress,
+      committedText: asr.committedText,
+      partialText: asr.partialText,
+      isMicSilent: asr.isMicSilent,
+      errorMessage: asr.errorMessage,
+      onStop: () => {
+        asr.stop().catch(() => {});
+      },
+      onCancel: () => {
+        asr.cancel().catch(() => {});
+      },
+      onDismissError: () => {
+        asr.reset();
+      },
+      showLiveTranscript: true,
+    });
+  }, [
+    onActiveBannerStateChange,
+    asr.state,
+    asr.elapsedSeconds,
+    asr.audioLevel,
+    asr.downloadProgress,
+    asr.committedText,
+    asr.partialText,
+    asr.isMicSilent,
+    asr.errorMessage,
+    asr.stop,
+    asr.cancel,
+    asr.reset,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onActiveBannerStateChange?.(null);
+    };
+  }, [onActiveBannerStateChange]);
 
   const handlePress = () => {
     if (disabled) return;
@@ -94,7 +154,9 @@ export function VoiceDictationButton({
 
   const isListening = asr.state === 'listening';
   const isDownloading = asr.state === 'downloading';
-  const isBusy = asr.state === 'checking' || asr.state === 'finishing';
+  const isChecking = asr.state === 'checking';
+  const isFinishing = asr.state === 'finishing';
+  const isBusy = isChecking || isFinishing;
   const pct = Math.round(asr.downloadProgress * 100);
 
   const activeFill = ensureReadableAccent(colors.destructive, '#FFFFFF', 4.5);
@@ -103,9 +165,11 @@ export function VoiceDictationButton({
     ? t('asr.downloadingPct', { percent: pct })
     : isListening
       ? t('asr.listening')
-      : isBusy
-        ? t('asr.finishing')
-        : t('asr.dictate');
+      : isChecking
+        ? t('asr.starting')
+        : isFinishing
+          ? t('asr.finishing')
+          : t('asr.dictate');
 
   if (variant === 'compact') {
     return (
@@ -130,7 +194,7 @@ export function VoiceDictationButton({
                 ? colors.primary
                 : colors.border,
             opacity: disabled ? 0.45 : 1,
-            transform: isListening ? [{ scale: 1 + asr.audioLevel * 0.08 }] : undefined,
+            transform: isListening ? [{ scale: 1 + asr.audioLevel * 0.12 }] : undefined,
           },
         ]}
       >
@@ -158,53 +222,82 @@ export function VoiceDictationButton({
   }
 
   return (
-    <TouchableOpacity
-      testID={testID}
-      onPress={handlePress}
-      disabled={disabled || isBusy}
-      accessibilityRole="button"
-      accessibilityLabel={labelText}
-      activeOpacity={0.85}
-      style={[
-        styles.pillBtn,
-        {
-          backgroundColor: isListening
-            ? activeFill
-            : isDownloading
-              ? `${colors.primary}1A`
-              : `${colors.primary}12`,
-          borderColor: isListening ? activeFill : `${colors.primary}44`,
-          opacity: disabled ? 0.45 : 1,
-        },
-      ]}
-    >
-      {isBusy ? (
-        <ActivityIndicator size="small" color={idleAccent} />
-      ) : isDownloading ? (
-        <Feather name="x" size={14} color={idleAccent} />
-      ) : (
-        <Feather
-          name={isListening ? 'square' : 'mic'}
-          size={14}
-          color={isListening ? readableTextOnFill(activeFill) : idleAccent}
-        />
-      )}
-      <Text
+    <View style={styles.pillContainer}>
+      <TouchableOpacity
+        testID={testID}
+        onPress={handlePress}
+        disabled={disabled || isBusy}
+        accessibilityRole="button"
+        accessibilityLabel={labelText}
+        activeOpacity={0.85}
         style={[
-          styles.pillLabel,
-          { color: isListening ? readableTextOnFill(activeFill) : idleAccent },
+          styles.pillBtn,
+          {
+            backgroundColor: isListening
+              ? activeFill
+              : isDownloading
+                ? `${colors.primary}1A`
+                : `${colors.primary}12`,
+            borderColor: isListening ? activeFill : `${colors.primary}44`,
+            opacity: disabled ? 0.45 : 1,
+          },
         ]}
       >
-        {labelText}
-      </Text>
-      {!asr.isModelCached && asr.state === 'idle' && (
-        <Feather name="download" size={12} color={idleAccent} style={{ opacity: 0.75 }} />
+        {isBusy ? (
+          <ActivityIndicator size="small" color={idleAccent} />
+        ) : isDownloading ? (
+          <Feather name="x" size={14} color={idleAccent} />
+        ) : (
+          <Feather
+            name={isListening ? 'square' : 'mic'}
+            size={14}
+            color={isListening ? readableTextOnFill(activeFill) : idleAccent}
+          />
+        )}
+        <Text
+          style={[
+            styles.pillLabel,
+            { color: isListening ? readableTextOnFill(activeFill) : idleAccent },
+          ]}
+        >
+          {labelText}
+        </Text>
+        {!asr.isModelCached && asr.state === 'idle' && (
+          <Feather name="download" size={12} color={idleAccent} style={{ opacity: 0.75 }} />
+        )}
+      </TouchableOpacity>
+      {!onActiveBannerStateChange && (
+        <VoiceRecordingStatusBanner
+          testID={`${testID}-banner`}
+          state={asr.state}
+          elapsedSeconds={asr.elapsedSeconds}
+          audioLevel={asr.audioLevel}
+          downloadProgress={asr.downloadProgress}
+          committedText={asr.committedText}
+          partialText={asr.partialText}
+          isMicSilent={asr.isMicSilent}
+          errorMessage={asr.errorMessage}
+          onStop={() => {
+            asr.stop().catch(() => {});
+          }}
+          onCancel={() => {
+            asr.cancel().catch(() => {});
+          }}
+          onDismissError={() => {
+            asr.reset();
+          }}
+          showLiveTranscript
+        />
       )}
-    </TouchableOpacity>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  pillContainer: {
+    gap: 8,
+    width: '100%',
+  },
   compactBtn: {
     width: 40,
     height: 40,

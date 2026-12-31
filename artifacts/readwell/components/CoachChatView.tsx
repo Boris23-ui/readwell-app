@@ -25,6 +25,10 @@ import { CoachMessage, Book } from '@/types';
 import { FlashcardDeckModal } from './FlashcardDeckModal';
 import { OwlMascot } from './OwlMascot';
 import { VoiceDictationButton } from './VoiceDictationButton';
+import {
+  VoiceRecordingStatusBanner,
+  type VoiceRecordingStatusBannerProps,
+} from './VoiceRecordingStatusBanner';
 
 interface Props {
   initialBookContext?: CoachMessage['bookContext'];
@@ -98,6 +102,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
   const [showFlashcardModal, setShowFlashcardModal] = useState(false);
   const [showBookPicker, setShowBookPicker] = useState(false);
   const [isEvolving, setIsEvolving] = useState(false);
+  const [voiceBanner, setVoiceBanner] = useState<VoiceRecordingStatusBannerProps | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
 
@@ -324,6 +329,11 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
           },
         ]}
       >
+        {voiceBanner && (
+          <View style={{ marginBottom: 8 }}>
+            <VoiceRecordingStatusBanner {...voiceBanner} testID="coach-voice-banner" />
+          </View>
+        )}
         <View style={styles.inputInner}>
           <TextInput
             testID="coach-input"
@@ -346,6 +356,7 @@ export function CoachChatView({ initialBookContext, onClose, isModal = false }: 
             onChangeText={setInputText}
             maxLength={600}
             disabled={isSending}
+            onActiveBannerStateChange={setVoiceBanner}
             context={{ title: initialBookContext?.title || selectedBook?.title }}
           />
           <TouchableOpacity

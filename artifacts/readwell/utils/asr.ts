@@ -9,7 +9,13 @@ import {
 } from '@/modules/readwell-tinyasr';
 import { stopSpeaking } from '@/utils/tts';
 import { resolveAsrModelForLanguage } from './asrModels';
-import { webTinyAsrEngine, type WebTinyAsrEngine } from './tinyasrWebEngine';
+import {
+  unlockWebAudioFromGesture,
+  webTinyAsrEngine,
+  type WebTinyAsrEngine,
+} from './tinyasrWebEngine';
+
+export { unlockWebAudioFromGesture };
 
 export interface AsrTimedWord {
   text: string;
@@ -47,6 +53,7 @@ export interface StartAsrSessionParams {
   context?: AsrContextBias;
   onUpdate?: (snapshot: AsrTranscriptSnapshot) => void;
   onLevel?: (level: number) => void;
+  onMicSilenceChange?: (silent: boolean, micLabel?: string) => void;
   onError?: (err: Error) => void;
 }
 
@@ -110,6 +117,14 @@ export function combineBaseAndDictation(
     return combined.slice(0, maxLength);
   }
   return combined;
+}
+
+/** Formats elapsed recording seconds as M:SS (e.g. 4 -> "0:04", 75 -> "1:15"). */
+export function formatRecordingDuration(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export class AsrTranscriptAccumulator {
@@ -320,7 +335,7 @@ export async function startAsrSession(params: StartAsrSessionParams): Promise<Ac
     modelFileName: spec.model.fileName,
     vadFileName: spec.vad.fileName,
     language: spec.tinyasrLang,
-    beam: params.beam ?? 4,
+    beam: params.beam ?? (isWebPlatform() ? 1 : 4),
     contextTitle: params.context?.title?.trim() || undefined,
     contextDescription: params.context?.description?.trim() || undefined,
     contextCaption: params.context?.caption?.trim() || undefined,
@@ -335,6 +350,8 @@ export async function startAsrSession(params: StartAsrSessionParams): Promise<Ac
         params.onUpdate?.(snap);
       },
       onLevel: (level) => params.onLevel?.(level),
+      onMicSilenceChange: (silent, micLabel) =>
+        params.onMicSilenceChange?.(silent, micLabel),
       onError: (err) => params.onError?.(err),
     });
 
@@ -377,6 +394,9 @@ export async function startAsrSession(params: StartAsrSessionParams): Promise<Ac
     }
   };
 
+  let silentLevelStreak = 0;
+  let reportedNativeSilent: boolean | null = null;
+
   if (typeof nativeMod.addListener === 'function') {
     subs.push(
       nativeMod.addListener('onAsrEvents', (payload: { sessionId: string; eventsJson: string }) => {
@@ -388,7 +408,21 @@ export async function startAsrSession(params: StartAsrSessionParams): Promise<Ac
     subs.push(
       nativeMod.addListener('onAsrLevel', (payload: { sessionId: string; level: number }) => {
         if (!payload || payload.sessionId !== sessionId) return;
-        params.onLevel?.(Math.max(0, Math.min(1, payload.level || 0)));
+        const clamped = Math.max(0, Math.min(1, payload.level || 0));
+        params.onLevel?.(clamped);
+        if (clamped >= 0.015) {
+          silentLevelStreak = 0;
+          if (reportedNativeSilent !== false) {
+            reportedNativeSilent = false;
+            params.onMicSilenceChange?.(false);
+          }
+        } else if (clamped < 0.01) {
+          silentLevelStreak += 1;
+          if (silentLevelStreak >= 25 && reportedNativeSilent !== true) {
+            reportedNativeSilent = true;
+            params.onMicSilenceChange?.(true);
+          }
+        }
       }),
     );
     subs.push(

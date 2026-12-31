@@ -198,6 +198,13 @@ class ReadWellTinyAsrProcessor extends AudioWorkletProcessor {
     this.prev = 0;
     this.prevResampled = 0;
     this.buffer = [];
+    this.port.onmessage = (ev) => {
+      if (ev.data === "flush" && this.buffer.length > 0) {
+        const out = Float32Array.from(this.buffer);
+        this.buffer = [];
+        this.port.postMessage(out, [out.buffer]);
+      }
+    };
   }
 
   process(inputs) {
@@ -224,7 +231,7 @@ class ReadWellTinyAsrProcessor extends AudioWorkletProcessor {
     this.prev = channel[n - 1];
     this.prevResampled = filtered[n - 1];
 
-    if (this.buffer.length >= 1600) {
+    if (this.buffer.length >= 640) {
       const out = Float32Array.from(this.buffer);
       this.buffer = [];
       this.port.postMessage(out, [out.buffer]);
@@ -245,6 +252,7 @@ interface StoredModelRecord {
 export interface WebTinyAsrCallbacks {
   onEvents?: (eventsJson: string) => void;
   onLevel?: (level: number) => void;
+  onMicSilenceChange?: (silent: boolean, micLabel?: string) => void;
   onError?: (err: Error) => void;
 }
 
@@ -270,13 +278,81 @@ let worker: Worker | null = null;
 let workerReadyPromise: Promise<void> | null = null;
 let reqCounter = 0;
 let activeAbortController: AbortController | null = null;
-let activeCapture: { stream: MediaStream; ctx: AudioContext; cleanupNode?: () => void } | null = null;
+let unlockedAudioCtx: AudioContext | null = null;
+let pendingPermissionStream: MediaStream | null = null;
+let pendingStreamTimer: ReturnType<typeof setTimeout> | null = null;
+let activeCapture: {
+  stream: MediaStream;
+  ctx: AudioContext;
+  flushNode?: () => void;
+  cleanupNode?: () => void;
+} | null = null;
 let activeSessionId: string | null = null;
 let activeCallbacks: WebTinyAsrCallbacks | null = null;
 const pendingRequests = new Map<
   number,
   { resolve: (value: any) => void; reject: (err: Error) => void }
 >();
+
+const MAX_EARLY_CHUNKS = 125; // ~5 seconds @ 40 ms chunks
+
+/**
+ * Synchronously creates/resumes a shared AudioContext inside the user's click
+ * gesture so browser autoplay policies never leave recording suspended after
+ * async permission prompts, downloads, or WASM model loading.
+ */
+export function unlockWebAudioFromGesture(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!unlockedAudioCtx || unlockedAudioCtx.state === 'closed') {
+      unlockedAudioCtx = new AudioCtx();
+    }
+    if (unlockedAudioCtx.state === 'suspended') {
+      unlockedAudioCtx.resume().catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function clearPendingStreamTimer(): void {
+  if (pendingStreamTimer) {
+    clearTimeout(pendingStreamTimer);
+    pendingStreamTimer = null;
+  }
+}
+
+function releasePendingStream(): void {
+  clearPendingStreamTimer();
+  const s = pendingPermissionStream;
+  pendingPermissionStream = null;
+  if (s) {
+    try {
+      s.getTracks().forEach((t) => t.stop());
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function consumePendingStream(): MediaStream | null {
+  clearPendingStreamTimer();
+  const s = pendingPermissionStream;
+  pendingPermissionStream = null;
+  if (!s) return null;
+  const hasLive = s.getAudioTracks().some((t) => t.readyState === 'live');
+  if (!hasLive) {
+    try {
+      s.getTracks().forEach((t) => t.stop());
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+  return s;
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -451,8 +527,12 @@ async function ensureWorkerReady(): Promise<void> {
     const wasmBytes = await res.arrayBuffer();
 
     const blobUrl = URL.createObjectURL(new Blob([WORKER_SCRIPT], { type: 'text/javascript' }));
-    worker = new Worker(blobUrl);
-    URL.revokeObjectURL(blobUrl);
+    const w = new Worker(blobUrl);
+    // Keep the blob URL alive until the worker boots (WebKit reads it asynchronously).
+    const releaseBlob = () => URL.revokeObjectURL(blobUrl);
+    w.addEventListener('message', releaseBlob, { once: true });
+    w.addEventListener('error', releaseBlob, { once: true });
+    worker = w;
 
     worker.onmessage = (ev: MessageEvent) => {
       const msg = ev.data || {};
@@ -500,10 +580,17 @@ async function ensureWorkerReady(): Promise<void> {
   return workerReadyPromise;
 }
 
-function stopActiveCapture(): void {
+function stopActiveCapture(flush = false): void {
   const cap = activeCapture;
   activeCapture = null;
   if (!cap) return;
+  if (flush) {
+    try {
+      cap.flushNode?.();
+    } catch {
+      // ignore
+    }
+  }
   try {
     cap.cleanupNode?.();
   } catch {
@@ -521,20 +608,46 @@ function stopActiveCapture(): void {
   }
 }
 
+async function resumeAudioContextWithTimeout(ctx: AudioContext): Promise<void> {
+  if (ctx.state !== 'suspended') return;
+  await Promise.race([
+    ctx.resume().catch(() => {}),
+    new Promise<void>((resolve) => setTimeout(resolve, 600)),
+  ]);
+}
+
 async function startMicCapture(
-  onChunk: (pcm: Float32Array, level: number) => void,
-): Promise<{ stream: MediaStream; ctx: AudioContext; cleanupNode?: () => void }> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  onChunk: (pcm: Float32Array, level: number, peakAbs: number, micLabel?: string) => void,
+): Promise<{
+  stream: MediaStream;
+  ctx: AudioContext;
+  flushNode?: () => void;
+  cleanupNode?: () => void;
+}> {
+  const reusedStream = consumePendingStream();
+  const stream = reusedStream ?? (await navigator.mediaDevices.getUserMedia({ audio: true }));
+  const micLabel = stream.getAudioTracks()[0]?.label || undefined;
+
   const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-  const ctx: AudioContext = new AudioCtx();
+  let ctx: AudioContext;
+  if (unlockedAudioCtx && unlockedAudioCtx.state !== 'closed') {
+    ctx = unlockedAudioCtx;
+    unlockedAudioCtx = null;
+  } else {
+    ctx = new AudioCtx();
+  }
 
   const emitChunk = (chunk: Float32Array) => {
     let sumSq = 0;
+    let peakAbs = 0;
     for (let i = 0; i < chunk.length; i++) {
-      sumSq += chunk[i] * chunk[i];
+      const s = chunk[i];
+      const abs = Math.abs(s);
+      if (abs > peakAbs) peakAbs = abs;
+      sumSq += s * s;
     }
-    const level = Math.min(1, Math.sqrt(sumSq / Math.max(1, chunk.length)) * 3.5);
-    onChunk(chunk, level);
+    const level = Math.min(1, Math.sqrt(sumSq / Math.max(1, chunk.length)) * 6.5);
+    onChunk(chunk, level, peakAbs, micLabel);
   };
 
   if (ctx.audioWorklet && typeof AudioWorkletNode === 'function') {
@@ -543,24 +656,31 @@ async function startMicCapture(
         new Blob([WORKLET_PROCESSOR_SCRIPT], { type: 'text/javascript' }),
       );
       await ctx.audioWorklet.addModule(workletUrl);
-      URL.revokeObjectURL(workletUrl);
+      setTimeout(() => URL.revokeObjectURL(workletUrl), 5000);
       const src = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, 'readwell-tinyasr-proc');
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
       node.port.onmessage = (ev: MessageEvent) => {
         if (ev.data instanceof Float32Array) {
           emitChunk(ev.data);
         }
       };
+      // Connect through a zero-gain sink so Safari/WebKit and Chromium always pull frames.
       src.connect(node);
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
-      }
+      node.connect(silentGain);
+      silentGain.connect(ctx.destination);
+      await resumeAudioContextWithTimeout(ctx);
       return {
         stream,
         ctx,
+        flushNode: () => {
+          node.port.postMessage('flush');
+        },
         cleanupNode: () => {
           src.disconnect();
           node.disconnect();
+          silentGain.disconnect();
           node.port.onmessage = null;
         },
       };
@@ -572,6 +692,8 @@ async function startMicCapture(
   // Fallback resampler using ScriptProcessorNode for older WebViews.
   const src = ctx.createMediaStreamSource(stream);
   const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const silentGain = ctx.createGain();
+  silentGain.gain.value = 0;
   const ratio = ctx.sampleRate / 16000;
   let phase = 0;
   let outBuf: number[] = [];
@@ -586,24 +708,31 @@ async function startMicCapture(
       t += ratio;
     }
     phase = t - input.length;
-    if (outBuf.length >= 1600) {
+    if (outBuf.length >= 640) {
       const chunk = Float32Array.from(outBuf);
       outBuf = [];
       emitChunk(chunk);
     }
   };
   src.connect(proc);
-  proc.connect(ctx.destination);
-  if (ctx.state === 'suspended') {
-    await ctx.resume();
-  }
+  proc.connect(silentGain);
+  silentGain.connect(ctx.destination);
+  await resumeAudioContextWithTimeout(ctx);
   return {
     stream,
     ctx,
+    flushNode: () => {
+      if (outBuf.length > 0) {
+        const chunk = Float32Array.from(outBuf);
+        outBuf = [];
+        emitChunk(chunk);
+      }
+    },
     cleanupNode: () => {
       proc.onaudioprocess = null;
       src.disconnect();
       proc.disconnect();
+      silentGain.disconnect();
     },
   };
 }
@@ -636,11 +765,20 @@ export const webTinyAsrEngine: WebTinyAsrEngine = {
 
   async requestMicrophonePermission(): Promise<TinyAsrPermissionStatus> {
     if (!navigator?.mediaDevices?.getUserMedia) return 'denied';
+    const existing = pendingPermissionStream;
+    if (existing && existing.getAudioTracks().some((t) => t.readyState === 'live')) {
+      return 'granted';
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((t) => t.stop());
+      releasePendingStream();
+      pendingPermissionStream = stream;
+      pendingStreamTimer = setTimeout(() => {
+        releasePendingStream();
+      }, 15_000);
       return 'granted';
     } catch {
+      releasePendingStream();
       return 'denied';
     }
   },
@@ -716,54 +854,122 @@ export const webTinyAsrEngine: WebTinyAsrEngine = {
     options: TinyAsrStartSessionOptions,
     callbacks: WebTinyAsrCallbacks,
   ): Promise<void> {
-    stopActiveCapture();
-    await ensureWorkerReady();
-
-    const [modelRec, vadRec] = await Promise.all([
-      idbGetModel(options.modelFileName),
-      idbGetModel(options.vadFileName),
-    ]);
-    if (!modelRec || !vadRec) {
-      throw new Error('Speech model files are not cached yet.');
-    }
-
-    // Clone buffers before transferring so IndexedDB records stay untouched.
-    const asrCopy = modelRec.bytes.slice(0);
-    const vadCopy = vadRec.bytes.slice(0);
-    await sendWorkerRequest(
-      {
-        type: 'load',
-        key: `${options.modelFileName}|${options.vadFileName}`,
-        asrBuffer: asrCopy,
-        vadBuffer: vadCopy,
-      },
-      [asrCopy, vadCopy],
-    );
-
+    stopActiveCapture(false);
     activeSessionId = options.sessionId;
     activeCallbacks = callbacks;
 
-    await sendWorkerRequest({
-      type: 'start',
-      sessionId: options.sessionId,
-      language: options.language,
-      beam: options.beam ?? 4,
-      contextTitle: options.contextTitle,
-      contextDescription: options.contextDescription,
-      contextCaption: options.contextCaption,
-      contextScore: options.contextScore ?? 1.5,
-    });
+    let sessionReady = false;
+    let heardSamples = 0;
+    let peakAbs = 0;
+    let reportedSilent: boolean | null = null;
+    const earlyChunks: Float32Array[] = [];
 
-    const capture = await startMicCapture((pcm, level) => {
+    // Open mic immediately in parallel with WASM init & model load so voice
+    // levels bounce right away and early speech is buffered instead of dropped.
+    const micPromise = startMicCapture((pcm, level, chunkPeak, micLabel) => {
       if (activeSessionId !== options.sessionId) return;
       callbacks.onLevel?.(level);
-      worker?.postMessage({ type: 'push', sessionId: options.sessionId, pcm }, [pcm.buffer]);
+
+      heardSamples += pcm.length;
+      if (chunkPeak > peakAbs) peakAbs = chunkPeak;
+      if (chunkPeak >= 0.002 && reportedSilent !== false) {
+        reportedSilent = false;
+        callbacks.onMicSilenceChange?.(false, micLabel);
+      } else if (heardSamples >= 40_000 && peakAbs < 0.0015 && reportedSilent !== true) {
+        reportedSilent = true;
+        callbacks.onMicSilenceChange?.(true, micLabel);
+      }
+
+      if (sessionReady && worker) {
+        worker.postMessage({ type: 'push', sessionId: options.sessionId, pcm }, [pcm.buffer]);
+      } else if (earlyChunks.length < MAX_EARLY_CHUNKS) {
+        earlyChunks.push(pcm);
+      }
+    }).then((capture) => {
+      if (activeSessionId !== options.sessionId) {
+        try { capture.cleanupNode?.(); } catch {}
+        try { capture.stream.getTracks().forEach((t) => t.stop()); } catch {}
+        try { capture.ctx.close().catch(() => {}); } catch {}
+        return null;
+      }
+      activeCapture = capture;
+      return capture;
     });
-    activeCapture = capture;
+
+    try {
+      await ensureWorkerReady();
+
+      const [modelRec, vadRec] = await Promise.all([
+        idbGetModel(options.modelFileName),
+        idbGetModel(options.vadFileName),
+      ]);
+      if (!modelRec || !vadRec) {
+        throw new Error('Speech model files are not cached yet.');
+      }
+
+      // Clone buffers before transferring so IndexedDB records stay untouched.
+      const asrCopy = modelRec.bytes.slice(0);
+      const vadCopy = vadRec.bytes.slice(0);
+      await sendWorkerRequest(
+        {
+          type: 'load',
+          key: `${options.modelFileName}|${options.vadFileName}`,
+          asrBuffer: asrCopy,
+          vadBuffer: vadCopy,
+        },
+        [asrCopy, vadCopy],
+      );
+
+      if (activeSessionId !== options.sessionId) {
+        throw new Error('Speech session cancelled.');
+      }
+
+      // Default to greedy decoding (beam=1) in WebAssembly for snappy live updates.
+      await sendWorkerRequest({
+        type: 'start',
+        sessionId: options.sessionId,
+        language: options.language,
+        beam: options.beam ?? 1,
+        contextTitle: options.contextTitle,
+        contextDescription: options.contextDescription,
+        contextCaption: options.contextCaption,
+        contextScore: options.contextScore ?? 1.5,
+      });
+
+      const capture = await micPromise;
+      if (!capture || activeSessionId !== options.sessionId) {
+        throw new Error('Microphone capture was cancelled.');
+      }
+
+      sessionReady = true;
+      if (worker && earlyChunks.length > 0) {
+        while (earlyChunks.length > 0) {
+          const chunk = earlyChunks.shift()!;
+          worker.postMessage({ type: 'push', sessionId: options.sessionId, pcm: chunk }, [
+            chunk.buffer,
+          ]);
+        }
+      }
+    } catch (err) {
+      earlyChunks.length = 0;
+      releasePendingStream();
+      if (activeSessionId === options.sessionId) {
+        stopActiveCapture(false);
+        activeSessionId = null;
+        activeCallbacks = null;
+      }
+      await micPromise.catch(() => {});
+      throw err;
+    }
   },
 
   async stopSession(sessionId: string): Promise<string> {
-    stopActiveCapture();
+    if (activeSessionId === sessionId) {
+      stopActiveCapture(true);
+      await new Promise((r) => setTimeout(r, 30));
+    } else {
+      stopActiveCapture(false);
+    }
     if (!worker || activeSessionId !== sessionId) {
       return '[]';
     }
@@ -779,7 +985,8 @@ export const webTinyAsrEngine: WebTinyAsrEngine = {
   },
 
   async cancelSession(sessionId: string): Promise<void> {
-    stopActiveCapture();
+    releasePendingStream();
+    stopActiveCapture(false);
     if (worker && activeSessionId === sessionId) {
       await sendWorkerRequest({ type: 'cancel', sessionId }).catch(() => {});
       activeSessionId = null;

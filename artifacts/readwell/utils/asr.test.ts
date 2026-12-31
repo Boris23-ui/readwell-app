@@ -14,6 +14,7 @@ import {
 import {
   AsrTranscriptAccumulator,
   combineBaseAndDictation,
+  formatRecordingDuration,
   getAsrModelStatus,
   isAsrSupported,
   joinAsrWords,
@@ -208,6 +209,35 @@ describe('combineBaseAndDictation', () => {
     expect(combineBaseAndDictation('My thought:', 'it feels hopeful.')).toBe('My thought: it feels hopeful.');
     expect(combineBaseAndDictation('Line 1\n', 'Line 2')).toBe('Line 1\nLine 2');
     expect(combineBaseAndDictation('12345', '67890', 8)).toBe('12345 67');
+  });
+
+  it('formats recording duration cleanly as M:SS', () => {
+    expect(formatRecordingDuration(0)).toBe('0:00');
+    expect(formatRecordingDuration(4)).toBe('0:04');
+    expect(formatRecordingDuration(75)).toBe('1:15');
+    expect(formatRecordingDuration(-3)).toBe('0:00');
+  });
+
+  it('detects sustained native microphone silence and clears once speech arrives', async () => {
+    const fakeAsr = createFakeNativeTinyAsr();
+    setNativeTinyAsrBridgeForTest(fakeAsr.module);
+    const silenceEvents: boolean[] = [];
+
+    const session = await startAsrSession({
+      language: 'en',
+      onMicSilenceChange: (silent) => silenceEvents.push(silent),
+    });
+
+    for (let i = 0; i < 25; i++) {
+      fakeAsr.emit('onAsrLevel', { sessionId: session.sessionId, level: 0.002 });
+    }
+    expect(silenceEvents).toEqual([true]);
+
+    fakeAsr.emit('onAsrLevel', { sessionId: session.sessionId, level: 0.25 });
+    expect(silenceEvents).toEqual([true, false]);
+
+    await session.cancel();
+    setNativeTinyAsrBridgeForTest(undefined);
   });
 });
 

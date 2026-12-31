@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { APP_LANGUAGES, type AppLanguageCode } from '@/i18n';
 import { useLanguage } from '@/context/LanguageContext';
 import { confirmAction, showAlert } from '@/utils/alert';
 import {
   cancelAsrModelDownload,
+  getAsrMicrophonePermission,
   getAsrModelStatus,
   isAsrSupported,
   prepareAsrModel,
   requestAsrMicrophonePermission,
   startAsrSession,
+  unlockWebAudioFromGesture,
   type ActiveAsrSession,
   type AsrContextBias,
   type AsrTimedWord,
@@ -49,6 +52,9 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
   const [isModelCached, setIsModelCached] = useState<boolean>(false);
   const [downloadProgress, setDownloadProgress] = useState<number>(0);
   const [audioLevel, setAudioLevel] = useState<number>(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [isMicSilent, setIsMicSilent] = useState<boolean>(false);
+  const [micLabel, setMicLabel] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<AsrTranscriptSnapshot>(EMPTY_SNAPSHOT);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -57,6 +63,18 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const optionsRef = useRef(options);
   optionsRef.current = options;
+
+  useEffect(() => {
+    if (state !== 'listening') {
+      return;
+    }
+    const interval = setInterval(() => {
+      if (mountedRef.current) {
+        setElapsedSeconds((prev) => prev + 1);
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [state]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -104,6 +122,7 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
     if (mountedRef.current) {
       setState('finishing');
       setAudioLevel(0);
+      setIsMicSilent(false);
     }
     try {
       const finalSnap = await active.stop();
@@ -138,6 +157,9 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
     await active?.cancel().catch(() => {});
     if (mountedRef.current) {
       setAudioLevel(0);
+      setElapsedSeconds(0);
+      setIsMicSilent(false);
+      setMicLabel(null);
       setState('idle');
     }
   }, [clearTimer, state]);
@@ -146,6 +168,9 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
     setSnapshot(EMPTY_SNAPSHOT);
     setErrorMessage(null);
     setAudioLevel(0);
+    setElapsedSeconds(0);
+    setIsMicSilent(false);
+    setMicLabel(null);
     setDownloadProgress(0);
     if (state === 'error') {
       setState('idle');
@@ -153,12 +178,20 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
   }, [state]);
 
   const start = useCallback(async () => {
+    // Unlock AudioContext synchronously inside the user gesture before any await.
+    if (Platform.OS === 'web') {
+      unlockWebAudioFromGesture();
+    }
+
     const opts = optionsRef.current;
     if (state === 'listening' || state === 'finishing' || state === 'checking' || state === 'downloading') {
       return;
     }
 
     setErrorMessage(null);
+    setElapsedSeconds(0);
+    setIsMicSilent(false);
+    setMicLabel(null);
     setState('checking');
 
     if (!isAsrSupported()) {
@@ -167,15 +200,16 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
       return;
     }
 
-    const permission = await requestAsrMicrophonePermission();
-    if (permission !== 'granted') {
-      if (mountedRef.current) setState('idle');
-      await showAlert(t('asr.micPermissionTitle'), t('asr.micPermissionMsg'));
-      return;
-    }
-
     const status = await getAsrModelStatus(opts.language);
     if (!status.ready) {
+      // Avoid opening the live mic while the user reads the download confirmation modal.
+      const currentPerm = await getAsrMicrophonePermission();
+      if (currentPerm === 'denied') {
+        if (mountedRef.current) setState('idle');
+        await showAlert(t('asr.micPermissionTitle'), t('asr.micPermissionMsg'));
+        return;
+      }
+
       const spec = resolveAsrModelForLanguage(opts.language);
       const neededBytes =
         (!status.modelCached ? spec.model.compressedBytes : 0) +
@@ -227,13 +261,24 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
 
     if (!mountedRef.current) return;
 
+    const permission = await requestAsrMicrophonePermission();
+    if (permission !== 'granted') {
+      if (mountedRef.current) setState('idle');
+      await showAlert(t('asr.micPermissionTitle'), t('asr.micPermissionMsg'));
+      return;
+    }
+
+    if (!mountedRef.current) return;
+
     setSnapshot(EMPTY_SNAPSHOT);
     setAudioLevel(0);
+    setElapsedSeconds(0);
+    setIsMicSilent(false);
 
     try {
       const session = await startAsrSession({
         language: opts.language,
-        beam: opts.beam ?? 4,
+        ...(opts.beam !== undefined ? { beam: opts.beam } : {}),
         context: opts.context,
         onUpdate: (nextSnap) => {
           if (!mountedRef.current) return;
@@ -242,6 +287,11 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
         },
         onLevel: (lvl) => {
           if (mountedRef.current) setAudioLevel(lvl);
+        },
+        onMicSilenceChange: (silent, label) => {
+          if (!mountedRef.current) return;
+          setIsMicSilent(silent);
+          if (label) setMicLabel(label);
         },
         onError: (err) => {
           if (!mountedRef.current) return;
@@ -276,6 +326,9 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions) {
     isModelCached,
     downloadProgress,
     audioLevel,
+    elapsedSeconds,
+    isMicSilent,
+    micLabel,
     snapshot,
     committedText: snapshot.committedText,
     partialText: snapshot.partialText,
